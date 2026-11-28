@@ -181,11 +181,12 @@ pub struct ShellTokens {
     pub contrast: Option<Themed<f32>>,
     pub saturation: Option<Themed<f32>>,
     pub transparency: Option<f32>,
+    pub window_shadow: Option<bool>,
 }
 
 /// The fields of the shell, as the paths of the tokens after `shell.`, and the names of the keyword arguments of
 /// Python (`macshell(controls_offset=...)`, `set_layout(shell=dict(tint=...))`)
-pub const FIELDS: [(&str, &str); 13] = [
+pub const FIELDS: [(&str, &str); 14] = [
     ("chrome", "chrome"),
     ("controls.offset", "controls_offset"),
     ("controls.size", "controls_size"),
@@ -199,6 +200,7 @@ pub const FIELDS: [(&str, &str); 13] = [
     ("effect.contrast", "contrast"),
     ("effect.saturation", "saturation"),
     ("effect.transparency", "transparency"),
+    ("window_shadow", "window_shadow"),
 ];
 
 /// The path of a field (`controls.offset`) from the name of its keyword argument (`controls_offset`)
@@ -265,6 +267,10 @@ impl ShellTokens {
             "effect.contrast" => put!(contrast, themed_number(value)),
             "effect.saturation" => put!(saturation, themed_number(value)),
             "effect.transparency" => put!(transparency, number(value)),
+            "window_shadow" => put!(
+                window_shadow,
+                value.as_bool().ok_or_else(|| format!("shell.window_shadow is true or false, got {value}"))
+            ),
             _ => return Ok(false),
         }
         Ok(true)
@@ -295,6 +301,7 @@ impl ShellTokens {
             "effect.contrast" => self.contrast.as_ref().map(themed_number),
             "effect.saturation" => self.saturation.as_ref().map(themed_number),
             "effect.transparency" => self.transparency.map(n),
+            "window_shadow" => self.window_shadow.map(Value::from),
             _ => None,
         }
     }
@@ -321,6 +328,7 @@ impl ShellTokens {
             contrast: self.contrast.or(other.contrast),
             saturation: self.saturation.or(other.saturation),
             transparency: self.transparency.or(other.transparency),
+            window_shadow: self.window_shadow.or(other.window_shadow),
         }
     }
 }
@@ -358,6 +366,8 @@ pub struct Shell {
     pub saturation: f32,
     /// how much of the sheets of the boxes lets the background through (0 opaque as the rules say, 1 clear)
     pub transparency: f32,
+    /// the shadow the system draws around the window (macOS)
+    pub window_shadow: bool,
 }
 
 pub const DEFAULT_BAR_HEIGHT: f32 = 40.0;
@@ -383,6 +393,7 @@ pub fn resolve_with(call: &ShellTokens, rules: &ShellTokens, tokens: &ShellToken
         contrast: t.contrast.map_or(1.0, |v| v.pick(dark)).clamp(0.0, 2.0),
         saturation: t.saturation.map_or(1.0, |v| v.pick(dark)).clamp(0.0, 4.0),
         transparency: t.transparency.unwrap_or(0.0).clamp(0.0, 1.0),
+        window_shadow: t.window_shadow.unwrap_or(true),
     }
 }
 
@@ -428,6 +439,7 @@ const fn empty() -> ShellTokens {
         contrast: None,
         saturation: None,
         transparency: None,
+        window_shadow: None,
     }
 }
 

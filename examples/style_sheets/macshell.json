@@ -68,7 +68,7 @@
     "layout.dock.inner_margin": 8.0,
     "layout.dock.margin": 8.0,
     "layout.dock.sheet": "#000000ab",
-    "layout.sidebar.sheet": "#0000002d",
+    "layout.sidebar.sheet": "#00000000",
     "layout.topbar.sheet": "#00000032",
     "layout.bottombar.sheet": "#00000032"
   }

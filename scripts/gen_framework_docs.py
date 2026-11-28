@@ -138,7 +138,7 @@ THEMES = [
      ["Context.is_dark_theme", "Context.is_light_theme", "Context.set_dark_theme",
       "Context.set_light_theme", "Context.set_system_theme", "Context.set_style", "Context.style_snapshot", "Context.set_style_tokens", "Context.load_style_sheet",
       "Context.reset_style", "Context.set_layout", "Context.layout_values", "Context.set_accent", "Context.set_glass_style",
-      "Context.set_backdrop", "Context.set_backdrop_blur", "Context.set_backdrop_image", "Context.backdrop_image_error", "Context.set_central_margin", "Context.set_font"]),
+      "Context.set_backdrop", "Context.set_backdrop_blur", "Context.set_window_shadow", "Context.set_backdrop_image", "Context.backdrop_image_error", "Context.set_central_margin", "Context.set_font"]),
 ]
 
 PRIVATE = {"pyegui"}

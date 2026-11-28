@@ -107,6 +107,7 @@ pub(crate) fn shell_values<'py>(py: Python<'py>, dark: bool) -> PyResult<Bound<'
     d.set_item("contrast", core_shell::short(s.contrast))?;
     d.set_item("saturation", core_shell::short(s.saturation))?;
     d.set_item("transparency", core_shell::short(s.transparency))?;
+    d.set_item("window_shadow", s.window_shadow)?;
     d.set_item("error", background_error())?;
     let user = PyDict::new(py);
     for (key, value) in core_shell::user().to_kwargs() {
@@ -276,6 +277,7 @@ fn apply_effects(light: &Shell, dark_shell: &Shell, dark: bool) -> PyResult<()> 
         Background::Image(path) => {
             if had_filter {
                 filter(0.0, 1.0, 1.0);
+                *crate::PENDING_BACKDROP.lock().unwrap_or_else(|e| e.into_inner()) = Some("none".to_string());
             }
             backdrop_image::set(
                 Some(path),
@@ -300,6 +302,9 @@ fn apply_effects(light: &Shell, dark_shell: &Shell, dark: bool) -> PyResult<()> 
         Background::None => {
             if had_image {
                 no_image()?;
+            }
+            if matches!(before.as_ref().map(|e| &e.background), Some(Background::Backdrop(_))) {
+                *crate::PENDING_BACKDROP.lock().unwrap_or_else(|e| e.into_inner()) = Some("none".to_string());
             }
             let neutral = current.blur == 0.0 && current.contrast == 1.0 && current.saturation == 1.0;
             if had_filter || !neutral {
@@ -550,7 +555,7 @@ fn slot<'py>(value: Option<Bound<'py, PyAny>>) -> Option<Bound<'py, PyAny>> {
 ///     id (str): the prefix of the ids of the panels, for two shells in one app (windows). Default is "macshell"
 ///
 ///     chrome, controls_offset, controls_size, controls_gap, background, bar_height, tint, opacity, blur,
-///         luminance, contrast, saturation, transparency: the values of the shell the app gives (its defaults). A value
+///         luminance, contrast, saturation, transparency, window_shadow: the values of the shell the app gives (its defaults). A value
 ///         is looked up in this order: the values of the user (Context.set_shell, given back by macshell_restore), then
 ///         this call, then the rules (Context.set_layout(shell=dict(...))), then the style tokens `shell.*` (see
 ///         Context.set_style_tokens, Context.load_style_sheet), then the defaults. Context.shell_values() gives the
@@ -572,10 +577,24 @@ fn slot<'py>(value: Option<Bound<'py, PyAny>>) -> Option<Bound<'py, PyAny>> {
 ///     - luminance, contrast, saturation (float | tuple[float, float]): the filters of the picture (the ones of
 ///       Context.set_backdrop_image); contrast and saturation also act on what is behind a backdrop (macOS).
 ///       A pair is (light, dark)
+///     - window_shadow (bool): the shadow the system draws around the window (macOS). False for none. Default is True
 ///     - transparency (float): how much of the sheet of the boxes lets the background through, 0 (the opacity of
 ///       the rules) to 1 (clear). Default is 0
 ///
 /// What changes the window (the backdrop, the picture, the filters) is applied when it changes, not at every frame.
+///
+/// An almost transparent window (the desktop seen through it, the boxes drawn over it) needs these three values
+/// together, in a style sheet or in the call::
+///
+///     "shell.background": "none",
+///     "shell.effect.tint": "#00000001",
+///     "shell.window_shadow": false,
+///
+/// `"none"` removes the native effect and the picture. A tint of `#00000001` (alpha 1 of 255) and not `#00000000`:
+/// with an alpha of 0 there is no tint at all, with an alpha of 1 the tint is laid over the whole surface, which stays
+/// clear to the eye. `window_shadow` false is needed with that tint: the system draws the shadow and the dark edge of
+/// the window from the pixels that are not clear, so a tint of any alpha over the whole window gives the shadow and
+/// the edge of an opaque window when the shadow is not turned off (macOS).
 ///
 /// What the user changes (a background, a tint, a slider of blur) goes to Context.set_shell(...), not to this call:
 /// those values are the user's, they win over the call and are kept between runs. The keyword args of this call
@@ -639,6 +658,16 @@ unsafe fn macshell(
     let shell = if dark { dark_shell.clone() } else { light.clone() };
     apply_chrome(&ctx, shell.chrome);
     apply_effects(&light, &dark_shell, dark)?;
+    {
+        // the shadow of the window follows shell.window_shadow when it changes
+        static SHADOW: Mutex<Option<bool>> = Mutex::new(None);
+        let wanted = if dark { dark_shell.window_shadow } else { light.window_shadow };
+        let mut last = SHADOW.lock().unwrap_or_else(|e| e.into_inner());
+        if *last != Some(wanted) && (last.is_some() || !wanted) {
+            *crate::PENDING_SHADOW.lock().unwrap_or_else(|e| e.into_inner()) = Some(wanted);
+        }
+        *last = Some(wanted);
+    }
     core_shell::set_sheet_factor(1.0 - shell.transparency);
     if let Some(tint) = shell.tint {
         // under the panels, which come after

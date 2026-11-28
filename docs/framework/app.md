@@ -28,6 +28,9 @@ This is an entrypoint for your GUI application.
 - "vibrancy" (macOS), "liquid_glass" and the more see-through "liquid_glass_clear" (macOS 26).
 - The Backdrop class has a constant for each of them, like Backdrop.MICA.
 - Ignored with a warning on other platforms
+- `window_shadow` (bool): macOS: the shadow the system draws around the window; False for none (see Context.set_window_shadow). Default is the one of the system
+- `position` (tuple[float, float]): where the window opens, in points from the top left of the desktop (of the screen when screen is given). It replaces the position kept by persist_id
+- `screen` (int): the screen the window opens on, 0 is the main one (macOS: the order of the system). Without position the window is centered on it
 - `persist_id` (str): a name that is unique to the app, e.g. "mycompany.finder". The position and
 - size of the window, what egui remembers (scroll positions, collapsed sections) and the state
 - given to ctx.save_state() are saved on disk under this name and come back at the next run.

@@ -60,6 +60,8 @@ static mut APP_MUTEX: Mutex<()> = Mutex::new(());
 static mut CENTRAL: Option<Box<CentralPanelState>> = None;
 // backdrop requested by Context.set_backdrop, applied on the next frame
 pub(crate) static PENDING_BACKDROP: Mutex<Option<String>> = Mutex::new(None);
+/// the shadow of the window requested by Context.set_window_shadow or run_native(window_shadow=...), applied on the next frame
+pub(crate) static PENDING_SHADOW: Mutex<Option<bool>> = Mutex::new(None);
 /// the inner margin of the central panel given to set_central_margin, else the 8 points of egui
 static CENTRAL_MARGIN: Mutex<Option<egui::Margin>> = Mutex::new(None);
 /// the radius given to set_backdrop_blur, applied to the window at the next frame
@@ -352,6 +354,8 @@ impl Context {
     /// `Backdrop`, the path of a picture, or "none"), `shell.bar_height` (the four bars, 40), and the effects of the
     /// background: `shell.effect.tint` (a color over the whole window under the content), `shell.effect.opacity` (of the
     /// picture), `shell.effect.blur` (of the picture, or of what is behind the window on macOS), `shell.effect.luminance`,
+    /// `shell.window_shadow` (false: no shadow of the system around the window, macOS; for an almost transparent window
+    /// use `shell.background` `"none"`, `shell.effect.tint` `"#00000001"` and not `"#00000000"`, and `shell.window_shadow` false),
     /// `shell.effect.contrast`, `shell.effect.saturation` (the filters of `set_backdrop_image`; a pair (light, dark) is
     /// allowed for them and for the tint) and `shell.effect.transparency` (how much of the sheets of the boxes lets the
     /// background through, 0 to 1). The values of the user (`set_shell`), the call of macshell and
@@ -839,6 +843,21 @@ impl Context {
             .map_err(|_| PyRuntimeError::new_err("backdrop lock is poisoned"))? = Some(backdrop);
         self.0.request_repaint();
         Ok(())
+    }
+
+    /// Shows or hides the shadow the system draws around the window (macOS; applied at the next frame). The
+    /// shadow follows the pixels of the window that are not clear: with a transparent window and a tint or a
+    /// background of a tiny alpha over the whole surface, it is the one of an opaque window, with its dark edge.
+    ///
+    /// Args:
+    ///     shown (bool): True for the shadow of the system, False for none
+    ///
+    /// Example::
+    ///
+    ///     ctx.set_window_shadow(False)
+    fn set_window_shadow(&self, shown: bool) {
+        *PENDING_SHADOW.lock().unwrap_or_else(|e| e.into_inner()) = Some(shown);
+        self.0.request_repaint();
     }
 
     /// Sets the inner margin of the central panel: the space between the panels and what is drawn
@@ -1671,6 +1690,11 @@ impl eframe::App for PyeguiApp<'_> {
             #[cfg(not(target_os = "macos"))]
             let _ = filter;
         }
+        if let Some(shown) = PENDING_SHADOW.lock().ok().and_then(|mut b| b.take()) {
+            if let Err(err) = pyegui_core::window::set_window_shadow(&*frame, shown) {
+                log::warn!("Cannot change the shadow of the window: {}", err);
+            }
+        }
         if let Some(backdrop) = PENDING_BACKDROP.lock().ok().and_then(|mut b| b.take()) {
             if let Err(err) = apply_backdrop(&*frame, &backdrop) {
                 log::warn!("Cannot apply backdrop '{}': {}", backdrop, err);
@@ -1791,6 +1815,12 @@ pub(crate) unsafe fn draw_frame(py: Python<'_>, ui: &mut egui::Ui, update_func: 
 ///     The Backdrop class has a constant for each of them, like Backdrop.MICA.
 ///     Ignored with a warning on other platforms
 ///
+///     window_shadow (bool): macOS: the shadow the system draws around the window; False for none (see
+///         Context.set_window_shadow). Default is the one of the system
+///     position (tuple[float, float]): where the window opens, in points from the top left of the desktop (of the
+///         screen when screen is given). It replaces the position kept by persist_id
+///     screen (int): the screen the window opens on, 0 is the main one (macOS: the order of the system). Without
+///         position the window is centered on it
 ///     persist_id (str): a name that is unique to the app, e.g. "mycompany.finder". The position and
 ///     size of the window, what egui remembers (scroll positions, collapsed sections) and the state
 ///     given to ctx.save_state() are saved on disk under this name and come back at the next run.
@@ -1859,6 +1889,11 @@ unsafe fn run_native(
     }
 
     titlebar::set_custom(false);
+    let mut positioned = false;
+    let window_shadow = match kwargs.and_then(|k| k.get_item("window_shadow").ok().flatten()) {
+        Some(v) => Some(v.extract::<bool>()?),
+        None => None,
+    };
     if let Some(kwargs) = kwargs {
         if let (Some(height), Some(width)) = (
             kwargs.get_item("inner_height")?,
@@ -1888,6 +1923,38 @@ unsafe fn run_native(
                 width.cast::<PyInt>()?.extract()?,
                 height.cast::<PyInt>()?.extract()?,
             ]);
+        }
+
+        // position: where the window opens, in points from the top left of the desktop; with screen the position
+        // is from the top left of that screen (0 is the main one), and without position the window is centered on it
+        let position = match kwargs.get_item("position")? {
+            Some(p) => Some(p.extract::<(f32, f32)>()?),
+            None => None,
+        };
+        let screen = match kwargs.get_item("screen")? {
+            Some(s) => Some(s.extract::<usize>()?),
+            None => None,
+        };
+        if position.is_some() || screen.is_some() {
+            let screens = pyegui_core::window::screens();
+            let area = match screen {
+                Some(n) => Some(*screens.get(n).ok_or_else(|| {
+                    PyValueError::new_err(format!("screen {n}: there are {} screens", screens.len()))
+                })?),
+                None => None,
+            };
+            let (w, h) = match (kwargs.get_item("inner_width")?, kwargs.get_item("inner_height")?) {
+                (Some(w), Some(h)) => (w.extract::<f32>()?, h.extract::<f32>()?),
+                _ => (0.0, 0.0),
+            };
+            let origin = area.map_or([0.0, 0.0], |a| [a[0], a[1]]);
+            let (x, y) = match (position, area) {
+                (Some((x, y)), _) => (origin[0] + x, origin[1] + y),
+                (None, Some(a)) => (a[0] + ((a[2] - w) / 2.0).max(0.0), a[1] + ((a[3] - h) / 2.0).max(0.0)),
+                (None, None) => (0.0, 0.0),
+            };
+            viewport = viewport.with_position([x, y]);
+            positioned = true;
         }
 
         if let Some(fullscreen) = kwargs.get_item("fullscreen")? {
@@ -1961,7 +2028,8 @@ unsafe fn run_native(
 
     let options = eframe::NativeOptions {
         viewport,
-        persist_window: persist,
+        // a position given by the app comes before the one kept from the last run
+        persist_window: persist && !positioned,
         // the wgpu surface often has no transparent alpha mode, OpenGL does
         renderer: if transparent {
             eframe::Renderer::Glow
@@ -1991,6 +2059,9 @@ unsafe fn run_native(
                 }
             }
 
+            if let Some(shown) = window_shadow {
+                *PENDING_SHADOW.lock().unwrap_or_else(|e| e.into_inner()) = Some(shown);
+            }
             if let Some(backdrop) = &backdrop {
                 if let Err(err) = apply_backdrop(cc, backdrop) {
                     log::warn!("Cannot apply backdrop '{}': {}", backdrop, err);

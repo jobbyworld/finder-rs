@@ -46,7 +46,7 @@ on macOS the room of the buttons is kept too.
 - sidebar_min, sidebar_max (float): the narrowest and the widest the user can make it. Default is 180 and 480
 - `sidebar_resizable` (bool): the right edge of the sidebar resizes it. Default is True
 - `id` (str): the prefix of the ids of the panels, for two shells in one app (windows). Default is "macshell"
-- chrome, controls_offset, controls_size, controls_gap, background, bar_height, tint, opacity, blur, luminance, contrast, saturation, transparency: the values of the shell the app gives (its defaults). A value is looked up in this order: the values of the user (Context.set_shell, given back by macshell_restore), then this call, then the rules (Context.set_layout(shell=dict(...))), then the style tokens `shell.*` (see Context.set_style_tokens, Context.load_style_sheet), then the defaults. Context.shell_values() gives the values resolved:
+- chrome, controls_offset, controls_size, controls_gap, background, bar_height, tint, opacity, blur, luminance, contrast, saturation, transparency, window_shadow: the values of the shell the app gives (its defaults). A value is looked up in this order: the values of the user (Context.set_shell, given back by macshell_restore), then this call, then the rules (Context.set_layout(shell=dict(...))), then the style tokens `shell.*` (see Context.set_style_tokens, Context.load_style_sheet), then the defaults. Context.shell_values() gives the values resolved:
 - - chrome (str): "system" (the frame of the system) or "custom" (the app draws the window)
 - - controls_offset (tuple[float, float]): moves the window buttons (close, minimize, zoom) by (x, y): on macOS the buttons of the system, elsewhere the ones macshell draws. Default is (0, 0)
 - - controls_size (float), controls_gap (float): the diameter of the drawn buttons (12) and the space between two buttons (8; on macOS the system buttons keep their spacing unless it is given)
@@ -56,9 +56,25 @@ on macOS the room of the buttons is kept too.
 - - opacity (float): the opacity of the picture of the background, 0 to 1. Default is 1
 - - blur (float): the blur of the picture, or of what is behind the window for a backdrop (macOS)
 - - luminance, contrast, saturation (float | tuple[float, float]): the filters of the picture (the ones of Context.set_backdrop_image); contrast and saturation also act on what is behind a backdrop (macOS). A pair is (light, dark)
+- - window_shadow (bool): the shadow the system draws around the window (macOS). False for none. Default is True
 - - transparency (float): how much of the sheet of the boxes lets the background through, 0 (the opacity of the rules) to 1 (clear). Default is 0
 
 What changes the window (the backdrop, the picture, the filters) is applied when it changes, not at every frame.
+
+An almost transparent window (the desktop seen through it, the boxes drawn over it) needs these three values
+**together, in a style sheet or in the call:**
+
+```python
+"shell.background": "none",
+"shell.effect.tint": "#00000001",
+"shell.window_shadow": false,
+```
+
+`"none"` removes the native effect and the picture. A tint of `#00000001` (alpha 1 of 255) and not `#00000000`:
+with an alpha of 0 there is no tint at all, with an alpha of 1 the tint is laid over the whole surface, which stays
+clear to the eye. `window_shadow` false is needed with that tint: the system draws the shadow and the dark edge of
+the window from the pixels that are not clear, so a tint of any alpha over the whole window gives the shadow and
+the edge of an opaque window when the shadow is not turned off (macOS).
 
 What the user changes (a background, a tint, a slider of blur) goes to Context.set_shell(...), not to this call:
 those values are the user's, they win over the call and are kept between runs. The keyword args of this call

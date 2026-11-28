@@ -122,6 +122,8 @@ space between two buttons), `shell.background` ("backdrop" for the native effect
 `Backdrop`, the path of a picture, or "none"), `shell.bar_height` (the four bars, 40), and the effects of the
 background: `shell.effect.tint` (a color over the whole window under the content), `shell.effect.opacity` (of the
 picture), `shell.effect.blur` (of the picture, or of what is behind the window on macOS), `shell.effect.luminance`,
+`shell.window_shadow` (false: no shadow of the system around the window, macOS; for an almost transparent window
+use `shell.background` `"none"`, `shell.effect.tint` `"#00000001"` and not `"#00000000"`, and `shell.window_shadow` false),
 `shell.effect.contrast`, `shell.effect.saturation` (the filters of `set_backdrop_image`; a pair (light, dark) is
 allowed for them and for the tint) and `shell.effect.transparency` (how much of the sheets of the boxes lets the
 background through, 0 to 1). The values of the user (`set_shell`), the call of macshell and
@@ -343,6 +345,23 @@ without it, nothing happens.
 ```python
 ctx.set_backdrop_blur(20)
 run_native("Glass", update_func, backdrop=Backdrop.LIQUID_GLASS_CLEAR)
+```
+
+
+## `Context.set_window_shadow(shown)`
+
+Shows or hides the shadow the system draws around the window (macOS; applied at the next frame). The
+shadow follows the pixels of the window that are not clear: with a transparent window and a tint or a
+background of a tiny alpha over the whole surface, it is the one of an opaque window, with its dark edge.
+
+**Args**
+
+- `shown` (bool): True for the shadow of the system, False for none
+
+**Example:**
+
+```python
+ctx.set_window_shadow(False)
 ```
 
 

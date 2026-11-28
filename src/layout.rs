@@ -601,7 +601,7 @@ pub(crate) unsafe fn show_region(
         let outer = ui.available_size();
         let margin = boxed.total_margin().sum();
         let inner = (outer - margin).max(egui::Vec2::ZERO);
-        boxed
+        let r = boxed
             .show(ui, |ui| {
                 match side {
                     Side::Left | Side::Right => ui.set_min_size(inner),
@@ -614,8 +614,14 @@ pub(crate) unsafe fn show_region(
                     ui.add_space(26.0); // the window buttons are over the sidebar
                 }
                 content(ui)
-            })
-            .inner
+            });
+        // the width of a panel is what its content takes: a box a fraction of a pixel narrower than the room it was
+        // given (the stroke and the margins are rounded by the frame) would make the panel narrower at every frame
+        if matches!(side, Side::Left | Side::Right) {
+            let x = ui.max_rect().min.x + outer.x;
+            ui.expand_to_include_x(x);
+        }
+        r.inner
     };
 
     let result = match options.expanded {
