@@ -905,6 +905,166 @@ pub fn show(root: &mut Ui, shell: &Shell, controls: Controls, mut content: Shell
     }
 }
 
+// ---- what the shell asks of the window
+
+use crate::backdrop_image::{self, Fit, Lum};
+
+/// a native backdrop requested ("liquid_glass", "vibrancy"... or "none" to remove it), applied by [`apply_pending`]
+pub static PENDING_BACKDROP: Mutex<Option<String>> = Mutex::new(None);
+/// the shadow of the window requested, applied by [`apply_pending`]
+pub static PENDING_SHADOW: Mutex<Option<bool>> = Mutex::new(None);
+/// the blur, the contrast and the saturation of what is behind the window (macOS) requested
+pub static PENDING_FILTER: Mutex<Option<(u32, f32, f32)>> = Mutex::new(None);
+
+/// Gives the window what the shell asked for since the last frame (the native backdrop, its filter and the shadow):
+/// call it once per frame with the window of the app, a log of the failures goes to `log::warn`
+pub fn apply_pending(window: &impl raw_window_handle::HasWindowHandle) {
+    if let Some(filter) = PENDING_FILTER.lock().ok().and_then(|mut b| b.take()) {
+        #[cfg(target_os = "macos")]
+        if let Err(err) = crate::window::set_window_filter(window, filter.0, filter.1, filter.2) {
+            log::warn!("Cannot blur the backdrop: {err}");
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = filter;
+    }
+    if let Some(shown) = PENDING_SHADOW.lock().ok().and_then(|mut b| b.take()) {
+        if let Err(err) = crate::window::set_window_shadow(window, shown) {
+            log::warn!("Cannot change the shadow of the window: {err}");
+        }
+    }
+    if let Some(backdrop) = PENDING_BACKDROP.lock().ok().and_then(|mut b| b.take()) {
+        if let Err(err) = crate::window::apply_backdrop(window, &backdrop) {
+            log::warn!("Cannot apply backdrop '{backdrop}': {err}");
+        }
+    }
+}
+
+/// The effects given to the window last, to change them only when they change
+#[derive(Clone, PartialEq)]
+pub struct Effects {
+    background: Background,
+    dark: bool,
+    /// per theme: opacity, blur, luminance, contrast, saturation
+    light_values: [f32; 5],
+    dark_values: [f32; 5],
+}
+
+static EFFECTS: Mutex<Option<Effects>> = Mutex::new(None);
+/// the background shown by the shell, for macshell_state
+static SHOWN_BACKGROUND: Mutex<Option<String>> = Mutex::new(None);
+
+fn values(s: &Shell) -> [f32; 5] {
+    [s.opacity, s.blur, s.luminance, s.contrast, s.saturation]
+}
+
+/// The background and its effects: a picture (set_backdrop_image), a native backdrop (set_backdrop) and the blur,
+/// contrast and saturation of what is behind the window (macOS)
+pub fn apply_effects(light: &Shell, dark_shell: &Shell, dark: bool) {
+    let current = if dark { dark_shell } else { light };
+    let wanted = Effects { background: current.background.clone(), dark, light_values: values(light), dark_values: values(dark_shell) };
+    *SHOWN_BACKGROUND.lock().unwrap_or_else(|e| e.into_inner()) = current.background.text().map(str::to_string);
+    let mut slot = EFFECTS.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.as_ref() == Some(&wanted) {
+        return;
+    }
+    let before = slot.replace(wanted.clone());
+    let had_image = matches!(before.as_ref().map(|e| &e.background), Some(Background::Image(_)));
+    let had_filter = before.as_ref().is_some_and(|e| !matches!(e.background, Background::Image(_)));
+    let filter = |radius: f32, contrast: f32, saturation: f32| {
+        *PENDING_FILTER.lock().unwrap_or_else(|e| e.into_inner()) = Some((radius.round() as u32, contrast, saturation));
+    };
+    let no_image = || backdrop_image::set(None, (Lum::Value(1.0), Lum::Value(1.0)), (1.0, 1.0), 0.0, (1.0, 1.0), (0.0, 0.0), Color32::TRANSPARENT, 1.0, Fit::Cover);
+    match &wanted.background {
+        Background::Image(path) => {
+            if had_filter {
+                filter(0.0, 1.0, 1.0);
+                *PENDING_BACKDROP.lock().unwrap_or_else(|e| e.into_inner()) = Some("none".to_string());
+            }
+            backdrop_image::set(
+                Some(path),
+                (Lum::Value(light.luminance), Lum::Value(dark_shell.luminance)),
+                (light.saturation, dark_shell.saturation),
+                current.blur,
+                (light.contrast, dark_shell.contrast),
+                (0.0, 0.0),
+                Color32::TRANSPARENT, // the tint of the shell is painted by macshell
+                current.opacity,
+                Fit::Cover,
+            );
+        }
+        Background::Backdrop(name) => {
+            if had_image {
+                no_image();
+            }
+            if before.as_ref().map(|e| &e.background) != Some(&wanted.background) {
+                *PENDING_BACKDROP.lock().unwrap_or_else(|e| e.into_inner()) = Some(name.clone());
+            }
+            filter(current.blur, current.contrast, current.saturation);
+        }
+        Background::None => {
+            if had_image {
+                no_image();
+            }
+            if matches!(before.as_ref().map(|e| &e.background), Some(Background::Backdrop(_))) {
+                *PENDING_BACKDROP.lock().unwrap_or_else(|e| e.into_inner()) = Some("none".to_string());
+            }
+            let neutral = current.blur == 0.0 && current.contrast == 1.0 && current.saturation == 1.0;
+            if had_filter || !neutral {
+                filter(current.blur, current.contrast, current.saturation);
+            }
+        }
+    }
+}
+
+
+
+/// The background the shell shows (a backdrop name or the path of a picture), None for no background
+pub fn shown_background() -> Option<String> {
+    SHOWN_BACKGROUND.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Why the background of the shell cannot be shown, or None: the picture could not be read or its file does not
+/// exist; None for a backdrop or no background
+pub fn background_error() -> Option<String> {
+    let shown = EFFECTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|e| e.background.clone());
+    match shown {
+        Some(Background::Image(path)) => {
+            let file = backdrop_image::to_path(&path);
+            if !std::path::Path::new(&file).exists() {
+                Some(format!("{file}: no such file"))
+            } else {
+                backdrop_image::error()
+            }
+        }
+        _ => None,
+    }
+}
+
+/// What the shell does to the window at the start of a frame, before the panels: the background and its effects
+/// ([`apply_effects`]), the shadow of the window when `shell.window_shadow` changes, the transparency of the sheets
+/// and the tint laid over the whole window. `light` and `dark_shell` are what [`resolve`] gives for each theme, `dark`
+/// the theme of the frame.
+pub fn prepare(root: &mut Ui, light: &Shell, dark_shell: &Shell) {
+    let dark = root.visuals().dark_mode;
+    let shell = if dark { dark_shell } else { light };
+    apply_effects(light, dark_shell, dark);
+    {
+        // the shadow of the window follows shell.window_shadow when it changes
+        static SHADOW: Mutex<Option<bool>> = Mutex::new(None);
+        let wanted = shell.window_shadow;
+        let mut last = SHADOW.lock().unwrap_or_else(|e| e.into_inner());
+        if *last != Some(wanted) && (last.is_some() || !wanted) {
+            *PENDING_SHADOW.lock().unwrap_or_else(|e| e.into_inner()) = Some(wanted);
+        }
+        *last = Some(wanted);
+    }
+    set_sheet_factor(1.0 - shell.transparency);
+    if let Some(tint) = shell.tint {
+        // under the panels, which come after
+        root.painter().rect_filled(root.max_rect(), 0.0, tint);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

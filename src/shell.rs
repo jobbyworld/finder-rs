@@ -5,15 +5,13 @@
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::Mutex;
 
 use eframe::egui::{self, Id, Ui};
-use pyegui_core::shell::{self as core_shell, Background, BarOptions, Buttons, Chrome, Shell, ShellTokens};
+use pyegui_core::shell::{self as core_shell, Background, BarOptions, Buttons, Chrome, ShellTokens};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PyTuple};
 
-use crate::backdrop_image::{self, Lum};
 use crate::dock::Dock;
 use crate::layout;
 use crate::{current_ui, kwarg, panel_parent_ui, run_nested_update_func, Bool, UI};
@@ -108,30 +106,13 @@ pub(crate) fn shell_values<'py>(py: Python<'py>, dark: bool) -> PyResult<Bound<'
     d.set_item("saturation", core_shell::short(s.saturation))?;
     d.set_item("transparency", core_shell::short(s.transparency))?;
     d.set_item("window_shadow", s.window_shadow)?;
-    d.set_item("error", background_error())?;
+    d.set_item("error", core_shell::background_error())?;
     let user = PyDict::new(py);
     for (key, value) in core_shell::user().to_kwargs() {
         user.set_item(key, json_to_py(py, &value)?)?;
     }
     d.set_item("user", user)?;
     Ok(d)
-}
-
-/// Why the background of the shell cannot be shown, or None: the picture could not be read (the error of
-/// set_backdrop_image) or its file does not exist; None for a backdrop or no background
-fn background_error() -> Option<String> {
-    let shown = EFFECTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|e| e.background.clone());
-    match shown {
-        Some(Background::Image(path)) => {
-            let file = backdrop_image::to_path(&path);
-            if !std::path::Path::new(&file).exists() {
-                Some(format!("{file}: no such file"))
-            } else {
-                backdrop_image::error()
-            }
-        }
-        _ => None,
-    }
 }
 
 /// A slot is a function or a list (or a tuple) of functions
@@ -235,85 +216,6 @@ fn apply_chrome(ctx: &egui::Context, chrome: Chrome) {
         Chrome::System => {}
     }
 }
-
-/// The effects given to the window last, to change them only when they change
-#[derive(Clone, PartialEq)]
-struct Effects {
-    background: Background,
-    dark: bool,
-    /// per theme: opacity, blur, luminance, contrast, saturation
-    light_values: [f32; 5],
-    dark_values: [f32; 5],
-}
-
-static EFFECTS: Mutex<Option<Effects>> = Mutex::new(None);
-/// the background shown by the shell, for macshell_state
-static SHOWN_BACKGROUND: Mutex<Option<String>> = Mutex::new(None);
-
-fn values(s: &Shell) -> [f32; 5] {
-    [s.opacity, s.blur, s.luminance, s.contrast, s.saturation]
-}
-
-/// The background and its effects: a picture (set_backdrop_image), a native backdrop (set_backdrop) and the blur,
-/// contrast and saturation of what is behind the window (macOS)
-fn apply_effects(light: &Shell, dark_shell: &Shell, dark: bool) -> PyResult<()> {
-    let current = if dark { dark_shell } else { light };
-    let wanted = Effects { background: current.background.clone(), dark, light_values: values(light), dark_values: values(dark_shell) };
-    *SHOWN_BACKGROUND.lock().unwrap_or_else(|e| e.into_inner()) = current.background.text().map(str::to_string);
-    let mut slot = EFFECTS.lock().unwrap_or_else(|e| e.into_inner());
-    if slot.as_ref() == Some(&wanted) {
-        return Ok(());
-    }
-    let before = slot.replace(wanted.clone());
-    let had_image = matches!(before.as_ref().map(|e| &e.background), Some(Background::Image(_)));
-    let had_filter = before.as_ref().is_some_and(|e| !matches!(e.background, Background::Image(_)));
-    let filter = |radius: f32, contrast: f32, saturation: f32| {
-        *crate::PENDING_FILTER.lock().unwrap_or_else(|e| e.into_inner()) = Some((radius.round() as u32, contrast, saturation));
-    };
-    let no_image = || backdrop_image::set(None, (Lum::Value(1.0), Lum::Value(1.0)), (1.0, 1.0), 0.0, (1.0, 1.0), (0.0, 0.0), egui::Color32::TRANSPARENT, 1.0, "cover");
-    match &wanted.background {
-        Background::Image(path) => {
-            if had_filter {
-                filter(0.0, 1.0, 1.0);
-                *crate::PENDING_BACKDROP.lock().unwrap_or_else(|e| e.into_inner()) = Some("none".to_string());
-            }
-            backdrop_image::set(
-                Some(path),
-                (Lum::Value(light.luminance), Lum::Value(dark_shell.luminance)),
-                (light.saturation, dark_shell.saturation),
-                current.blur,
-                (light.contrast, dark_shell.contrast),
-                (0.0, 0.0),
-                egui::Color32::TRANSPARENT, // the tint of the shell is painted by macshell
-                current.opacity,
-                "cover",
-            )?;
-        }
-        Background::Backdrop(name) => {
-            if had_image {
-                no_image()?;
-            }
-            if before.as_ref().map(|e| &e.background) != Some(&wanted.background) {
-                *crate::PENDING_BACKDROP.lock().unwrap_or_else(|e| e.into_inner()) = Some(name.clone());
-            }
-            filter(current.blur, current.contrast, current.saturation);
-        }
-        Background::None => {
-            if had_image {
-                no_image()?;
-            }
-            if matches!(before.as_ref().map(|e| &e.background), Some(Background::Backdrop(_))) {
-                *crate::PENDING_BACKDROP.lock().unwrap_or_else(|e| e.into_inner()) = Some("none".to_string());
-            }
-            let neutral = current.blur == 0.0 && current.contrast == 1.0 && current.saturation == 1.0;
-            if had_filter || !neutral {
-                filter(current.blur, current.contrast, current.saturation);
-            }
-        }
-    }
-    Ok(())
-}
-
 
 // ---- the bars
 
@@ -624,22 +526,7 @@ unsafe fn macshell(
     let dark_shell = core_shell::resolve(&call, true);
     let shell = if dark { dark_shell.clone() } else { light.clone() };
     apply_chrome(&ctx, shell.chrome);
-    apply_effects(&light, &dark_shell, dark)?;
-    {
-        // the shadow of the window follows shell.window_shadow when it changes
-        static SHADOW: Mutex<Option<bool>> = Mutex::new(None);
-        let wanted = if dark { dark_shell.window_shadow } else { light.window_shadow };
-        let mut last = SHADOW.lock().unwrap_or_else(|e| e.into_inner());
-        if *last != Some(wanted) && (last.is_some() || !wanted) {
-            *crate::PENDING_SHADOW.lock().unwrap_or_else(|e| e.into_inner()) = Some(wanted);
-        }
-        *last = Some(wanted);
-    }
-    core_shell::set_sheet_factor(1.0 - shell.transparency);
-    if let Some(tint) = shell.tint {
-        // under the panels, which come after
-        root.painter().rect_filled(root.max_rect(), 0.0, tint);
-    }
+    core_shell::prepare(root, &light, &dark_shell);
 
     let macos = cfg!(target_os = "macos");
     let custom = shell.chrome == Chrome::Custom || crate::titlebar::is_custom();
@@ -772,7 +659,7 @@ unsafe fn macshell_state<'py>(py: Python<'py>, dock: Option<Bound<'py, PyAny>>) 
         values.set_item(key, json_to_py(py, &value)?)?;
     }
     state.set_item("values", values)?;
-    state.set_item("background", SHOWN_BACKGROUND.lock().unwrap_or_else(|e| e.into_inner()).clone())?;
+    state.set_item("background", core_shell::shown_background())?;
     Ok(state)
 }
 

@@ -122,10 +122,6 @@ pub fn try_number(name: &str, dark: bool) -> Option<f32> {
     value(name, dark).and_then(|v| v.as_f64()).map(|v| v as f32)
 }
 
-/// A text of the look of the app: a mode, a path (None when the sheet has none)
-pub fn text(name: &str, dark: bool) -> Option<String> {
-    value(name, dark).and_then(|v| v.as_str().map(str::to_string))
-}
 
 /// A number of the look of the app, 0 when the sheet has none
 pub fn number(name: &str, dark: bool) -> f32 {

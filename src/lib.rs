@@ -59,15 +59,15 @@ static mut APP_MUTEX: Mutex<()> = Mutex::new(());
 // central panel is opened lazily, so panels added before any widget take the window's borders
 static mut CENTRAL: Option<Box<CentralPanelState>> = None;
 // backdrop requested by Context.set_backdrop, applied on the next frame
-pub(crate) static PENDING_BACKDROP: Mutex<Option<String>> = Mutex::new(None);
+pub(crate) use pyegui_core::shell::PENDING_BACKDROP;
 /// the shadow of the window requested by Context.set_window_shadow or run_native(window_shadow=...), applied on the next frame
-pub(crate) static PENDING_SHADOW: Mutex<Option<bool>> = Mutex::new(None);
+pub(crate) use pyegui_core::shell::PENDING_SHADOW;
 /// the inner margin of the central panel given to set_central_margin, else the 8 points of egui
 static CENTRAL_MARGIN: Mutex<Option<egui::Margin>> = Mutex::new(None);
 /// the radius given to set_backdrop_blur, applied to the window at the next frame
 pub(crate) static PENDING_BLUR: Mutex<Option<u32>> = Mutex::new(None);
 /// the blur, the contrast and the saturation of what is behind the window (macOS), asked by the shell
-pub(crate) static PENDING_FILTER: Mutex<Option<(u32, f32, f32)>> = Mutex::new(None);
+pub(crate) use pyegui_core::shell::PENDING_FILTER;
 // the state of the app as JSON: what was saved by the last run, and what the next save writes
 static LOADED_STATE: Mutex<Option<String>> = Mutex::new(None);
 static PENDING_STATE: Mutex<Option<String>> = Mutex::new(None);

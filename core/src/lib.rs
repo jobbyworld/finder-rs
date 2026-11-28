@@ -20,6 +20,7 @@ pub mod window;
 pub mod titlebar;
 pub mod shell;
 pub mod layout;
+pub mod backdrop_image;
 pub mod icons;
 pub mod path;
 pub mod columns;
