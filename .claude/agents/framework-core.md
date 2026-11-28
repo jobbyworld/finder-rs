@@ -1,7 +1,7 @@
 ---
 name: framework-core
 description: Core of the pyegui framework and widget builder. Use for any new or changed widget, view, column or style rule that both the Python apps and finder-rs will use. Owns core/, src/ (the PyO3 wrappers), the docstrings and the generated docs. Does the core tasks first, before the app agents start.
-model: opus
+model: sonnet
 ---
 
 You build the framework: `pyegui-core` (`core/`, no Python) and the Python extension (`src/`, PyO3 wrappers).
