@@ -8,7 +8,7 @@
     "layout.topbar.sheet": "#ffd9b2e0",
     "layout.bottombar.sheet": "#fff9b2e0",
     "layout.central.sheet": "#b2ffb2e0",
-    "layout.dock.sheet": "#b2f9ffe0",
+    "layout.dock.sheet": "#ffffffe0",
     "tabs.inactive_fill": "#ffb2d9e0",
     "tabs.outline": "joined",
     "tabs.bar_height": 26,
@@ -20,7 +20,37 @@
       1,
       "#7f7f7f3c"
     ],
-    "pill_tabs.bar_height": 26
+    "pill_tabs.bar_height": 26,
+    "shell.background": "/Users/ubiqus/Pictures/one-piece-season-2-3840x2160-23673.jpg",
+    "shell.effect.tint": "#ffffff7a",
+    "shell.effect.opacity": 1.0,
+    "shell.effect.blur": 0.0,
+    "shell.effect.luminance": 1.0,
+    "shell.effect.contrast": 1.0,
+    "shell.effect.saturation": 1.0,
+    "shell.effect.transparency": 0.3,
+    "shell.controls.offset": [
+      9.0,
+      5.5
+    ],
+    "layout.sidebar.margin": 8.0,
+    "layout.sidebar.outline_width": 1.0,
+    "layout.sidebar.outline_color": "#8080803c",
+    "layout.sidebar.outline_shown": true,
+    "layout.sidebar.rounding": 12.0,
+    "layout.topbar.margin": 8.0,
+    "layout.topbar.outline_width": 1.0,
+    "layout.topbar.outline_color": "#8080803c",
+    "layout.topbar.outline_shown": true,
+    "layout.topbar.rounding": 12.0,
+    "layout.bottombar.margin": 8.0,
+    "layout.bottombar.outline_width": 1.0,
+    "layout.bottombar.outline_color": "#8080803c",
+    "layout.bottombar.outline_shown": true,
+    "layout.bottombar.rounding": 12.0,
+    "layout.dock.gap": 8.0,
+    "layout.dock.inner_margin": 8.0,
+    "layout.dock.margin": 8.0
   },
   "dark": {
     "colors.window": "#380f61b0",
@@ -40,7 +70,26 @@
       1,
       "#7f7f7f3c"
     ],
-    "pill_tabs.bar_height": 26
+    "pill_tabs.bar_height": 26,
+    "shell.controls.offset": [
+      9.0,
+      5.5
+    ],
+    "layout.sidebar.margin": 8.0,
+    "layout.sidebar.outline_width": 1.0,
+    "layout.sidebar.outline_shown": true,
+    "layout.sidebar.rounding": 12.0,
+    "layout.topbar.margin": 8.0,
+    "layout.topbar.outline_width": 1.0,
+    "layout.topbar.outline_shown": true,
+    "layout.topbar.rounding": 12.0,
+    "layout.bottombar.margin": 8.0,
+    "layout.bottombar.outline_width": 1.0,
+    "layout.bottombar.outline_shown": true,
+    "layout.bottombar.rounding": 12.0,
+    "layout.dock.gap": 8.0,
+    "layout.dock.inner_margin": 8.0,
+    "layout.dock.margin": 8.0
   },
   "app": {
     "light": {
