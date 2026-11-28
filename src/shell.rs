@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Mutex;
 
-use eframe::egui::{self, Align, Id, Layout, Margin, Rect, Sense, Ui, UiBuilder};
+use eframe::egui::{self, Id, Ui};
 use pyegui_core::shell::{self as core_shell, Background, BarOptions, Buttons, Chrome, Shell, ShellTokens};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -15,7 +15,7 @@ use pyo3::types::{PyAny, PyDict, PyList, PyTuple};
 
 use crate::backdrop_image::{self, Lum};
 use crate::dock::Dock;
-use crate::layout::{self, RegionBox, Side, Tokens};
+use crate::layout;
 use crate::{current_ui, kwarg, panel_parent_ui, run_nested_update_func, Bool, UI};
 
 /// The shell values given in a dict of keyword args (`tint`, `controls_offset`...: see
@@ -158,8 +158,6 @@ unsafe fn run_slot(ui: &mut Ui, slot: &Bound<'_, PyAny>) -> PyResult<()> {
 
 // ---- what the shell asks of the window, once per frame
 
-/// where the window buttons of the system are wanted this frame (macOS), None: where the system puts them
-static BUTTONS_WANTED: Mutex<Option<Buttons>> = Mutex::new(None);
 /// the buttons were moved by the shell: they go back when it no longer asks for it
 static BUTTONS_MOVED: AtomicBool = AtomicBool::new(false);
 static BUTTONS_READ: AtomicBool = AtomicBool::new(false);
@@ -181,13 +179,13 @@ pub(crate) fn before_frame(_frame: &eframe::Frame) {
 /// Called at the start of every frame, before the update function
 pub(crate) fn begin_frame() {
     core_shell::set_sheet_factor(1.0);
-    *BUTTONS_WANTED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    core_shell::reset_buttons_wanted();
 }
 
 /// Called after the update function of a frame of the main window: the window buttons of the system are put where
 /// the shell wants them (macOS; AppKit puts them back when it lays the title bar out, so at every frame)
 pub(crate) fn after_frame(_frame: &eframe::Frame) {
-    let wanted = *BUTTONS_WANTED.lock().unwrap_or_else(|e| e.into_inner());
+    let wanted = core_shell::buttons_wanted();
     #[cfg(target_os = "macos")]
     {
         let place = |b: Buttons| pyegui_core::window::place_window_buttons(_frame, b.left as f64, b.top as f64, b.spacing as f64);
@@ -316,22 +314,8 @@ fn apply_effects(light: &Shell, dark_shell: &Shell, dark: bool) -> PyResult<()> 
     Ok(())
 }
 
-/// A width of the sidebar given by macshell_restore, applied by the next macshell
-static PENDING_WIDTH: Mutex<Option<f32>> = Mutex::new(None);
-/// The id of the panel of the sidebar drawn last, for macshell_state
-static SIDEBAR_ID: Mutex<Option<Id>> = Mutex::new(None);
 
 // ---- the bars
-
-#[derive(Clone, Copy, PartialEq)]
-enum Controls {
-    /// no window buttons in the bar
-    None,
-    /// the buttons of the system are over the bar (macOS, content under the title bar): their room is kept
-    System,
-    /// the app draws the buttons (custom chrome off macOS)
-    Drawn,
-}
 
 /// The three slots of a bar, from a function or from a dict {"left": f, "center": g, "right": h}
 fn bar_slot<'py>(slot: &Bound<'py, PyAny>) -> PyResult<BarContent<'py>> {
@@ -351,48 +335,30 @@ fn bar_slot<'py>(slot: &Bound<'py, PyAny>) -> PyResult<BarContent<'py>> {
     Err(PyTypeError::new_err("a slot of macshell is a function or a list of functions (or, for a bar, a dict of 'left', 'center' and 'right')"))
 }
 
+/// What a bar of the shell holds, from Python: a function, or the three slots of a macbar
 enum BarContent<'py> {
     Function(Bound<'py, PyAny>),
     Slots(Option<Bound<'py, PyAny>>, Option<Bound<'py, PyAny>>, Option<Bound<'py, PyAny>>),
 }
 
-/// A bar of the shell in `rect`: the background moves the window for a top bar, the room of the window buttons is
-/// kept (or the buttons drawn), then the slot in a row centered in the height of the bar
-#[allow(clippy::too_many_arguments)]
-unsafe fn draw_bar(
-    ui: &mut Ui,
-    rect: Rect,
-    margin: f32,
-    slot: Option<&Bound<'_, PyAny>>,
-    drag: bool,
-    controls: Controls,
-    shell: &Shell,
-    id: Id,
-) -> PyResult<()> {
-    if drag {
-        core_shell::drag_background(ui, rect, id.with("drag"));
-    }
-    let mut start = rect.left() + margin;
-    match controls {
-        Controls::System => {
-            let buttons = BUTTONS_WANTED.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or_else(core_shell::system_buttons);
-            start = start.max(ui.ctx().content_rect().left() + buttons.right() + 10.0);
+type Boxed<'a> = Box<dyn FnMut(&mut Ui) + 'a>;
+
+/// The closures that draw a bar, kept so that the core can borrow them
+enum BarBoxes<'a> {
+    Function(Boxed<'a>),
+    Slots(Option<Boxed<'a>>, Option<Boxed<'a>>, Option<Boxed<'a>>),
+}
+
+impl BarBoxes<'_> {
+    fn content(&mut self) -> core_shell::BarContent<'_> {
+        match self {
+            BarBoxes::Function(f) => core_shell::BarContent::Function(&mut **f),
+            BarBoxes::Slots(l, c, r) => core_shell::BarContent::Slots(
+                l.as_mut().map(|f| &mut **f as &mut dyn FnMut(&mut Ui)),
+                c.as_mut().map(|f| &mut **f as &mut dyn FnMut(&mut Ui)),
+                r.as_mut().map(|f| &mut **f as &mut dyn FnMut(&mut Ui)),
+            ),
         }
-        Controls::Drawn => {
-            start = core_shell::draw_window_controls(ui, rect, start, shell.controls_offset, shell.controls_size, shell.controls_gap) + 10.0;
-        }
-        Controls::None => {}
-    }
-    let area = Rect::from_x_y_ranges(start..=(rect.right() - margin).max(start), rect.y_range());
-    let mut child = ui.new_child(UiBuilder::new().id_salt(id.with("slot")).max_rect(area).layout(Layout::left_to_right(Align::Center)));
-    child.shrink_clip_rect(rect);
-    match slot.map(bar_slot).transpose()? {
-        Some(BarContent::Function(f)) => run_slot(&mut child, &f),
-        Some(BarContent::Slots(left, center, right)) => {
-            let options = BarOptions { height: Some(area.height()), drag: false, ..Default::default() };
-            draw_macbar(&mut child, id.with("bar"), &options, left, center, right)
-        }
-        None => Ok(()),
     }
 }
 
@@ -680,106 +646,88 @@ unsafe fn macshell(
     let controls = if macos && layout::fullsize() {
         if shell.controls_moved {
             let buttons = core_shell::system_buttons().moved(shell.controls_offset, shell.controls_gap_given);
-            *BUTTONS_WANTED.lock().unwrap_or_else(|e| e.into_inner()) = Some(buttons);
+            core_shell::set_buttons_wanted(buttons);
         }
-        Controls::System
+        core_shell::Controls::System
     } else if !macos && custom {
-        Controls::Drawn
+        core_shell::Controls::Drawn
     } else {
-        Controls::None
+        core_shell::Controls::None
     };
-    let bar_height = shell.bar_height;
 
-    // the sidebar, as tall as the window: first, so that the bars of the body are at its right
-    let has_sidebar = sidetopbar.is_some() || sidebody.is_some() || sidebottombar.is_some();
-    let shown_holder = kwarg::<Py<Bool>>(kwargs, "sidebar_shown")?;
-    let shown = shown_holder.as_ref().is_none_or(|b| b.borrow(py).value);
-    let controls_in_sidebar = has_sidebar && shown;
-    if has_sidebar {
-        let salt = format!("{prefix}.sidebar");
-        let panel_id = root.scope_id().with_salt(egui::IdSalt::new(salt.as_str()));
-        *SIDEBAR_ID.lock().unwrap_or_else(|e| e.into_inner()) = Some(panel_id);
-        if let Some(width) = PENDING_WIDTH.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            let rect = Rect::from_min_size(root.max_rect().min, egui::vec2(width, root.max_rect().height()));
-            ctx.data_mut(|d| d.insert_persisted(panel_id, egui::containers::panel::PanelState { outer_rect: rect }));
+    // the slots turned into closures: an error of a Python function is kept and raised once the window is drawn
+    let error_cell: RefCell<Option<PyErr>> = RefCell::new(None);
+    let error = &error_cell;
+    let run = move |ui: &mut Ui, f: &Bound<'_, PyAny>| {
+        if let Err(err) = unsafe { run_slot(ui, f) } {
+            error.borrow_mut().get_or_insert(err);
         }
-        let mut panel = egui::Panel::left(salt.as_str())
-            .resizable(kwarg::<bool>(kwargs, "sidebar_resizable")?.unwrap_or(true))
-            .default_size(kwarg::<f32>(kwargs, "sidebar_width")?.unwrap_or(240.0))
-            .min_size(kwarg::<f32>(kwargs, "sidebar_min")?.unwrap_or(180.0));
-        panel = panel.max_size(kwarg::<f32>(kwargs, "sidebar_max")?.unwrap_or(480.0));
-        let margin = layout::resolve("sidebar", &Tokens::default()).inner_margin;
-        let options = RegionBox { expanded: shown_holder.as_ref().map(|b| b.clone_ref(py)), inner_margin: Some(Margin::ZERO), ..Default::default() };
-        let top_controls = if controls_in_sidebar { controls } else { Controls::None };
-        let id = Id::unique((prefix.as_str(), "sidebar"));
-        layout::show_region(py, panel, Side::Left, "sidebar", &Tokens::default(), options, |ui| {
-            let full = ui.max_rect();
-            let top = (sidetopbar.is_some() || top_controls != Controls::None).then_some(bar_height);
-            let bottom = sidebottombar.is_some().then_some(bar_height);
-            let (top_rect, body_rect, bottom_rect) = core_shell::column_split(full, top, bottom);
-            if let Some(rect) = top_rect {
-                draw_bar(ui, rect, margin, sidetopbar.as_ref(), true, top_controls, &shell, id.with("top"))?;
-            }
-            if let Some(f) = &sidebody {
-                let inner = Margin {
-                    left: margin as i8,
-                    right: margin as i8,
-                    top: if top_rect.is_some() { 0 } else { margin as i8 },
-                    bottom: if bottom_rect.is_some() { 0 } else { margin as i8 },
-                };
-                let area = body_rect - inner;
-                let mut child = ui.new_child(UiBuilder::new().id_salt(id.with("body")).max_rect(area).layout(Layout::top_down(Align::Min)));
-                child.shrink_clip_rect(body_rect);
-                run_slot(&mut child, f)?;
-            }
-            if let Some(rect) = bottom_rect {
-                draw_bar(ui, rect, margin, sidebottombar.as_ref(), false, Controls::None, &shell, id.with("bottom"))?;
-            }
-            Ok(())
-        })?;
-    }
-
-    // the bars of the body column
-    let body_controls = if controls_in_sidebar { Controls::None } else { controls };
-    let bars = [
-        (bodytopbar.as_ref(), Side::Top, "topbar", body_controls),
-        (bodybottombar.as_ref(), Side::Bottom, "bottombar", Controls::None),
-    ];
-    for (slot, side, region, controls) in bars {
-        if slot.is_none() && controls == Controls::None {
-            continue;
-        }
-        let salt = format!("{prefix}.{region}");
-        let panel = match side {
-            Side::Top => egui::Panel::top(salt.as_str()),
-            _ => egui::Panel::bottom(salt.as_str()),
-        };
-        let margin = layout::resolve(region, &Tokens::default()).inner_margin;
-        let options = RegionBox { inner_margin: Some(Margin::ZERO), content_height: Some(bar_height), ..Default::default() };
-        let top = side == Side::Top;
-        let id = Id::unique((prefix.as_str(), region));
-        layout::show_region(py, panel, side, region, &Tokens::default(), options, |ui| {
-            let size = egui::vec2(ui.available_width(), bar_height);
-            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-            draw_bar(ui, rect, margin, slot, top, controls, &shell, id)
-        })?;
-    }
+    };
+    let boxed = |f: Bound<'_, PyAny>| -> Boxed<'_> {
+        let f = f.unbind();
+        Box::new(move |ui: &mut Ui| run(ui, f.bind(py)))
+    };
+    let bar = |slot: Option<&Bound<'_, PyAny>>| -> PyResult<Option<BarBoxes<'_>>> {
+        Ok(match slot.map(bar_slot).transpose()? {
+            Some(BarContent::Function(f)) => Some(BarBoxes::Function(boxed(f))),
+            Some(BarContent::Slots(l, c, r)) => Some(BarBoxes::Slots(l.map(&boxed), c.map(&boxed), r.map(&boxed))),
+            None => None,
+        })
+    };
+    let mut sidetop = bar(sidetopbar.as_ref())?;
+    let mut sidebottom = bar(sidebottombar.as_ref())?;
+    let mut bodytop = bar(bodytopbar.as_ref())?;
+    let mut bodybottom = bar(bodybottombar.as_ref())?;
+    let mut sidebody_fn = sidebody.map(&boxed);
 
     // the body: the dock, or a function, in the central area
-    match body {
-        Some(body) => {
-            if let Ok(dock) = body.cast::<Dock>() {
-                if let Some(hide) = kwarg::<bool>(kwargs, "hide_single_tab_bar")? {
-                    dock.borrow_mut().set_hide_single_tab_bar(hide);
-                }
-                crate::dock::dock_area(py, dock.clone().unbind())
-            } else if is_slot_function(&body) {
-                let ui = current_ui(&UI)?;
-                run_slot(ui, &body)
-            } else {
-                Err(PyTypeError::new_err("the body of macshell is a Dock, a function or a list of functions"))
+    let mut body_fn: Option<Boxed<'_>> = None;
+    if let Some(body) = body {
+        if let Ok(dock) = body.cast::<Dock>() {
+            if let Some(hide) = kwarg::<bool>(kwargs, "hide_single_tab_bar")? {
+                dock.borrow_mut().set_hide_single_tab_bar(hide);
             }
+            let dock = dock.clone().unbind();
+            body_fn = Some(Box::new(move |_ui: &mut Ui| {
+                if let Err(err) = unsafe { crate::dock::dock_area(py, dock.clone_ref(py)) } {
+                    error.borrow_mut().get_or_insert(err);
+                }
+            }));
+        } else if is_slot_function(&body) {
+            body_fn = Some(boxed(body));
+        } else {
+            return Err(PyTypeError::new_err("the body of macshell is a Dock, a function or a list of functions"));
         }
+    }
+
+    let shown_holder = kwarg::<Py<Bool>>(kwargs, "sidebar_shown")?;
+    let before = shown_holder.as_ref().map(|b| b.borrow(py).value);
+    let mut shown_copy = before;
+    {
+        let content = core_shell::ShellContent {
+            id: &prefix,
+            sidebar_shown: shown_copy.as_mut(),
+            sidebar_width: kwarg::<f32>(kwargs, "sidebar_width").ok().flatten().unwrap_or(240.0),
+            sidebar_min: kwarg::<f32>(kwargs, "sidebar_min").ok().flatten().unwrap_or(180.0),
+            sidebar_max: kwarg::<f32>(kwargs, "sidebar_max").ok().flatten().unwrap_or(480.0),
+            sidebar_resizable: kwarg::<bool>(kwargs, "sidebar_resizable").ok().flatten().unwrap_or(true),
+            sidetopbar: sidetop.as_mut().map(BarBoxes::content),
+            sidebody: sidebody_fn.as_mut().map(|f| &mut **f as &mut dyn FnMut(&mut Ui)),
+            sidebottombar: sidebottom.as_mut().map(BarBoxes::content),
+            bodytopbar: bodytop.as_mut().map(BarBoxes::content),
+            bodybottombar: bodybottom.as_mut().map(BarBoxes::content),
+            body: body_fn.as_mut().map(|f| &mut **f as &mut dyn FnMut(&mut Ui)),
+        };
+        core_shell::show(root, &shell, controls, content);
+    }
+    if let (Some(holder), Some(copy)) = (&shown_holder, shown_copy) {
+        if Some(copy) != before {
+            holder.borrow_mut(py).value = copy; // the panel was opened or closed
+        }
+    }
+    let failed = error_cell.borrow_mut().take();
+    match failed {
+        Some(err) => Err(err),
         None => Ok(()),
     }
 }
@@ -808,7 +756,7 @@ unsafe fn macshell(
 #[pyo3(signature = (dock=None))]
 unsafe fn macshell_state<'py>(py: Python<'py>, dock: Option<Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyDict>> {
     let state = PyDict::new(py);
-    let id = *SIDEBAR_ID.lock().unwrap_or_else(|e| e.into_inner());
+    let id = core_shell::sidebar_id();
     let width = match (id, panel_parent_ui(&UI)) {
         (Some(id), Ok(ui)) => egui::containers::panel::PanelState::load(ui.ctx(), id).map(|s| s.size().x),
         _ => None,
@@ -864,7 +812,7 @@ fn macshell_restore(state: Option<Bound<'_, PyAny>>, dock: Option<Bound<'_, PyAn
     let Some(state) = state.as_ref().and_then(|s| s.cast::<PyDict>().ok()) else { return Ok(false) };
     if let Some(width) = state.get_item("sidebar_width")?.and_then(|w| w.extract::<f32>().ok()) {
         if width.is_finite() && width > 0.0 {
-            *PENDING_WIDTH.lock().unwrap_or_else(|e| e.into_inner()) = Some(width);
+            core_shell::set_pending_sidebar_width(width);
         }
     }
     // "background" is the one shown, for information: only "values" (the values of the user) is given back

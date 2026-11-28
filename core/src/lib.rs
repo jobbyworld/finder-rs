@@ -19,6 +19,7 @@ pub mod style;
 pub mod window;
 pub mod titlebar;
 pub mod shell;
+pub mod layout;
 pub mod icons;
 pub mod path;
 pub mod columns;

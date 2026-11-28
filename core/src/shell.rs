@@ -695,6 +695,216 @@ pub fn draw_window_controls(ui: &mut Ui, bar: Rect, left: f32, offset: Vec2, siz
     rect.right()
 }
 
+// ---- the whole window
+
+/// What the window buttons ask of a bar
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Controls {
+    /// no window buttons in the bar
+    None,
+    /// the buttons of the system are over the bar (macOS, content under the title bar): their room is kept
+    System,
+    /// the app draws the buttons (custom chrome off macOS)
+    Drawn,
+}
+
+/// What a bar of the shell holds: one function drawn in a row, or the three slots of a [`macbar`]
+pub enum BarContent<'a> {
+    Function(&'a mut dyn FnMut(&mut Ui)),
+    Slots(Slot<'a>, Slot<'a>, Slot<'a>),
+}
+
+/// where the window buttons of the system are wanted this frame (macOS), None: where the system puts them
+static BUTTONS_WANTED: Mutex<Option<Buttons>> = Mutex::new(None);
+/// A width of the sidebar to apply at the next [`show`]
+static PENDING_WIDTH: Mutex<Option<f32>> = Mutex::new(None);
+/// The id of the panel of the sidebar drawn last
+static SIDEBAR_ID: Mutex<Option<Id>> = Mutex::new(None);
+
+/// Where the shell wants the buttons of the system this frame (set by [`show`])
+pub fn buttons_wanted() -> Option<Buttons> {
+    *BUTTONS_WANTED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Asks for the buttons of the system to be where `buttons` says this frame (macOS)
+pub fn set_buttons_wanted(buttons: Buttons) {
+    *BUTTONS_WANTED.lock().unwrap_or_else(|e| e.into_inner()) = Some(buttons);
+}
+
+/// Forgets what the shell asked for the buttons (at the start of a frame)
+pub fn reset_buttons_wanted() {
+    *BUTTONS_WANTED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// The id of the panel of the sidebar drawn last, to read its width back
+pub fn sidebar_id() -> Option<Id> {
+    *SIDEBAR_ID.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Gives the sidebar this width when the shell is drawn next
+pub fn set_pending_sidebar_width(width: f32) {
+    *PENDING_WIDTH.lock().unwrap_or_else(|e| e.into_inner()) = Some(width);
+}
+
+/// What [`show`] draws: the slots, and how the sidebar is sized
+pub struct ShellContent<'a> {
+    /// prefix of the ids of the panels
+    pub id: &'a str,
+    /// the sidebar is shown when `*sidebar_shown` is true
+    pub sidebar_shown: Option<&'a mut bool>,
+    pub sidebar_width: f32,
+    pub sidebar_min: f32,
+    pub sidebar_max: f32,
+    pub sidebar_resizable: bool,
+    pub sidetopbar: Option<BarContent<'a>>,
+    pub sidebody: Slot<'a>,
+    pub sidebottombar: Option<BarContent<'a>>,
+    pub bodytopbar: Option<BarContent<'a>>,
+    pub bodybottombar: Option<BarContent<'a>>,
+    /// the body: the dock, drawn in the central area (in the root ui)
+    pub body: Slot<'a>,
+}
+
+impl Default for ShellContent<'_> {
+    fn default() -> Self {
+        ShellContent {
+            id: "macshell",
+            sidebar_shown: None,
+            sidebar_width: 240.0,
+            sidebar_min: 180.0,
+            sidebar_max: 480.0,
+            sidebar_resizable: true,
+            sidetopbar: None,
+            sidebody: None,
+            sidebottombar: None,
+            bodytopbar: None,
+            bodybottombar: None,
+            body: None,
+        }
+    }
+}
+
+/// A bar of the shell in `rect`: the background moves the window for a top bar, the room of the window buttons is
+/// kept (or the buttons drawn), then the content in a row centered in the height of the bar
+#[allow(clippy::too_many_arguments)]
+fn draw_bar(ui: &mut Ui, rect: Rect, margin: f32, content: Option<BarContent<'_>>, drag: bool, controls: Controls, shell: &Shell, id: Id) {
+    if drag {
+        drag_background(ui, rect, id.with("drag"));
+    }
+    let mut start = rect.left() + margin;
+    match controls {
+        Controls::System => {
+            let buttons = buttons_wanted().unwrap_or_else(system_buttons);
+            start = start.max(ui.ctx().content_rect().left() + buttons.right() + 10.0);
+        }
+        Controls::Drawn => {
+            start = draw_window_controls(ui, rect, start, shell.controls_offset, shell.controls_size, shell.controls_gap) + 10.0;
+        }
+        Controls::None => {}
+    }
+    let area = Rect::from_x_y_ranges(start..=(rect.right() - margin).max(start), rect.y_range());
+    let mut child = ui.new_child(UiBuilder::new().id_salt(id.with("slot")).max_rect(area).layout(Layout::left_to_right(Align::Center)));
+    child.shrink_clip_rect(rect);
+    match content {
+        Some(BarContent::Function(f)) => f(&mut child),
+        Some(BarContent::Slots(left, center, right)) => {
+            let options = BarOptions { height: Some(area.height()), drag: false, ..Default::default() };
+            macbar(&mut child, id.with("bar"), &options, left, center, right);
+        }
+        None => {}
+    }
+}
+
+/// The whole window: a sidebar as tall as the window with its two bars inside its box, then the body column (a top
+/// bar, the body and a bottom bar), the boxes being the regions of the layout rules (`pyegui_core::layout`: sidebar,
+/// topbar, bottombar). `root` is the ui of the window; draw the panels first, before any other widget. `shell` is
+/// what [`resolve`] gives, `controls` who draws the window buttons.
+pub fn show(root: &mut Ui, shell: &Shell, controls: Controls, mut content: ShellContent<'_>) {
+    use crate::layout::{self, RegionBox, Side, Tokens};
+    let ctx = root.ctx().clone();
+    let bar_height = shell.bar_height;
+    let prefix = content.id.to_string();
+
+    // the sidebar, as tall as the window: first, so that the bars of the body are at its right
+    let has_sidebar = content.sidetopbar.is_some() || content.sidebody.is_some() || content.sidebottombar.is_some();
+    let shown = content.sidebar_shown.as_deref().copied().unwrap_or(true);
+    let controls_in_sidebar = has_sidebar && shown;
+    if has_sidebar {
+        let salt = format!("{prefix}.sidebar");
+        let panel_id = root.scope_id().with_salt(egui::IdSalt::new(salt.as_str()));
+        *SIDEBAR_ID.lock().unwrap_or_else(|e| e.into_inner()) = Some(panel_id);
+        if let Some(width) = PENDING_WIDTH.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let rect = Rect::from_min_size(root.max_rect().min, egui::vec2(width, root.max_rect().height()));
+            ctx.data_mut(|d| d.insert_persisted(panel_id, egui::containers::panel::PanelState { outer_rect: rect }));
+        }
+        let panel = egui::Panel::left(salt.as_str())
+            .resizable(content.sidebar_resizable)
+            .default_size(content.sidebar_width)
+            .min_size(content.sidebar_min)
+            .max_size(content.sidebar_max);
+        let margin = layout::resolve("sidebar", &Tokens::default()).inner_margin;
+        let options = RegionBox { expanded: content.sidebar_shown.take(), inner_margin: Some(egui::Margin::ZERO), ..Default::default() };
+        let top_controls = if controls_in_sidebar { controls } else { Controls::None };
+        let id = Id::unique((prefix.as_str(), "sidebar"));
+        let (sidetop, sidebody, sidebottom) = (content.sidetopbar.take(), content.sidebody.take(), content.sidebottombar.take());
+        layout::show_region(root, panel, Side::Left, "sidebar", &Tokens::default(), options, |ui| {
+            let full = ui.max_rect();
+            let top = (sidetop.is_some() || top_controls != Controls::None).then_some(bar_height);
+            let bottom = sidebottom.is_some().then_some(bar_height);
+            let (top_rect, body_rect, bottom_rect) = column_split(full, top, bottom);
+            if let Some(rect) = top_rect {
+                draw_bar(ui, rect, margin, sidetop, true, top_controls, shell, id.with("top"));
+            }
+            if let Some(f) = sidebody {
+                let inner = egui::Margin {
+                    left: margin as i8,
+                    right: margin as i8,
+                    top: if top_rect.is_some() { 0 } else { margin as i8 },
+                    bottom: if bottom_rect.is_some() { 0 } else { margin as i8 },
+                };
+                let area = body_rect - inner;
+                let mut child = ui.new_child(UiBuilder::new().id_salt(id.with("body")).max_rect(area).layout(Layout::top_down(Align::Min)));
+                child.shrink_clip_rect(body_rect);
+                f(&mut child);
+            }
+            if let Some(rect) = bottom_rect {
+                draw_bar(ui, rect, margin, sidebottom, false, Controls::None, shell, id.with("bottom"));
+            }
+        });
+    }
+
+    // the bars of the body column
+    let body_controls = if controls_in_sidebar { Controls::None } else { controls };
+    let bars = [
+        (content.bodytopbar.take(), Side::Top, "topbar", body_controls),
+        (content.bodybottombar.take(), Side::Bottom, "bottombar", Controls::None),
+    ];
+    for (bar, side, region, controls) in bars {
+        if bar.is_none() && controls == Controls::None {
+            continue;
+        }
+        let salt = format!("{prefix}.{region}");
+        let panel = match side {
+            Side::Top => egui::Panel::top(salt.as_str()),
+            _ => egui::Panel::bottom(salt.as_str()),
+        };
+        let margin = layout::resolve(region, &Tokens::default()).inner_margin;
+        let options = RegionBox { inner_margin: Some(egui::Margin::ZERO), content_height: Some(bar_height), ..Default::default() };
+        let top = side == Side::Top;
+        let id = Id::unique((prefix.as_str(), region));
+        layout::show_region(root, panel, side, region, &Tokens::default(), options, |ui| {
+            let size = egui::vec2(ui.available_width(), bar_height);
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            draw_bar(ui, rect, margin, bar, top, controls, shell, id);
+        });
+    }
+
+    // the body: the dock, in the central area
+    if let Some(body) = content.body {
+        body(root);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
