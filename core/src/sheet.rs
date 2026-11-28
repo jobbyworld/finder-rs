@@ -243,6 +243,9 @@ fn apply_one(style: &mut egui::Style, theme: Theme, path: &str, value: &Value) -
             "code_bg" => v.code_bg_color = color(value)?,
             "text" => v.widgets.noninteractive.fg_stroke.color = color(value)?,
             "hyperlink" => v.hyperlink_color = color(value)?,
+            // egui reads its strong text from the active widgets, and its weak text from its own field
+            "strong_text" => v.widgets.active.fg_stroke.color = color(value)?,
+            "weak_text" => v.weak_text_color = Some(color(value)?),
             "selection_bg" => v.selection.bg_fill = color(value)?,
             "selection_stroke" => v.selection.stroke.color = color(value)?,
             "warn" => v.warn_fg_color = color(value)?,

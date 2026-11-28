@@ -98,7 +98,7 @@ log = []  # lines of the "Journal" pane
 status = Str("Prêt")
 save_name = Str(DEFAULT_SHEET)  # the sheet "Enregistrer dans la feuille" writes to
 context = [None]  # the Context, for the panes that call ctx.set_shell
-clear_bg = [None]  # the layout background is clear (a picture is the background)
+clear_bg = [False]  # the layout background is clear (a picture is the background)
 resync = [True]  # the holders of "Fond" are filled from ctx.shell_values() after the next macshell call
 restyle = [False]  # asks for apply_theme on the next frame
 
@@ -299,10 +299,20 @@ def _state(holder):
 
 
 def edited(widget, holder, *args):
-    """True when the widget changed the holder: slider_float, checkbox, combo_box and color_edit_button_rgba return None"""
+    """True when the widget changed the holder: slider_float, checkbox, combo_box and color_edit_button_rgba return None.
+    The color picker gives back a color a little off (premultiplied alpha: the red, green and blue are lost at
+    alpha 0, the others drift by one level): that is not an edit, the holder keeps its value (else the app would
+    write the user's value over the style sheet at every start)"""
     before = _state(holder)
     widget(holder, *args)
-    return _state(holder) != before
+    after = _state(holder)
+    if after == before:
+        return False
+    if hasattr(holder, "r"):
+        if (before[3] < 1 / 255 and after[3] < 1 / 255) or max(abs(x - y) for x, y in zip(before, after)) < 3 / 255:
+            holder.r, holder.g, holder.b, holder.a = before
+            return False
+    return True
 
 
 def save_to_sheet(ctx):
@@ -346,6 +356,14 @@ def save_to_sheet(ctx):
             tokens["layout.dock.sheet"] = dv["sheet"]
         else:
             tokens.pop("layout.dock.sheet", None)
+        # what is not a color, an effect or a background of the theme (the shape of the boxes, the offset of the window
+        # buttons) is the same in both themes: write it to the other one too, else it is lost when the
+        # app starts with that theme
+        other = data.setdefault("light" if side == "dark" else "dark", {})
+        shared = ("shell.controls.offset", "layout.dock.margin", "layout.dock.gap", "layout.dock.inner_margin")
+        for key, value in tokens.items():
+            if key in shared or key.endswith((".margin", ".outline_width", ".outline_shown", ".rounding")):
+                other[key] = value
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         os.replace(tmp, path)
@@ -361,7 +379,7 @@ def save_to_sheet(ctx):
     ctx.set_shell(reset=True)
     forget_layout(ctx)
     restyle[0] = resync[0] = True
-    say(f"Feuille enregistrée: {name}.json ({side})")
+    say(f"Feuille enregistrée: {name}.json (fond, teinte, effets et couleurs: {side}; formes et décalage: clair et sombre)")
 
 
 def fond_ui():
@@ -516,7 +534,7 @@ def update_func(ctx):
         started.value = True
     if restyle[0]:
         restyle[0] = False
-        clear_bg[0] = None
+        clear_bg[0] = False
         apply_theme(ctx)
         apply_layout(ctx)
         resync[0] = True
@@ -540,11 +558,20 @@ def update_func(ctx):
         sidebar_width=240,
         **({} if gives_shell(SHEETS[sheet.value]) else APP_DEFAULTS),
     )
-    # a picture is seen only where nothing is drawn over it: the background of the layout is clear then
-    image_bg = ctx.shell_values()["background_kind"] == "image"
-    if image_bg != clear_bg[0]:
-        clear_bg[0] = image_bg
-        ctx.set_layout(merge=True, background=(0, 0, 0, 0) if image_bg else None)
+    # a picture, or the tint, is seen only where nothing is drawn over it: the background of the layout is clear for a
+    # picture; with no background at all the tint is blended over the color of the window (an opaque background)
+    sv = ctx.shell_values()
+    want = None
+    if sv["background_kind"] == "image":
+        want = (0, 0, 0, 0)
+    elif sv["background_kind"] == "none" and sv["tint"]:
+        t = [int(sv["tint"][i : i + 2], 16) for i in (1, 3, 5, 7)]
+        base = (24, 26, 31) if ctx.is_dark_theme else (249, 249, 255)
+        a = t[3] / 255
+        want = tuple(round(t[i] * a + base[i] * (1 - a)) for i in range(3)) + (255,)
+    if want != clear_bg[0]:
+        clear_bg[0] = want
+        ctx.set_layout(merge=True, background=want)
     if resync[0]:
         resync[0] = False
         fill_from_shell(ctx)
