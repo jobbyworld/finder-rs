@@ -1931,14 +1931,6 @@ impl FinderApp {
     }
 
     /// The toggle of the sidebar, just on the right of the window buttons
-    /// The buttons of the window (close, minimize, maximize), drawn like macOS at the left of the top band
-    /// when the system has no title bar
-    fn window_buttons(&self, ui: &mut egui::Ui) {
-        ui.add_space(8.0);
-        pyegui_core::titlebar::window_controls(ui, 12.0, 8.0);
-        ui.add_space(14.0);
-    }
-
     fn sidebar_button(&mut self, ui: &mut egui::Ui) {
         let glyph = glyphs::by_name(if self.show_sidebar { "sidebar-open" } else { "sidebar-closed" });
         if glyphs::button(ui, glyph, 18.0, false, "Afficher / masquer la sidebar (⌘B)").clicked() {
@@ -1952,8 +1944,6 @@ impl FinderApp {
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         let outer = ui.max_rect();
         let band = egui::Rect::from_min_size(outer.min, egui::vec2(outer.width(), TOP_H));
-        // under the buttons: the free space of the band moves the window
-        drag_window(ui, band);
         let row = band.width();
         let search_width = (row - TOOLBAR_FIXED).min(SEARCH_WIDTH);
         let mut show_search = search_width >= SEARCH_MIN;
@@ -1963,11 +1953,7 @@ impl FinderApp {
         let height = band.height();
         ui.spacing_mut().interact_size.y = glyphs::CONTROL_H;
         ui.allocate_ui_with_layout(egui::vec2(row, height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            if MAC_TITLEBAR && !self.show_sidebar {
-                ui.add_space(76.0); // the window buttons are over the toolbar when the sidebar is hidden
-            } else if self.custom_titlebar && !self.show_sidebar {
-                self.window_buttons(ui); // the sidebar is hidden: the buttons are at the left of the toolbar
-            }
+            // the room of the window buttons is kept by the shell when the sidebar is hidden
             if !self.show_sidebar {
                 self.sidebar_button(ui);
                 ui.add_space(6.0);
@@ -2531,37 +2517,31 @@ impl FinderApp {
 
     /// The sidebar of examples/finder.py: a top band (the window buttons and the toggle), the favorites,
     /// the locations and the tags in a scroll area, a bottom band with the free space of the drive
+    /// The top bar of the sidebar: the toggle, at the right (the shell keeps the room of the window buttons and
+    /// moves the window by the free space)
+    fn sidebar_top(&mut self, ui: &mut egui::Ui) {
+        // open, the toggle is at the right of the sidebar; closed, it is next to the window buttons
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_space(6.0);
+            self.sidebar_button(ui);
+        });
+    }
+
+    /// The bottom bar of the sidebar: the free space of the disk
+    fn sidebar_bottom(&mut self, ui: &mut egui::Ui) {
+        let anchor = self.folder().ancestors().last().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("/"));
+        if let Some(free) = free_space(&anchor) {
+            ui.add_space(4.0);
+            ui.add(glyphs::image(glyphs::DRIVE, 16.0, ui.visuals().text_color()));
+            ui.weak(format!("{:.0} Go libres", free as f64 / 1e9));
+        }
+    }
+
+    /// The body of the sidebar: the favorites, the places and the tags
     fn sidebar(&mut self, ui: &mut egui::Ui) {
         // the panel takes the width it was given (or dragged to): without this it shrinks to its content
         ui.set_min_width(ui.available_width());
-        // the top band, as high as the toolbar: the window buttons are over it, the whole band moves the window
-        let outer = ui.max_rect();
-        let width = ui.available_width().max(60.0);
-        drag_window(ui, egui::Rect::from_min_size(outer.min, egui::vec2(width, TOP_H)));
-        ui.horizontal(|ui| {
-            ui.set_height(TOP_H);
-            if MAC_TITLEBAR {
-                ui.add_space(76.0);
-            } else if self.custom_titlebar {
-                self.window_buttons(ui);
-            }
-            // open, the toggle is at the right of the sidebar; closed, it is next to the window buttons
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(6.0);
-                self.sidebar_button(ui);
-            });
-        });
         let folder = self.folder().to_path_buf();
-        egui::Panel::bottom("sidebar_bottom").show_separator_line(false).exact_size(BOTTOM_H).frame(egui::Frame::NONE).show(ui, |ui| {
-            let anchor = folder.ancestors().last().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("/"));
-            if let Some(free) = free_space(&anchor) {
-                ui.horizontal_centered(|ui| {
-                    ui.add_space(4.0);
-                    ui.add(glyphs::image(glyphs::DRIVE, 16.0, ui.visuals().text_color()));
-                    ui.weak(format!("{:.0} Go libres", free as f64 / 1e9));
-                });
-            }
-        });
         ui.style_mut().spacing.scroll.fade.strength = 0.0; // no light band at the edge of the list
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             let (open, header) = self.section(ui, "Favoris");
@@ -3001,9 +2981,15 @@ impl eframe::App for FinderApp {
         pyegui_core::native_dnd::set_window(&*frame);
         #[cfg(target_os = "macos")]
         pyegui_core::window::mark_window(&*frame);
-        // the window buttons centered in the top band
+        // the buttons of the system as they are before the shell moves them (`shell.controls.*`)
         #[cfg(target_os = "macos")]
-        pyegui_core::window::place_window_buttons(&*frame, 20.0, TOP_H as f64 / 2.0, 20.0);
+        if !BUTTONS_READ.load(std::sync::atomic::Ordering::Relaxed) {
+            let plausible = |b: &pyegui_core::shell::Buttons| b.left > 0.0 && b.top > 0.0 && b.top < 80.0 && b.spacing > b.size * 0.5 && b.size > 4.0;
+            if let Some(buttons) = pyegui_core::window::window_buttons(&*frame).filter(plausible) {
+                pyegui_core::shell::set_system_buttons(buttons);
+                BUTTONS_READ.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
         if self.custom_titlebar && !self.corners_applied {
             self.corners_applied = true;
             let _ = pyegui_core::window::set_rounded_corners(&*frame);
@@ -3028,9 +3014,30 @@ impl eframe::App for FinderApp {
             }
         }
         self.draw(ui);
+        // the window buttons of the system where the shell wants them (AppKit puts them back when it lays the title
+        // bar out: at every frame), and back where they were when it no longer asks
+        #[cfg(target_os = "macos")]
+        {
+            use std::sync::atomic::Ordering;
+            let place = |b: pyegui_core::shell::Buttons| pyegui_core::window::place_window_buttons(&*frame, b.left as f64, b.top as f64, b.spacing as f64);
+            match pyegui_core::shell::buttons_wanted() {
+                Some(buttons) => {
+                    place(buttons);
+                    BUTTONS_MOVED.store(true, Ordering::Relaxed);
+                }
+                None if BUTTONS_MOVED.swap(false, Ordering::Relaxed) => place(pyegui_core::shell::system_buttons()),
+                None => {}
+            }
+        }
         self.other_windows(ui.ctx());
     }
 }
+
+/// the buttons of the system were read, and moved by the shell
+#[cfg(target_os = "macos")]
+static BUTTONS_READ: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(target_os = "macos")]
+static BUTTONS_MOVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 impl FinderApp {
     /// The look of the window for a theme: the choices of the user, with the background that the style sheet gives
@@ -3169,6 +3176,19 @@ impl FinderApp {
         self.windows = open;
     }
 
+    /// The body of the window: the dock of the panes around the central pane (no title)
+    fn body(&mut self, ui: &mut egui::Ui) {
+        self.hide_new_properties();
+        if let Some(mut tree) = self.dock.take() {
+            if let Some(pane) = self.pending_pane.take() {
+                dock::reveal(&mut tree, pane);
+                self.show_dock = true;
+            }
+            dock::show(self, &mut tree, ui);
+            self.dock = Some(tree);
+        }
+    }
+
     /// The window: its panels and its views
     fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
@@ -3192,32 +3212,28 @@ impl FinderApp {
         if self.custom_titlebar {
             pyegui_core::titlebar::edge_resize(&ctx);
         }
-        if self.show_sidebar {
-            // no top margin: the top band of the sidebar is as high as the toolbar
-            let dark = ui.visuals().dark_mode;
-            let fill = glass_alpha(region_fill(style::Layer::Sidebar, "sidebar", ui.visuals()), "glass_sidebar", "sidebar", dark);
-            let frame = egui::Frame::side_top_panel(ui.style()).fill(fill).stroke(egui::Stroke::NONE).inner_margin(egui::Margin { left: 8, right: 8, top: 0, bottom: 0 });
-            let has_resize = pyegui_core::sheet::resize_strokes("sidebar", dark).is_some();
-            let panel = egui::Panel::left("sidebar").show_separator_line(false).default_size(170.0).min_size(130.0).frame(frame);
-            let shown = pyegui_core::sheet::show_panel(ui, panel, "sidebar", |ui| self.sidebar(ui));
-            // the line between the sidebar and the body: `layout.sidebar.outline`, else `app.line` (the resize strokes draw it when the sheet has them)
-            if !has_resize {
-                let stroke = pyegui_core::sheet::layout_outline("sidebar", dark).unwrap_or_else(|| {
-                    let (w, c) = crate::sheets::stroke("line", dark);
-                    egui::Stroke::new(w, c)
-                });
-                if stroke.width > 0.0 && stroke.color != Color32::TRANSPARENT {
-                    let r = shown.response.rect;
-                    ui.painter().vline(r.right(), r.y_range(), stroke);
-                }
+        // the window: a sidebar as tall as the window with its bars, the body column with its bars and the dock, laid
+        // out by the shell of the core (the same as macshell of examples/finder.py: `shell.*` and `layout.*` tokens)
+        let dark = ui.visuals().dark_mode;
+        pyegui_core::layout::begin_frame();
+        pyegui_core::layout::set_region_theme(dark);
+        pyegui_core::layout::set_fullsize_content(MAC_TITLEBAR || self.custom_titlebar);
+        // between the boxes the window is seen (its background), not the panel color of the theme
+        pyegui_core::layout::with_rules(|rules| {
+            rules.active = true;
+            rules.background.get_or_insert(Color32::TRANSPARENT);
+        });
+        pyegui_core::shell::reset_buttons_wanted();
+        let shell = pyegui_core::shell::resolve(&pyegui_core::shell::ShellTokens::default(), dark);
+        let controls = if MAC_TITLEBAR {
+            if shell.controls_moved {
+                pyegui_core::shell::set_buttons_wanted(pyegui_core::shell::system_buttons().moved(shell.controls_offset, shell.controls_gap_given));
             }
-        }
-        // the top and bottom bands: no vertical margin, so what they hold is centered in their height
-        // a bar is a box only if the sheet gives `layout.<region>.sheet`; else the glass, no box, no outline (finder.py)
-        let band = |ui: &egui::Ui, region: &str| {
-            let dark = ui.visuals().dark_mode;
-            let glass = glass_alpha(style::layer_fill(style::Layer::Inactive, ui.visuals()), "glass_bars", region, dark);
-            pyegui_core::sheet::bar_frame(region, dark, glass, 8)
+            pyegui_core::shell::Controls::System
+        } else if self.custom_titlebar {
+            pyegui_core::shell::Controls::Drawn
+        } else {
+            pyegui_core::shell::Controls::None
         };
         if let Some(folder) = self.new_tab.take() {
             self.make_new_tab(folder);
@@ -3230,30 +3246,44 @@ impl FinderApp {
         if let Some(n) = shown {
             self.swap_tab(n);
         }
-        let top = egui::Panel::top("toolbar").show_separator_line(false).exact_size(TOP_H).frame(band(ui, "topbar"));
-        pyegui_core::sheet::show_panel(ui, top, "topbar", |ui| self.toolbar(ui));
-        let bottom = egui::Panel::bottom("status").show_separator_line(false).exact_size(BOTTOM_H).frame(band(ui, "bottombar"));
-        pyegui_core::sheet::show_panel(ui, bottom, "bottombar", |ui| self.bottom_bar(ui));
+        let before = self.show_sidebar;
+        let mut sidebar_shown = before;
+        {
+            // the slots all draw with the app: one after the other, never at the same time
+            let this = std::cell::RefCell::new(&mut *self);
+            let mut sidetop = |ui: &mut egui::Ui| this.borrow_mut().sidebar_top(ui);
+            let mut sidebody = |ui: &mut egui::Ui| this.borrow_mut().sidebar(ui);
+            let mut sidebottom = |ui: &mut egui::Ui| this.borrow_mut().sidebar_bottom(ui);
+            let mut toolbar = |ui: &mut egui::Ui| this.borrow_mut().toolbar(ui);
+            let mut status = |ui: &mut egui::Ui| this.borrow_mut().bottom_bar(ui);
+            let mut body = |ui: &mut egui::Ui| {
+                // the dock lays the sheets of its panes itself: no fill under it
+                let frame = pyegui_core::layout::central_frame(ui.style()).unwrap_or(egui::Frame::NONE).fill(Color32::TRANSPARENT);
+                egui::CentralPanel::default().frame(frame).show(ui, |ui| this.borrow_mut().body(ui));
+            };
+            let content = pyegui_core::shell::ShellContent {
+                sidebar_shown: Some(&mut sidebar_shown),
+                sidebar_width: 240.0,
+                sidebar_min: 200.0,
+                sidetopbar: Some(pyegui_core::shell::BarContent::Function(&mut sidetop)),
+                sidebody: Some(&mut sidebody),
+                sidebottombar: Some(pyegui_core::shell::BarContent::Function(&mut sidebottom)),
+                bodytopbar: Some(pyegui_core::shell::BarContent::Function(&mut toolbar)),
+                bodybottombar: Some(pyegui_core::shell::BarContent::Function(&mut status)),
+                body: Some(&mut body),
+                ..Default::default()
+            };
+            pyegui_core::shell::show(ui, &shell, controls, content);
+        }
+        if sidebar_shown != before {
+            self.show_sidebar = sidebar_shown;
+        }
         if self.show_terminal {
             let folder = self.folder().to_path_buf();
             self.terminals.follow(&folder);
         }
         let t_panels = t0.elapsed();
-        // content_body: the dock of the panes around the central pane (no title)
-        let mut central = egui::Frame::central_panel(ui.style()).inner_margin(0);
-        central = central.fill(egui::Color32::TRANSPARENT); // the dock lays the glass of the bands itself
-        egui::CentralPanel::default().frame(central).show(ui, |ui| {
-            self.hide_new_properties();
-            if let Some(mut tree) = self.dock.take() {
-                if let Some(pane) = self.pending_pane.take() {
-                    dock::reveal(&mut tree, pane);
-                    self.show_dock = true;
-                }
-                dock::show(self, &mut tree, ui);
-                self.dock = Some(tree);
-            }
-        });
-        let t_central = t0.elapsed();
+        let t_central = t_panels;
         self.drops(&ctx);
         self.keyboard(&ctx);
         self.modals(&ctx);
@@ -3364,18 +3394,6 @@ pub fn region_fill(layer: style::Layer, region: &str, visuals: &egui::Visuals) -
     crate::sheets::layout_sheet(region, visuals.dark_mode).unwrap_or_else(|| style::layer_fill(layer, visuals))
 }
 
-/// The glass of the sidebar or of the bars when the sheet gives its opacity (`app.<name>`, 0 for no fill): the alpha of
-/// `fill` is replaced, unless the region has its own `layout.<region>.sheet`. Without a value, `fill` is unchanged.
-fn glass_alpha(fill: Color32, name: &str, region: &str, dark: bool) -> Color32 {
-    match crate::sheets::try_number(name, dark) {
-        Some(opacity) if crate::sheets::layout_sheet(region, dark).is_none() => {
-            let [r, g, b, _] = fill.to_srgba_unmultiplied();
-            Color32::from_rgba_unmultiplied(r, g, b, (opacity.clamp(0.0, 1.0) * 255.0).round() as u8)
-        }
-        _ => fill,
-    }
-}
-
 /// the bottom bands are as high as the top ones
 const BOTTOM_H: f32 = TOP_H;
 /// What the "…" button that ends the path takes, with its spacing
@@ -3387,17 +3405,6 @@ const SEARCH_WIDTH: f32 = 240.0;
 const SEARCH_MIN: f32 = 90.0;
 
 pub const MAC_TITLEBAR: bool = cfg!(target_os = "macos");
-
-/// A strip of the window that moves it when it is dragged (double click: maximize)
-fn drag_window(ui: &mut egui::Ui, rect: egui::Rect) {
-    let response = ui.interact(rect, ui.scope_id().with("drag-window"), egui::Sense::click_and_drag());
-    if response.double_clicked() {
-        let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
-        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
-    } else if response.drag_started() {
-        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
-    }
-}
 
 /// The `file://` uri of a path, as the image loaders of egui want it (`file:///C:/dir/a.png` on Windows,
 /// where `file://C:\dir` would be read as a network path)
