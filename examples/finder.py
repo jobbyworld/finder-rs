@@ -136,6 +136,7 @@ from pyegui import (
     label,
     progress,
     left_panel,
+    macshell,
     markdown,
     markdown_to_pdf,
     menu_button,
@@ -168,6 +169,7 @@ from pyegui import (
     separator,
     spinner,
     set_max_height,
+    set_text_scale,
     set_min_height,
     set_min_width,
     set_width,
@@ -2110,13 +2112,11 @@ blue_folders = Bool(not MACOS)  # Windows: the folders in the blue of the Finder
 # the look of the app, one for each theme (light, dark), like finder-rs: the background (the glass of the system, a
 # picture or a color), the three glasses, the outlines, the text; and the fonts and the accent, for both themes
 BACKGROUND_TYPES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
-BACKGROUND_COLORS = ((235, 235, 240), (22, 24, 30))  # the plain background of the light and of the dark theme
-LAYER_NAMES = ("Barre latérale", "Contenu inactif", "Contenu actif")
-# the tint and the opacity of the three glasses (sidebar, inactive content, active content), light then dark
-LAYER_DEFAULTS = (
-    (((240, 240, 246), 0.55), ((232, 232, 238), 0.5), ((251, 251, 253), 0.9)),
-    (((24, 26, 34), 0.55), ((28, 30, 38), 0.5), ((36, 38, 46), 0.9)),
-)
+LAYOUT_REGIONS = ("sidebar", "topbar", "bottombar", "dock")  # the regions of the layout that the panel changes
+SHELL_KEYS = ("background", "window_shadow", "tint", "opacity", "blur", "luminance", "contrast", "saturation", "transparency", "controls_offset")
+REGION_KEYS = ("margin", "outline_shown", "outline_width", "outline_color", "rounding", "sheet", "gap", "inner_margin")
+EFFECTS = ("opacity", "blur", "luminance", "contrast", "saturation", "transparency")
+BACKDROP_MODES = (("liquid_glass", "Glass"), ("liquid_glass_clear", "Glass clear"), ("vibrancy", "Vibrancy"))
 
 
 def unit(color):
@@ -2128,57 +2128,41 @@ def rgb_of(holder):
 
 
 class Look:
-    """the settings of one theme. A color that was never chosen is not applied: the one of the style stays"""
+    """the settings of one theme. What is not chosen is not applied: the style sheet and the defaults of the shell stay.
+    `shell` holds the values the user gave to ctx.set_shell (background, tint, effects, window buttons, shadow), `regions`
+    the rules he gave to ctx.set_layout for each region (margin, outline, rounding, sheet), the names being the ones of the
+    tokens `shell.*` and `layout.<region>.*`"""
 
     def __init__(self, dark):
         self.dark = dark
         self.reset()
 
     def reset(self):
-        d = self.dark
-        self.background = Int(0 if BACKDROP is not None else 2)  # 0 glass of the system, 1 picture, 2 plain color
-        self.color = RGB(*unit(BACKGROUND_COLORS[d]))
-        self.color_set = False
-        self.image = Str("")
-        self.blur = Int(0)
-        self.contrast = Int(100)
-        self.saturation = Int(100)
-        self.layers = [RGBA(*unit(tint), opacity) for tint, opacity in LAYER_DEFAULTS[d]]
-        self.layer_set = [False, False, False]
+        self.shell = {}
+        self.image_wanted = False  # "Image" chosen in the panel, the path not given yet
+        self.regions = {r: {} for r in LAYOUT_REGIONS}
         self.outline = [RGBA(0.5, 0.5, 0.5, 0.27), RGBA(0.5, 0.5, 0.5, 0.14)]  # active tabs and panes, inactive tabs
         self.outline_set = [False, False]
         self.outline_width = [Float(1.0), Float(1.0)]
-        self.text = RGB(*unit((230, 230, 235) if d else (30, 30, 34)))
+        self.text = RGB(*unit((230, 230, 235) if self.dark else (30, 30, 34)))
         self.text_set = False
 
     def style_signature(self):
-        """what the style of the app is made from (not the background, which has its own)"""
+        """what the style of the app is made from"""
         return (
-            tuple(l.to_tuple() if s else None for l, s in zip(self.layers, self.layer_set)),
             tuple(o.to_tuple() if s else None for o, s in zip(self.outline, self.outline_set)),
             tuple(round(w.value, 2) for w in self.outline_width),
             rgb_of(self.text) if self.text_set else None,
         )
 
-    def background_signature(self):
-        return (
-            self.background.value,
-            rgb_of(self.color),
-            self.image.value,
-            self.blur.value,
-            self.contrast.value,
-            self.saturation.value,
-        )
+    def user_signature(self):
+        """what is given to the shell and to the layout"""
+        return json.dumps([self.shell, self.regions], sort_keys=True, default=list)
 
     def to_dict(self):
         return {
-            "background": self.background.value,
-            "color": list(rgb_of(self.color)) if self.color_set else None,
-            "image": self.image.value,
-            "blur": self.blur.value,
-            "contrast": self.contrast.value,
-            "saturation": self.saturation.value,
-            "layers": [list(l.to_tuple()) if s else None for l, s in zip(self.layers, self.layer_set)],
+            "shell": self.shell,
+            "regions": self.regions,
             "outline": [list(o.to_tuple()) if s else None for o, s in zip(self.outline, self.outline_set)],
             "outline_width": [w.value for w in self.outline_width],
             "text": list(rgb_of(self.text)) if self.text_set else None,
@@ -2191,21 +2175,16 @@ class Look:
         def numbers(value, count):
             return isinstance(value, (list, tuple)) and len(value) == count and all(isinstance(v, (int, float)) for v in value)
 
-        if saved.get("background") in (0, 1, 2) and not (saved["background"] == 0 and BACKDROP is None):
-            self.background.value = saved["background"]
-        if numbers(saved.get("color"), 3):
-            self.color.r, self.color.g, self.color.b = unit(saved["color"])
-            self.color_set = True
-        if isinstance(saved.get("image"), str):
-            self.image.value = saved["image"]
-        for holder, key in ((self.blur, "blur"), (self.contrast, "contrast"), (self.saturation, "saturation")):
-            if isinstance(saved.get(key), int):
-                holder.value = saved[key]
-        for i, value in enumerate(saved.get("layers") or []):
-            if i < 3 and numbers(value, 4):
-                r, g, b, a = value
-                self.layers[i].r, self.layers[i].g, self.layers[i].b, self.layers[i].a = r / 255, g / 255, b / 255, a / 255
-                self.layer_set[i] = True
+        if isinstance(saved.get("shell"), dict):
+            self.shell = {k: v for k, v in saved["shell"].items() if k in SHELL_KEYS}
+            if numbers(self.shell.get("controls_offset"), 2):
+                self.shell["controls_offset"] = tuple(self.shell["controls_offset"])
+            else:
+                self.shell.pop("controls_offset", None)
+        if isinstance(saved.get("regions"), dict):
+            for r in LAYOUT_REGIONS:
+                if isinstance(saved["regions"].get(r), dict):
+                    self.regions[r] = {k: v for k, v in saved["regions"][r].items() if k in REGION_KEYS}
         for i, value in enumerate(saved.get("outline") or []):
             if i < 2 and numbers(value, 4):
                 r, g, b, a = value
@@ -2226,7 +2205,7 @@ accent_custom = Bool(False)  # the accent is the color of the picker, not one of
 accent_rgb = RGB(*unit((0x3B, 0x82, 0xF6)))
 term_opacity = Float(0.2)  # how opaque the background of the terminals is, 1 is opaque
 bg_open = Bool(False)  # the panel of the look
-look_applied = {"style": None, "background": None, "fonts": None}  # what was given to pyegui last
+look_applied = {"style": None}  # what was given to pyegui last
 
 
 def current_look():
@@ -2832,6 +2811,7 @@ def apply_style():
     else:
         ctx.set_accent(accent)
     apply_style_sheet(ctx)
+    apply_layout_tokens(ctx)
     look = current_look()
     changes = {}
     if look.text_set:
@@ -2856,14 +2836,38 @@ def apply_style():
     ctx.set_backdrop_blur(app("blur"))  # macOS only, added to the blur of the backdrop
 
 
+def apply_layout_tokens(ctx):
+    """the gaps and margins of the app for the dock unless the style sheet gives them"""
+    for dark in (False, True):
+        theme_name = "dark" if dark else "light"
+        tokens = (style_sheet(sheet_name.value) or {}).get(theme_name) or {}
+        given = {}
+        for key, value in (("layout.dock.gap", app("unified_gap")), ("layout.dock.margin", app("unified_gap")), ("layout.dock.inner_margin", app("pane_margin"))):
+            if key not in tokens and "layout." + key.split(".")[2] not in tokens:
+                given[key] = value
+        if given:
+            ctx.set_style_tokens(theme_name, given)
+
+
+def apply_user_values(ctx):
+    """gives the values the user chose in the panel to the shell and to the layout (the style sheet gives the others):
+    on the first frame, when the theme, the sheet or a value changes"""
+    look = current_look()
+    ctx.set_shell(reset=True, **look.shell)
+    # between the boxes the window is seen (the background of macshell), not the panel color of the theme, which
+    # would draw a rectangle around each box
+    ctx.set_layout(merge=True, background=(0, 0, 0, 0), **{r: None for r in LAYOUT_REGIONS})
+    rules = {r: dict(v) for r, v in look.regions.items() if v}
+    if rules:
+        ctx.set_layout(merge=True, **rules)
+
+
 def apply_dock_style():
     """the dock: its tabs and its outlines take the glasses and the outlines chosen in the look"""
     look = current_look()
     dock.reset_style()
     dock.set_style(
         tab_style="pill" if pill_tabs.value else "classic",
-        pane_margin=app("pane_margin"),
-        gap_width=GAP,
         resize_stroke=(1, (0, 0, 0, 0)),
     )
     # the outlines chosen in the look panel; without a choice the tokens of the style sheet (tabs.active_stroke,
@@ -2873,15 +2877,11 @@ def apply_dock_style():
             dock.set_style(**{key: (look.outline_width[k].value, look.outline[k].to_tuple())})
     # the fills chosen in the look panel, unless the style sheet gives that tab token itself (the sheet is the style)
     tokens = (style_sheet(sheet_name.value) or {}).get("dark" if look.dark else "light") or {}
-    inactive, active = layer_fill(1), layer_fill(2)
+    inactive = layer_fill(1)
     if inactive and "tabs.bar_fill" not in tokens:
         dock.set_style(tab_bar_color=inactive)
     if inactive and "tabs.inactive_fill" not in tokens:
         dock.set_style(inactive_tab_fill=inactive)
-    # the active tab is the sheet of its pane: with a sheet that gives the dock its sheet, or with joined tabs (the tab
-    # and its pane are one piece), the dock draws it with the fill of its pane, not with the glass of the look
-    if active and "tabs.active_fill" not in tokens and "layout.dock.sheet" not in tokens and tokens.get("tabs.outline") != "joined":
-        dock.set_style(active_tab_fill=active)
 
 
 def installed_fonts():
@@ -2916,102 +2916,29 @@ def font_path(which):
 
 
 def layer_fill(index):
-    """the fill chosen for a glass, None while it has the one of the style"""
-    look = current_look()
-    return look.layers[index].to_tuple() if look.layer_set[index] else None
+    """the fill the user chose for the inactive tabs (the sheet of the bars), None while it has the one of the style"""
+    sheet = current_look().regions["topbar"].get("sheet") if index == 1 else None
+    return rgba_of_hex(sheet) if sheet else None
 
 
-def layer_kwargs(index):
-    fill = layer_fill(index)
-    return {"fill": fill} if fill else {}
-
-
-def solid_png(color):
-    """a small picture of one color: the plain background is a picture without filters"""
-    import struct
-    import tempfile
-    import zlib
-
-    path = Path(tempfile.gettempdir()) / ("finder-background-%02x%02x%02x.png" % tuple(color))
-    if not path.exists():
-        size = 4
-        raw = b"".join(b"\x00" + bytes(color) * size for _ in range(size))
-
-        def chunk(kind, data):
-            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
-
-        png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
-        path.write_bytes(png)
-    return str(path)
-
-
-SHEET_BACKGROUNDS = {"backdrop": 0, "glass": 0, "image": 1, "color": 2}
-
-
-def sheet_background():
-    """the background that the style sheet gives (app.background, background_color, background_image), else None"""
-    mode = SHEET_BACKGROUNDS.get(app("background") or "")
-    if mode is None:
-        return None
-    color = app("background_color")
-    rgb = tuple(int(color.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)) if isinstance(color, str) and len(color.lstrip("#")) >= 6 else None
-    return mode, rgb, app("background_image")
-
-
-def background_path():
-    """the picture of the backdrop if it can be read, else None"""
-    given = sheet_background()
-    path = (given[2] if given and given[2] else current_look().image.value).strip().strip("'\"")
-    return path if path and Path(path).is_file() else None
-
-
-def apply_background():
-    """gives the picture (or the plain color) and its filters to pyegui when one of them changed"""
-    look = current_look()
-    given = sheet_background()
-    mode = given[0] if given else look.background.value if BACKDROP is not None or look.background.value else 2
-    color = (given[1] if given and given[1] else None) or rgb_of(look.color)
-    wanted = (mode, look.dark, background_path() if mode == 1 else None, *look.background_signature()[1:], given)
-    if wanted == look_applied["background"]:
-        return
-    look_applied["background"] = wanted
-    ctx = context[0]
-    if mode == 0:
-        ctx.set_backdrop_image(None)
-        ctx.set_backdrop_blur(look.blur.value or app("blur"))  # macOS only
-        return
-    ctx.set_backdrop_blur(app("blur"))
-    if mode == 2:
-        ctx.set_backdrop_image(solid_png(color), luminance=1.0, saturation=1.0, blur=0.0, contrast=1.0, scrim=0.0, opacity=1.0, fit="stretch")
-        return
-    ctx.set_backdrop_image(
-        background_path(),
-        luminance=1.0,
-        saturation=look.saturation.value / 100,
-        blur=float(look.blur.value),
-        contrast=look.contrast.value / 100,
-        scrim=0.0,
-        opacity=1.0,
-        fit="cover",
-    )
+def rgba_of_hex(text):
+    t = text.lstrip("#").ljust(8, "f")
+    return tuple(int(t[i : i + 2], 16) for i in (0, 2, 4, 6))
 
 
 def apply_look():
-    """the style and the background follow the choices of the panel; run at every frame, it acts when one changed"""
+    """the style and the shell follow the choices of the panel; run at every frame, it acts when one changed"""
     look = current_look()
     fonts = (font_choice["ui"].value, font_choice["terminal"].value, round(font_sizes["ui"].value, 1), round(font_sizes["terminal"].value, 1))
     wanted = (look.dark, theme.value, glass.value, accent_value(), pill_tabs.value, fonts, look.style_signature(), sheet_name.value)
-    if wanted != look_applied["style"]:
+    restyled = wanted != look_applied["style"]
+    if restyled:
         look_applied["style"] = wanted
         apply_style()
-    apply_background()
-
-
-def set_mode_for_background():
-    """a picture or a color behind the app is seen through the full glass only"""
-    if current_look().background.value != 0 and glass.value != FULL:
-        glass.value = FULL
-        apply_style()
+    user = (look.dark, sheet_name.value, look.user_signature())
+    if restyled or user != look_applied.get("user"):
+        look_applied["user"] = user
+        apply_user_values(context[0])
 
 
 look_set = PropertySet()  # the look of the panel: by group or by name, the groups folded, the filter
@@ -3028,6 +2955,80 @@ def set_holder_color(holder, text, alpha=False):
     holder.r, holder.g, holder.b = values[:3]
     if alpha and len(values) > 3:
         holder.a = values[3]
+
+
+save_name = Str("")  # the name of the style sheet the panel writes
+save_status = Str("")
+
+
+def set_user_shell(**values):
+    """a value of the shell chosen in the panel: kept in the look of the theme (it is saved) and given to the shell"""
+    current_look().shell.update(values)
+    context[0].set_shell(**values)
+
+
+def save_to_sheet():
+    """writes the values shown now (shell and regions) as tokens in the light or dark dict of the sheet named in the
+    panel, keeps every other key of the file, then makes the sheet the current one: it gives the values from now on"""
+    ctx = context[0]
+    name = save_name.value.strip().removesuffix(".json") or sheet_name.value
+    if name == "finder":  # finder.json is read by finder-rs too, which knows no shell tokens
+        name = "macshell_finder"
+    if not name or "/" in name or "\\" in name or name.startswith("."):
+        save_status.value = "Nom de feuille invalide"
+        return
+    side = "dark" if ctx.is_dark_theme else "light"
+    path = SHEETS_DIR / (name + ".json")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"name": name}
+        v = ctx.shell_values()
+        tokens = data.setdefault(side, {})
+        tokens["shell.background"] = v["background"] if v["background_kind"] != "none" else "none"
+        tokens["shell.window_shadow"] = bool(v["window_shadow"])
+        tokens["shell.effect.tint"] = v["tint"] or "#00000000"
+        for key in EFFECTS:
+            tokens["shell.effect." + key] = float(v[key])
+        tokens["shell.controls.offset"] = [float(x) for x in v["controls_offset"]]
+        for region in LAYOUT_REGIONS:
+            lv = ctx.layout_values(region)
+            m = lv.get("margin")
+            tokens[f"layout.{region}.margin"] = float(max(m) if m else lv.get("gap", 8.0))
+            if region != "dock":
+                tokens[f"layout.{region}.outline_width"] = float(lv["outline_width"])
+                tokens[f"layout.{region}.outline_color"] = lv["outline_color"]
+                tokens[f"layout.{region}.outline_shown"] = bool(lv["outline_shown"])
+                tokens[f"layout.{region}.rounding"] = float(lv["rounding"])
+            else:
+                tokens["layout.dock.gap"] = float(lv.get("gap", 4.0))
+                tokens["layout.dock.inner_margin"] = float(lv.get("inner_margin", 8.0))
+            if lv.get("sheet"):
+                tokens[f"layout.{region}.sheet"] = lv["sheet"]
+            else:
+                tokens.pop(f"layout.{region}.sheet", None)
+        other = data.setdefault("light" if side == "dark" else "dark", {})  # the shape of the boxes is the same in both
+        for key, value in tokens.items():
+            if key == "shell.controls.offset" or key.startswith("layout.dock.") and key.endswith(("margin", "gap", "inner_margin")) or key.endswith((".margin", ".outline_width", ".outline_shown", ".rounding")):
+                other[key] = value
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    except (OSError, ValueError, KeyError) as e:
+        save_status.value = f"Enregistrement impossible: {e}"
+        return
+    sheet_cache.pop(name, None)
+    look = current_look()
+    look.shell.clear()
+    for rules in look.regions.values():
+        rules.clear()
+    sheet_name.value = name
+    look_applied["style"] = None
+    save_status.value = f"Feuille enregistrée: {name}"
+
+
+def chosen_image(look):
+    """the picture to start from when "Image" is chosen: the one the sheet gives, else the selected file if it is a picture"""
+    chosen = Path(selected.value) if selected.value else None
+    return str(chosen) if chosen and chosen.suffix.lower() in BACKGROUND_TYPES else ""
 
 
 def look_properties():
@@ -3055,33 +3056,67 @@ def look_properties():
     add("font.ui_size", "Taille", fonts_group, "range", str(round(font_sizes["ui"].value)), "La taille des textes de l'interface", min=9, max=24, integer=True, unit=" pt")
     add("font.terminal", "Terminal", fonts_group, "choice", str(font_choice["terminal"].value), "La police des terminaux", options=font_options)
     add("font.terminal_size", "Taille du terminal", fonts_group, "range", str(round(font_sizes["terminal"].value)), min=8, max=30, integer=True, unit=" pt")
+    ctx = context[0]
+    v = ctx.shell_values()
     back = f"Fond ({theme_name})"
-    modes = ([dict(id="0", label="Vitre")] if BACKDROP is not None else []) + [dict(id="1", label="Image"), dict(id="2", label="Couleur")]
-    mode = look.background.value
-    add("bg.mode", "Fond", back, "choice", str(mode), "Ce qu'il y a derrière les vitres : la vitre du système, une image ou une couleur", options=modes)
-    if mode != 2:
-        # the blur of the glass of the system is only set on macOS
-        unavailable = mode == 0 and not MACOS
-        add("bg.blur", "Flou", back, "range", str(look.blur.value), min=0, max=40, integer=True, readonly=unavailable)
-        add("bg.contrast", "Contraste", back, "range", str(look.contrast.value), min=50, max=200, integer=True, unit=" %", readonly=unavailable or mode == 0)
-        add("bg.saturation", "Saturation", back, "range", str(look.saturation.value), min=0, max=200, integer=True, unit=" %", readonly=unavailable or mode == 0)
-    if mode == 1:
-        add("bg.image", "Image", back, "text", look.image.value, "Le chemin d'une image, ou « Utiliser la sélection »", hint="Chemin")
-        chosen = Path(selected.value) if selected.value else None
-        if chosen and chosen.suffix.lower() in BACKGROUND_TYPES:
-            add("bg.pick", "Utiliser la sélection", back, "action", "", f"Prend « {chosen.name} » comme image", label=chosen.name)
-    if mode == 2:
-        add("bg.color", "Couleur", back, "color", hex_of(rgb_of(look.color)))
-    glasses = f"Vitres ({theme_name})"
-    for i, name in enumerate(LAYER_NAMES):
-        add(f"layer.{i}", name, glasses, "color", hex_of(look.layers[i].to_tuple(), True), "La teinte et la transparence de la vitre", alpha=True)
+    kind = v["background_kind"]
+    current = v["background"] if kind == "backdrop" else kind  # a backdrop name, "image" or "none"
+    if look.image_wanted and kind != "image":
+        current, kind = "image", "image"  # chosen, but there is no picture yet: the field of its path is shown
+    modes = [dict(id=name, label=label) for name, label in BACKDROP_MODES if MACOS or name == current]
+    modes += [dict(id="image", label="Image"), dict(id="none", label="Aucun")]
+    add("shell.background", "Fond", back, "choice", current, "shell.background : la vitre du système, une image ou rien", options=modes)
+    if kind == "image":
+        add("shell.image", "Image", back, "text", v["background"] if v["background_kind"] == "image" else "", "Le chemin d'une image (shell.background)", hint="Chemin")
+    chosen = Path(selected.value) if selected.value else None
+    if kind == "image" and chosen and chosen.suffix.lower() in BACKGROUND_TYPES:
+        add("shell.pick", "Utiliser la sélection", back, "action", "", f"Prend « {chosen.name} » comme image", label=chosen.name)
+    if v.get("error"):
+        add("shell.error", "Erreur", back, "text", v["error"], "", readonly=True)
+    add("shell.effect.tint", "Teinte", back, "color", v["tint"] or "#00000000", "shell.effect.tint : un voile sous le contenu, son opacité est sa force", alpha=True)
+    for key, name, lo, hi in (
+        ("opacity", "Opacité", 0.0, 1.0),
+        ("blur", "Flou", 0.0, 40.0),
+        ("luminance", "Luminance", 0.0, 3.0),
+        ("contrast", "Contraste", 0.0, 2.0),
+        ("saturation", "Saturation", 0.0, 2.0),
+        ("transparency", "Transparence des boîtes", 0.0, 1.0),
+    ):
+        add("shell.effect." + key, name, back, "range", f"{v[key]:.2f}", "shell.effect." + key, min=lo, max=hi)
+    add("shell.window_shadow", "Ombre de la fenêtre", back, "bool", bool(v["window_shadow"]), "shell.window_shadow")
+    ox, oy = v["controls_offset"]
+    add("shell.controls.offset.x", "Boutons de fenêtre: x", back, "range", f"{ox:.0f}", "shell.controls.offset", min=-20, max=40, integer=True, unit=" pt")
+    add("shell.controls.offset.y", "Boutons de fenêtre: y", back, "range", f"{oy:.0f}", "shell.controls.offset", min=-10, max=20, integer=True, unit=" pt")
+    boxes = f"Boîtes ({theme_name})"
+    lv = ctx.layout_values("sidebar")  # one set of controls for the sidebar and the two bars, shown from the sidebar
+    m = lv.get("margin")
+    add("box.margin", "Marge", boxes, "range", f"{float(max(m) if m else lv.get('gap', 8.0)):.0f}", "layout.<région>.margin", min=0, max=40, integer=True, unit=" pt")
+    add("box.outline_shown", "Trait visible", boxes, "bool", bool(lv["outline_shown"]), "layout.<région>.outline_shown")
+    add("box.outline_width", "Épaisseur du trait", boxes, "range", f"{float(lv['outline_width']):.1f}", "layout.<région>.outline_width", min=0, max=8)
+    add("box.rounding", "Rayon", boxes, "range", f"{float(lv['rounding']):.0f}", "layout.<région>.rounding", min=0, max=40, integer=True, unit=" pt")
+    add("box.outline_color", "Couleur du trait", boxes, "color", lv["outline_color"], "layout.<région>.outline_color", alpha=True)
+    for key, name, regions in (("sidebar", "Fond de la barre latérale", ("sidebar",)), ("bars", "Fond des barres", ("topbar", "bottombar"))):
+        sheet_value = ctx.layout_values(regions[0]).get("sheet")
+        add(f"sheet.{key}", name, boxes, "color", sheet_value or "#00000000", "layout." + regions[0] + ".sheet", alpha=True)
+    dock_group = f"Dock ({theme_name})"
+    dv = ctx.layout_values("dock")
+    m = dv.get("margin")
+    add("dock.margin", "Marge autour du dock", dock_group, "range", f"{float(max(m) if m else dv.get('gap', 8.0)):.0f}", "layout.dock.margin", min=0, max=40, integer=True, unit=" pt")
+    add("dock.gap", "Écart entre les panes", dock_group, "range", f"{float(dv.get('gap', 4.0)):.0f}", "layout.dock.gap", min=0, max=20, integer=True, unit=" pt")
+    add("dock.inner_margin", "Trait du pane au contenu", dock_group, "range", f"{float(dv.get('inner_margin', 8.0)):.0f}", "layout.dock.inner_margin", min=0, max=30, integer=True, unit=" pt")
+    add("sheet.dock", "Contenu du dock", dock_group, "color", dv.get("sheet") or "#00000000", "layout.dock.sheet", alpha=True)
     outlines = f"Contours ({theme_name})"
     for k, name in enumerate(("Contour actif", "Contour inactif")):
         add(f"outline.{k}", name, outlines, "color", hex_of(look.outline[k].to_tuple(), True), alpha=True)
         add(f"outline_width.{k}", "Épaisseur " + ("active" if k == 0 else "inactive"), outlines, "range", str(look.outline_width[k].value), min=0, max=6, unit=" pt")
     text = f"Texte ({theme_name})"
     add("text", "Texte", text, "color", hex_of(rgb_of(look.text)))
-    add("reset", "Par défaut", text, "action", "", "Remet le fond, les vitres, les contours et le texte de ce thème", label="Rétablir ce thème")
+    add("reset", "Par défaut", text, "action", "", "Remet le fond, les boîtes, les contours et le texte de ce thème", label="Rétablir ce thème")
+    saving = "Feuille de style"
+    add("save.name", "Nom de la feuille", saving, "text", save_name.value or sheet_name.value, "Le fichier de examples/style_sheets (thème actuel seulement)", hint="Nom")
+    add("save.go", "Enregistrer", saving, "action", "", "Écrit les valeurs montrées comme jetons de la feuille", label="Enregistrer dans la feuille")
+    if save_status.value:
+        add("save.status", "", saving, "text", save_status.value, "", readonly=True)
     add("terminal.opacity", "Opacité du terminal", "Terminal", "range", str(round(term_opacity.value * 100)), min=0, max=100, integer=True, unit=" %")
     return rows
 
@@ -3093,6 +3128,8 @@ def apply_look_change(change):
     value = change[2] if action == "set" else None
     if action == "choose":
         value = change[2][0] if change[2] else "0"
+    elif action == "set" and isinstance(value, bool):
+        value = "1" if value else "0"
     if id == "accent":
         set_holder_color(accent_rgb, value)
         accent_custom.value = True
@@ -3106,21 +3143,51 @@ def apply_look_change(change):
         font_choice[id.split(".")[1]].value = int(value)
     elif id in ("font.ui_size", "font.terminal_size"):
         font_sizes[id.split(".")[1].replace("_size", "")].value = float(value)
-    elif id == "bg.mode":
-        look.background.value = int(value)
-    elif id in ("bg.blur", "bg.contrast", "bg.saturation"):
-        getattr(look, id.split(".")[1]).value = int(float(value))
-    elif id == "bg.image":
-        look.image.value = value
-    elif id == "bg.pick":
-        look.image.value = selected.value
-    elif id == "bg.color":
-        set_holder_color(look.color, value)
-        look.color_set = True
-    elif id.startswith("layer."):
-        i = int(id.split(".")[1])
-        set_holder_color(look.layers[i], value, alpha=True)
-        look.layer_set[i] = True
+    elif id == "shell.background":
+        look.image_wanted = value == "image"
+        if value == "image":
+            path = look.shell.get("background", "")
+            if path in [m for m, _ in BACKDROP_MODES] + ["none", ""]:
+                path = chosen_image(look)
+            if path:
+                set_user_shell(background=path)
+            else:
+                set_user_shell(background="none")  # until a path is given
+        else:
+            set_user_shell(background=value)
+    elif id in ("shell.image", "shell.pick"):
+        path = (selected.value if id == "shell.pick" else value.strip().strip("'\""))
+        if path:
+            look.image_wanted = False
+            set_user_shell(background=path)
+    elif id == "shell.effect.tint":
+        set_user_shell(tint=value if len(value) == 9 else value + "ff")
+    elif id.startswith("shell.effect."):
+        set_user_shell(**{id.split(".")[2]: float(value)})
+    elif id == "shell.window_shadow":
+        set_user_shell(window_shadow=value == "1")
+    elif id.startswith("shell.controls.offset."):
+        ox, oy = context[0].shell_values()["controls_offset"]
+        number = float(value)
+        set_user_shell(controls_offset=(number, oy) if id.endswith(".x") else (ox, number))
+    elif id.startswith("box."):
+        key = id[4:]
+        convert = {"margin": float, "outline_width": float, "rounding": float, "outline_shown": lambda t: t == "1", "outline_color": lambda t: t}[key]
+        for region in ("sidebar", "topbar", "bottombar"):
+            look.regions[region][key] = convert(value)
+    elif id.startswith("sheet."):
+        regions = {"sidebar": ("sidebar",), "bars": ("topbar", "bottombar"), "dock": ("dock",)}[id[6:]]
+        for region in regions:
+            if value == "#00000000":
+                look.regions[region].pop("sheet", None)
+            else:
+                look.regions[region]["sheet"] = value if len(value) == 9 else value + "ff"
+    elif id.startswith("dock."):
+        look.regions["dock"][id[5:]] = float(value)
+    elif id == "save.name":
+        save_name.value = value
+    elif id == "save.go":
+        save_to_sheet()
     elif id.startswith("outline."):
         k = int(id.split(".")[1])
         set_holder_color(look.outline[k], value, alpha=True)
@@ -3132,6 +3199,7 @@ def apply_look_change(change):
         look.text_set = True
     elif id == "reset":
         look.reset()
+        context[0].set_shell(reset=True)
     elif id == "terminal.opacity":
         term_opacity.value = float(value) / 100
 
@@ -3140,7 +3208,8 @@ def background_window():
     """the panel of the look of the app, over the gear: a property set (see property_set) with a group for each subject
     (the accent, the fonts, the background, the glasses, the outlines, the text), the groups of the theme shown being
     those of the light or of the dark theme. A property is added to a group by adding a row to look_properties()"""
-    set_width(340)
+    set_width(460)
+    set_text_scale(0.85)
 
     def rows():
         for change in property_set(
@@ -3163,14 +3232,12 @@ def background_window():
         scroll_area_vertical(rows)
 
     vertical(bounded)
-    set_mode_for_background()
 
 
 def apply_gaps():
     """the layout lays out the gaps itself: no margin in the central panel, and the gap of the dock
     between its panes"""
     context[0].set_central_margin(0)
-    dock.set_style(gap_width=app("unified_gap"))
 
 
 def snapshot():
@@ -3247,14 +3314,6 @@ def restore(saved):
     set_blue(bool(saved.get("blue_folders", blue_folders.value)))
     for look, data in zip(looks, saved.get("looks") if isinstance(saved.get("looks"), list) else []):
         look.load(data)
-    old = saved.get("background")
-    if "looks" not in saved and isinstance(old, dict) and old.get("on") and isinstance(old.get("image"), str) and old["image"]:
-        # a state saved before the looks: the picture and its blur are the ones of both themes
-        for look in looks:
-            look.background.value = 1
-            look.image.value = old["image"]
-            if isinstance(old.get("blur"), (int, float)):
-                look.blur.value = max(0, min(40, round(old["blur"])))
     fonts = saved.get("fonts")
     if isinstance(fonts, dict):
         paths = [path for _, path in installed_fonts()]
@@ -4531,27 +4590,10 @@ def locations():
     return [("drive", place_name(drive), drive) for drive in drives() if is_dir_fast(drive)]
 
 
-def sidebar():
-    # three bands, the top and bottom ones as high as the bars of the body; without lines in the
-    # sidebar, only the body has them
-    top_panel("sidebar_top", sidebar_top, exact_size=TOP_H, resizable=False, fill=CLEAR, inner_margin=(12, 0, 12, 0), show_separator_line=False)
-    bottom_panel("sidebar_bottom", sidebar_bottom, exact_size=BOTTOM_H, resizable=False, fill=CLEAR, inner_margin=(12, 0, 12, 0), show_separator_line=False)
-    frame(lambda: scroll_area_vertical(sidebar_content), inner_margin=12)
-
-
 def sidebar_top():
-    """the top band of the sidebar, as high as the toolbar: the window buttons are over it (the ones of
-    macOS, or the ones drawn by window_controls without a title bar of the system), the whole band moves
-    the window and a double click maximizes it or restores its size and position"""
-    def row():
-        if MACOS:
-            add_space(64)  # the window buttons of the system
-        window_controls()
-        add_space(8)
-        sidebar_button()
-        window_drag_area(fill_height=True)
-
-    horizontal_centered(row)
+    """the top band of the sidebar, as high as the toolbar: the toggle of the sidebar, after the window buttons that
+    macshell draws (or leaves the room of, on macOS) and moves the window by the band"""
+    sidebar_button()
 
 
 def sidebar_bottom():
@@ -4719,19 +4761,14 @@ def toolbar():
     show_view = row >= TOOLBAR_FIXED - 120
     if show_search:
         # what the right part takes (panes, search, view), and the left part before the name (navigation,
-        # system open, and the buttons of the window and the toggle of the sidebar when it is hidden)
+        # system open, and the toggle of the sidebar when it is hidden; macshell keeps the room of the window buttons)
         right_of = 2 * 34 + 12 + search_width + 8 + (3 * 32 + 8 if show_view else 0)
-        left_of = 3 * 34 + 8 + 34 + 8 + (0 if show_sidebar.value else (76 if CUSTOM_TITLEBAR else 0) + 36)
+        left_of = 3 * 34 + 8 + 34 + 8 + (0 if show_sidebar.value else 36)
         name = (Path(reading.value) if reading.value else current()).name or str(current())
         if row - left_of - right_of < text_width(name, size=15) + 60:  # the name, its icon, its chevron and its spacing
             show_search = False
 
     def left():
-        if MACOS and not show_sidebar.value:
-            add_space(64)  # the window buttons are over the toolbar when the sidebar is hidden
-        elif CUSTOM_TITLEBAR and not show_sidebar.value:
-            window_controls()
-            add_space(8)
         if not show_sidebar.value:  # shown, the toggle is in the top band of the sidebar
             sidebar_button()
             add_space(6)
@@ -8051,8 +8088,6 @@ def dock_options():
     return dict(
         tab_menu=tab_menu,
         tab_bar_height=26,
-        pane_margin=app("pane_margin"),
-        gap_width=GAP,  # a gap between the panes, as wide as between the other boxes
         pane_stroke=app("edge"),
         active_tab_stroke=app("edge"),
         inactive_tab_stroke=app("edge"),
@@ -8321,12 +8356,10 @@ def update_func(ctx):
         bg_open.value = what in ("appearance", "look")
         if what == "look":  # a look that shows in every part, to check that the choices reach the window
             for look in looks:
-                look.background.value = 2
-                look.color.r, look.color.g, look.color.b = unit((90, 30, 60))
-                look.color_set = True
-                for i, tint in enumerate(((200, 40, 40, 255), (40, 160, 60, 200), (50, 70, 200, 255))):
-                    look.layers[i].r, look.layers[i].g, look.layers[i].b, look.layers[i].a = unit(tint)
-                    look.layer_set[i] = True
+                look.shell.update(background="none", tint="#5a1e3cff")
+                look.regions["sidebar"]["sheet"] = "#c82828ff"
+                look.regions["topbar"]["sheet"] = "#28a03cc8"
+                look.regions["dock"]["sheet"] = "#3246c8ff"
                 look.outline[0].r, look.outline[0].g, look.outline[0].b, look.outline[0].a = 1.0, 0.8, 0.0, 1.0
                 look.outline_set[0] = True
                 look.outline_width[0].value = 3.0
@@ -8355,7 +8388,7 @@ def window_frame(ctx):
         open=bg_open,
         anchor="right_bottom",
         anchor_offset=(-12, -46),
-        default_width=300,
+        default_width=460,
         resizable=False,
         collapsible=False,
     )
@@ -8379,44 +8412,29 @@ def window_frame(ctx):
         tag_picker()
 
 
-def separator_kwargs():
-    """the line between the sidebar and the body: the token layout.sidebar.outline of the style sheet when it has one,
-    else the line of the app"""
-    data = style_sheet(sheet_name.value) or {}
-    tokens = data.get("dark" if context[0].is_dark_theme else "light") or {}
-    return {} if "layout.sidebar.outline" in tokens else {"separator_stroke": app("line")}
-
-
 def layout():
-    """like the Claude app: a sidebar along the whole height, a line between it and the body, and in
-    both a top band, a content and a bottom band whose lines continue from one to the other"""
-    left_panel(
-        "sidebar",
-        in_zone("sidebar", sidebar),
-        expanded=show_sidebar,
-        default_size=240,
-        min_size=200,
-        inner_margin=0,
-        outer_margin=0,
-        rounding=0,
-        show_separator_line=True,  # the line between the sidebar and the body
-        **separator_kwargs(),
-        **layer_kwargs(0),
+    """a sidebar along the whole height with its bars, then the body: a top bar, the dock (or the files alone) and a
+    bottom bar, all drawn by macshell with the layout rules and the tokens of the style sheet (the gap, the margin,
+    the outline and the rounding of each box, the sheets, the place of the window buttons)"""
+    macshell(
+        sidetopbar=sidebar_top,
+        sidebody=in_zone("sidebar", lambda: scroll_area_vertical(sidebar_content)),
+        sidebottombar=sidebar_bottom,
+        bodytopbar=toolbar,
+        bodybottombar=path_bar,
+        dock=dock_or_files(),
+        sidebar_shown=show_sidebar,
+        sidebar_width=240,
+        sidebar_min=200,
     )
-    top_panel("toolbar", toolbar, exact_size=TOP_H, resizable=False, inner_margin=(8, 0, 12, 0), rounding=0, show_separator_line=False, **layer_kwargs(1))
-    bottom_panel("path", path_bar, exact_size=BOTTOM_H, resizable=False, inner_margin=(8, 0, 12, 0), rounding=0, show_separator_line=False, **layer_kwargs(1))
-    # one gap everywhere: a side of the dock that faces a neighbour without gap (the line of the
-    # sidebar, of the bars, the border of the window) gets the whole gap, and the dock puts the same
-    # gap between its panes. The central panel adds no margin of its own (set_central_margin)
-    dock_or_files(outer_margin=app("unified_gap"))
 
 
-def dock_or_files(**kwargs):
-    """the panes of the dock, or the files alone when the dock is hidden"""
+def dock_or_files():
+    """the dock of the panes, or the dock of the files alone when the dock is hidden"""
     global files_dock
     if not show_dock.value and files_dock is None:
         files_dock = make_files_dock()
-    frame(lambda: dock_area(dock if show_dock.value else files_dock), **kwargs)
+    return dock if show_dock.value else files_dock
 
 
 if __name__ == "__main__":
@@ -8432,8 +8450,8 @@ if __name__ == "__main__":
         inner_width=1180,
         inner_height=720,
         backdrop=BACKDROP,
+        chrome="custom",  # the window is drawn by macshell: its buttons, its bars
         fullsize_content=MACOS,
-        custom_titlebar=CUSTOM_TITLEBAR,
         icon_path=str(APP_ICON),
         persist_id=APP_USER_MODEL_ID,  # the window and the choices come back at the next run
     )

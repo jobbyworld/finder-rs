@@ -365,7 +365,7 @@ ctx.set_window_shadow(False)
 ```
 
 
-## `Context.set_backdrop_image(source=None, luminance=None, saturation=None, blur=0.0, contrast=None, scrim=None, opacity=1.0, fit='cover')`
+## `Context.set_backdrop_image(source=None, luminance=None, saturation=None, blur=0.0, contrast=None, scrim=None, opacity=1.0, fit='cover', tint=None)`
 
 Draws a picture under the whole window, as its backdrop, with a luminance, a saturation, a
 blur and an opacity. It is seen where nothing is drawn over it: with a transparent window and
@@ -398,6 +398,8 @@ slider if you like). `None` removes the picture.
 - theme, white under the light one, which keeps the text readable without spoiling the
 - picture. A number, or a pair `(light, dark)`. Default is 0
 - `opacity` (float): from 0 (not seen, the backdrop effect shows) to 1. Default is 1.0
+- `tint` (color): a color laid over the picture, after the veil; its alpha is its strength, an alpha of 0
+- (the default) is none. The same color for both themes
 - `fit` (str): "cover" fills the window and crops, "contain" shows all of it, "stretch" deforms it,
 - "center" keeps its size. Default is "cover"
 
@@ -406,6 +408,7 @@ slider if you like). `None` removes the picture.
 ```python
 ctx.set_backdrop_image("wallpaper.jpg", luminance=(1.0, 0.5), saturation=0.8, blur=12)
 ctx.set_backdrop_image("wallpaper.jpg", luminance="auto", scrim=(0.1, 0.3))
+ctx.set_backdrop_image("wallpaper.jpg", tint="#3366e640")  # a blue veil over the picture
 ctx.set_backdrop_image(None)  # removed
 ```
 

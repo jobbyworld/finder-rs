@@ -47,6 +47,8 @@ struct Settings {
     contrast: (f32, f32),
     /// the veil over the picture, 0 to 1: black under the dark theme, white under the light one
     scrim: (f32, f32),
+    /// a color laid over the picture (and its veil); its alpha is its strength
+    tint: Color32,
     opacity: f32,
     fit: Fit,
 }
@@ -142,6 +144,7 @@ pub(crate) fn set(
     blur: f32,
     contrast: (f32, f32),
     scrim: (f32, f32),
+    tint: Color32,
     opacity: f32,
     fit: &str,
 ) -> PyResult<()> {
@@ -153,6 +156,7 @@ pub(crate) fn set(
             blur: blur.clamp(0.0, 200.0),
             contrast: (contrast.0.clamp(0.0, 2.0), contrast.1.clamp(0.0, 2.0)),
             scrim: (scrim.0.clamp(0.0, 0.95), scrim.1.clamp(0.0, 0.95)),
+            tint,
             opacity: opacity.clamp(0.0, 1.0),
             fit: parse_fit(fit)?,
         }),
@@ -279,6 +283,9 @@ pub(crate) fn paint(ctx: &egui::Context, area: Rect) {
         if veil > 0.0 {
             let (base, alpha) = (if dark { 0 } else { 255 }, (veil * s.opacity * 255.0).round() as u8);
             painter.rect_filled(area, 0.0, Color32::from_rgba_unmultiplied(base, base, base, alpha));
+        }
+        if s.tint.a() > 0 {
+            painter.rect_filled(area, 0.0, s.tint.gamma_multiply(s.opacity));
         }
     });
 }

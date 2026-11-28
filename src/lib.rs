@@ -916,6 +916,9 @@ impl Context {
     ///
     ///     opacity (float): from 0 (not seen, the backdrop effect shows) to 1. Default is 1.0
     ///
+    ///     tint (color): a color laid over the picture, after the veil; its alpha is its strength, an alpha of 0
+    ///     (the default) is none. The same color for both themes
+    ///
     ///     fit (str): "cover" fills the window and crops, "contain" shows all of it, "stretch" deforms it,
     ///     "center" keeps its size. Default is "cover"
     ///
@@ -923,8 +926,9 @@ impl Context {
     ///
     ///     ctx.set_backdrop_image("wallpaper.jpg", luminance=(1.0, 0.5), saturation=0.8, blur=12)
     ///     ctx.set_backdrop_image("wallpaper.jpg", luminance="auto", scrim=(0.1, 0.3))
+    ///     ctx.set_backdrop_image("wallpaper.jpg", tint="#3366e640")  # a blue veil over the picture
     ///     ctx.set_backdrop_image(None)  # removed
-    #[pyo3(signature = (source=None, luminance=None, saturation=None, blur=0.0, contrast=None, scrim=None, opacity=1.0, fit="cover"))]
+    #[pyo3(signature = (source=None, luminance=None, saturation=None, blur=0.0, contrast=None, scrim=None, opacity=1.0, fit="cover", tint=None))]
     fn set_backdrop_image(
         &self,
         source: Option<&str>,
@@ -935,12 +939,14 @@ impl Context {
         scrim: Option<&Bound<'_, PyAny>>,
         opacity: f32,
         fit: &str,
+        tint: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
+        let tint = tint.map(style::extract_color).transpose()?.unwrap_or(egui::Color32::TRANSPARENT);
         let luminance = luminance.map_or(Ok((backdrop_image::Lum::Value(1.0), backdrop_image::Lum::Value(1.0))), backdrop_image::lum_pair)?;
         let saturation = saturation.map_or(Ok((1.0, 1.0)), |v| backdrop_image::pair(v, "saturation"))?;
         let contrast = contrast.map_or(Ok((1.0, 1.0)), |v| backdrop_image::pair(v, "contrast"))?;
         let scrim = scrim.map_or(Ok((0.0, 0.0)), |v| backdrop_image::pair(v, "scrim"))?;
-        backdrop_image::set(source, luminance, saturation, blur, contrast, scrim, opacity, fit)?;
+        backdrop_image::set(source, luminance, saturation, blur, contrast, scrim, tint, opacity, fit)?;
         self.0.request_repaint();
         Ok(())
     }

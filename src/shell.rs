@@ -272,7 +272,7 @@ fn apply_effects(light: &Shell, dark_shell: &Shell, dark: bool) -> PyResult<()> 
     let filter = |radius: f32, contrast: f32, saturation: f32| {
         *crate::PENDING_FILTER.lock().unwrap_or_else(|e| e.into_inner()) = Some((radius.round() as u32, contrast, saturation));
     };
-    let no_image = || backdrop_image::set(None, (Lum::Value(1.0), Lum::Value(1.0)), (1.0, 1.0), 0.0, (1.0, 1.0), (0.0, 0.0), 1.0, "cover");
+    let no_image = || backdrop_image::set(None, (Lum::Value(1.0), Lum::Value(1.0)), (1.0, 1.0), 0.0, (1.0, 1.0), (0.0, 0.0), egui::Color32::TRANSPARENT, 1.0, "cover");
     match &wanted.background {
         Background::Image(path) => {
             if had_filter {
@@ -286,6 +286,7 @@ fn apply_effects(light: &Shell, dark_shell: &Shell, dark: bool) -> PyResult<()> 
                 current.blur,
                 (light.contrast, dark_shell.contrast),
                 (0.0, 0.0),
+                egui::Color32::TRANSPARENT, // the tint of the shell is painted by macshell
                 current.opacity,
                 "cover",
             )?;
