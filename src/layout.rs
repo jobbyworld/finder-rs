@@ -1,4 +1,4 @@
-//! Layout rules: a few values (gap, rounding, outline, opacity, inner margin) given once for the
+//! Layout rules: a few values (gap, margin, rounding, outline, opacity, inner margin) given once for the
 //! whole window and overridden by region when needed. The regions are the sidebar, the top bar, the
 //! bottom bar, the central area and the dock.
 //!
@@ -10,10 +10,13 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use eframe::egui::{self, Color32, Frame, Margin, Stroke};
+use pyo3::types::PyBool;
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict};
 
-use crate::style::{kwarg_color, kwarg_stroke};
+use pyegui_core::sheet::{default_outline, gap_margin, OutlineParts, SIDE_BOTTOM, SIDE_LEFT, SIDE_RIGHT, SIDE_TOP};
+
+use crate::style::{extract_color, kwarg_color};
 use crate::{kwarg, panel_parent_ui, run_nested_update_func, with_bool_copy, Bool, UI};
 
 pub(crate) use pyegui_core::sheet::REGIONS;
@@ -22,23 +25,77 @@ pub(crate) use pyegui_core::sheet::REGIONS;
 #[derive(Clone, Default)]
 pub(crate) struct Tokens {
     gap: Option<f32>,
+    /// the outer margin of the box, instead of the one the gap gives
+    margin: Option<Margin>,
     rounding: Option<f32>,
-    outline: Option<Stroke>,
+    /// the outline by parts: `outline` gives the three, `outline_width`, `outline_color`, `outline_shown` one each
+    outline: OutlineParts,
     opacity: Option<f32>,
     inner_margin: Option<f32>,
     sheet: Option<Color32>,
 }
 
-const TOKEN_NAMES: [&str; 6] = ["gap", "rounding", "outline", "opacity", "inner_margin", "sheet"];
+const TOKEN_NAMES: [&str; 10] =
+    ["gap", "margin", "rounding", "outline", "outline_width", "outline_color", "outline_shown", "opacity", "inner_margin", "sheet"];
+
+/// The value of a key of a dict of keyword args, None when it is not there or is None
+fn given<'py>(kwargs: Option<&Bound<'py, PyDict>>, key: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
+    Ok(match kwargs {
+        Some(kwargs) => kwargs.get_item(key)?.filter(|v| !v.is_none()),
+        None => None,
+    })
+}
+
+/// `outline`: (width, color) gives the three parts; "none", False or 0 hides the line; True shows it
+fn kwarg_outline(kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<OutlineParts> {
+    let Some(value) = given(kwargs, "outline")? else { return Ok(OutlineParts::default()) };
+    if let Ok(flag) = value.cast::<PyBool>() {
+        return Ok(if flag.is_true() { OutlineParts { shown: Some(true), ..Default::default() } } else { OutlineParts::hidden() });
+    }
+    if value.extract::<String>().is_ok_and(|s| s == "none") || value.extract::<f64>().is_ok_and(|n| n == 0.0) {
+        return Ok(OutlineParts::hidden());
+    }
+    match value.extract::<(f32, Bound<'_, PyAny>)>() {
+        Ok((width, color)) => Ok(OutlineParts::stroke(Stroke::new(width, extract_color(&color)?))),
+        Err(_) => Err(pyo3::exceptions::PyValueError::new_err("outline is (width, color), \"none\", False or True")),
+    }
+}
+
+/// `margin`: a number, (x, y) or (left, right, top, bottom)
+fn kwarg_margin(kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<Option<Margin>> {
+    let Some(value) = given(kwargs, "margin")? else { return Ok(None) };
+    let json = crate::style::py_to_json(&value)?;
+    pyegui_core::sheet::margin_value(&json).map_err(pyo3::exceptions::PyValueError::new_err)
+}
+
+/// The keys of a dict of layout values that are not known, as an error
+fn check_keys(dict: &Bound<'_, PyDict>, allowed: &[&str], what: &str) -> PyResult<()> {
+    for key in dict.keys() {
+        let name: String = key.extract()?;
+        if !allowed.contains(&name.as_str()) {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!("unknown layout key '{name}' {what}: the values are {allowed:?}")));
+        }
+    }
+    Ok(())
+}
 /// the key of the global rules that is not a token: what is seen between the boxes
 const BACKGROUND: &str = "background";
 
 impl Tokens {
-    fn from_kwargs(kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<Tokens> {
+    pub(crate) fn from_kwargs(kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<Tokens> {
+        let mut outline = kwarg_outline(kwargs)?;
+        // a part given alone wins over the same part of `outline` in the same dict
+        outline = OutlineParts {
+            width: kwarg::<f32>(kwargs, "outline_width")?,
+            color: kwarg_color(kwargs, "outline_color")?,
+            shown: kwarg::<bool>(kwargs, "outline_shown")?,
+        }
+        .or(outline);
         Ok(Tokens {
             gap: kwarg::<f32>(kwargs, "gap")?,
+            margin: kwarg_margin(kwargs)?,
             rounding: kwarg::<f32>(kwargs, "rounding")?,
-            outline: kwarg_stroke(kwargs, "outline")?,
+            outline,
             opacity: kwarg::<f32>(kwargs, "opacity")?,
             inner_margin: kwarg::<f32>(kwargs, "inner_margin")?,
             sheet: kwarg_color(kwargs, "sheet")?,
@@ -49,12 +106,37 @@ impl Tokens {
     fn or(&self, other: &Tokens) -> Tokens {
         Tokens {
             gap: self.gap.or(other.gap),
+            margin: self.margin.or(other.margin),
             rounding: self.rounding.or(other.rounding),
             outline: self.outline.or(other.outline),
             opacity: self.opacity.or(other.opacity),
             inner_margin: self.inner_margin.or(other.inner_margin),
             sheet: self.sheet.or(other.sheet),
         }
+    }
+
+    /// Merges a dict into these values: a key given replaces the value (`outline` its three parts), a key that is
+    /// None forgets it, the keys left out are kept
+    fn merge(&mut self, dict: &Bound<'_, PyDict>) -> PyResult<()> {
+        let given = Tokens::from_kwargs(Some(dict))?;
+        for key in dict.keys() {
+            let name: String = key.extract()?;
+            match name.as_str() {
+                "gap" => self.gap = None,
+                "margin" => self.margin = None,
+                "rounding" => self.rounding = None,
+                "outline" => self.outline = OutlineParts::default(),
+                "outline_width" => self.outline.width = None,
+                "outline_color" => self.outline.color = None,
+                "outline_shown" => self.outline.shown = None,
+                "opacity" => self.opacity = None,
+                "inner_margin" => self.inner_margin = None,
+                "sheet" => self.sheet = None,
+                _ => {}
+            }
+        }
+        *self = given.or(self);
+        Ok(())
     }
 }
 
@@ -73,8 +155,12 @@ static RULES: LazyLock<Mutex<Rules>> = LazyLock::new(|| Mutex::new(Rules::defaul
 #[derive(Clone, Copy)]
 pub(crate) struct Resolved {
     pub gap: f32,
+    /// the outer margin given by the call, the rules or the tokens; None: the one of the gap
+    pub margin: Option<Margin>,
     pub rounding: f32,
     pub outline: Stroke,
+    /// the outline by parts, before the defaults (for `Context.layout_values`)
+    outline_parts: OutlineParts,
     pub opacity: f32,
     pub inner_margin: f32,
     /// the sheet given by the call or by the rules of the region
@@ -101,6 +187,14 @@ impl Resolved {
     }
 }
 
+impl Resolved {
+    /// The sheet of the region as set by the call, the rules or the tokens (None when nothing gives one)
+    fn sheet_set(&self, dark: bool) -> Option<Color32> {
+        let token = pyegui_core::sheet::layout_sheet(REGIONS.get(self.region).copied().unwrap_or(""), dark);
+        self.sheet.or(token).or(self.global_sheet)
+    }
+}
+
 /// What is seen between the boxes: the background of the rules (the panel color by default)
 pub(crate) fn background(visuals: &egui::Visuals) -> Color32 {
     let rules = RULES.lock().unwrap_or_else(|e| e.into_inner());
@@ -109,10 +203,6 @@ pub(crate) fn background(visuals: &egui::Visuals) -> Color32 {
 
 const DEFAULT_GAP: f32 = 8.0;
 const DEFAULT_ROUNDING: f32 = 12.0;
-
-fn default_outline() -> Stroke {
-    Stroke::new(1.0, Color32::from_rgba_unmultiplied(127, 127, 127, 60))
-}
 
 fn default_inner_margin(region: &str) -> f32 {
     match region {
@@ -130,15 +220,21 @@ pub(crate) fn resolve(region: &str, call: &Tokens) -> Resolved {
     }
     let own_sheet = tokens.sheet;
     tokens = tokens.or(&rules.global);
-    // then the tokens of the style sheet (`layout.<region>.outline`, `layout.<region>.rounding`)
+    // then the tokens of the style sheet (`layout.<region>.outline` and its parts, `layout.<region>.rounding`,
+    // `layout.<region>.margin`, then the same `layout.*` for all the regions)
     let dark = REGION_DARK.load(Ordering::Relaxed);
-    tokens.outline = tokens.outline.or_else(|| pyegui_core::sheet::layout_outline(region, dark));
+    tokens.outline = tokens.outline.or(pyegui_core::sheet::layout_outline_parts(region, dark));
     tokens.rounding = tokens.rounding.or_else(|| pyegui_core::sheet::layout_rounding(region, dark));
+    tokens.margin = tokens.margin.or_else(|| pyegui_core::sheet::layout_margin(region, dark));
+    tokens.gap = tokens.gap.or_else(|| pyegui_core::sheet::layout_spacing(region, dark, true));
+    tokens.inner_margin = tokens.inner_margin.or_else(|| pyegui_core::sheet::layout_spacing(region, dark, false));
     Resolved {
         gap: tokens.gap.unwrap_or(DEFAULT_GAP),
+        margin: tokens.margin,
         rounding: tokens.rounding.unwrap_or(DEFAULT_ROUNDING),
-        outline: tokens.outline.unwrap_or_else(default_outline),
-        opacity: tokens.opacity.unwrap_or(1.0).clamp(0.0, 1.0),
+        outline: tokens.outline.resolve(default_outline()),
+        outline_parts: tokens.outline,
+        opacity: tokens.opacity.unwrap_or(1.0).clamp(0.0, 1.0) * pyegui_core::shell::sheet_factor(),
         inner_margin: tokens.inner_margin.unwrap_or_else(|| default_inner_margin(region)),
         sheet: own_sheet,
         global_sheet: rules.global.sheet,
@@ -152,38 +248,148 @@ pub(crate) fn dock_rules() -> Option<Resolved> {
     active.then(|| resolve("dock", &Tokens::default()))
 }
 
+/// The gap between the panes of the dock when nothing in the call gives it: the rules (when the window is laid
+/// out by them), else the style token `layout.dock.gap` / `layout.gap` alone
+pub(crate) fn dock_gap() -> Option<f32> {
+    match dock_rules() {
+        Some(rules) => Some(rules.gap),
+        None => pyegui_core::sheet::layout_spacing("dock", REGION_DARK.load(Ordering::Relaxed), true),
+    }
+}
+
+/// The margin inside a pane of the dock, as [`dock_gap`]: `layout.dock.inner_margin` / `layout.inner_margin`
+pub(crate) fn dock_inner_margin() -> Option<f32> {
+    match dock_rules() {
+        Some(rules) => Some(rules.inner_margin),
+        None => pyegui_core::sheet::layout_spacing("dock", REGION_DARK.load(Ordering::Relaxed), false),
+    }
+}
+
+/// How much the dock grows (left, right, top, bottom, negative: shrinks) beyond the central area it is drawn in, so
+/// that the space around it is the margin of the dock (`set_layout(dock=dict(margin=...))`, token
+/// `layout.dock.margin`, or the global margin) instead of the margin of the central area. None when the dock has
+/// no margin of its own or the window is not laid out by the rules.
+pub(crate) fn dock_growth() -> Option<[f32; 4]> {
+    if !RULES.lock().unwrap_or_else(|e| e.into_inner()).active {
+        return None;
+    }
+    let want = resolve("dock", &Tokens::default()).margin?;
+    let have = margins(PLACED.load(Ordering::Relaxed), None, &resolve("central", &Tokens::default()));
+    Some([
+        f32::from(have.left) - f32::from(want.left),
+        f32::from(have.right) - f32::from(want.right),
+        f32::from(have.top) - f32::from(want.top),
+        f32::from(have.bottom) - f32::from(want.bottom),
+    ])
+}
+
 /// Sets the rules: the keys of the dict are the global values, and the name of a region holds the
-/// values of this region. Replaces the previous rules.
+/// values of this region. Replaces the previous rules, or merges the dict into them when it holds `merge=True`
+/// (a value None forgets it, what is left out is kept; `shell` is merged into the shell rules too).
 pub(crate) fn set_rules(dict: &Bound<'_, PyDict>) -> PyResult<()> {
-    for key in dict.keys() {
-        let name: String = key.extract()?;
-        if !TOKEN_NAMES.contains(&name.as_str()) && !REGIONS.contains(&name.as_str()) && name != BACKGROUND {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "unknown layout key '{}': the values are {:?}, '{}' and the regions are {:?}",
-                name, TOKEN_NAMES, BACKGROUND, REGIONS
-            )));
+    let mut top_keys: Vec<&str> = TOKEN_NAMES.to_vec();
+    top_keys.extend(REGIONS);
+    top_keys.extend([BACKGROUND, "shell", "merge"]);
+    check_keys(dict, &top_keys, "of set_layout")?;
+    for region in REGIONS {
+        if let Some(values) = dict.get_item(region)?.filter(|v| !v.is_none()) {
+            check_keys(values.cast::<PyDict>()?, &TOKEN_NAMES, &format!("in {region}=dict(...)"))?;
         }
     }
-    let global = Tokens::from_kwargs(Some(dict))?;
-    let mut regions = HashMap::new();
-    for region in REGIONS {
-        if let Some(values) = dict.get_item(region)? {
-            let values = values.cast::<PyDict>()?;
-            regions.insert(region.to_string(), Tokens::from_kwargs(Some(values))?);
+    let merge = kwarg::<bool>(Some(dict), "merge")?.unwrap_or(false);
+    // the values of the whole window: the dict without the regions and the other keys
+    let global_dict = PyDict::new(dict.py());
+    for (key, value) in dict.iter() {
+        let name: String = key.extract()?;
+        if TOKEN_NAMES.contains(&name.as_str()) {
+            global_dict.set_item(key, value)?;
         }
+    }
+    let shell = match dict.get_item("shell")?.filter(|v| !v.is_none()) {
+        Some(values) => Some(crate::shell::shell_tokens(Some(values.cast::<PyDict>()?), true)?),
+        None => None,
+    };
+    let background = kwarg_color(Some(dict), BACKGROUND)?;
+
+    if !merge {
+        let global = Tokens::from_kwargs(Some(&global_dict))?;
+        let mut regions = HashMap::new();
+        for region in REGIONS {
+            if let Some(values) = dict.get_item(region)?.filter(|v| !v.is_none()) {
+                regions.insert(region.to_string(), Tokens::from_kwargs(Some(values.cast::<PyDict>()?))?);
+            }
+        }
+        pyegui_core::shell::set_rules(shell.unwrap_or_default());
+        let mut rules = RULES.lock().unwrap_or_else(|e| e.into_inner());
+        *rules = Rules { active: true, global, background, regions };
+        return Ok(());
+    }
+
+    // merge: parse everything first, so that an error changes nothing
+    let mut rules_now = {
+        let rules = RULES.lock().unwrap_or_else(|e| e.into_inner());
+        (rules.global.clone(), rules.regions.clone(), rules.background)
+    };
+    rules_now.0.merge(&global_dict)?;
+    for region in REGIONS {
+        match dict.get_item(region)? {
+            Some(values) if values.is_none() => {
+                rules_now.1.remove(region);
+            }
+            Some(values) => rules_now.1.entry(region.to_string()).or_default().merge(values.cast::<PyDict>()?)?,
+            None => {}
+        }
+    }
+    if dict.contains(BACKGROUND)? {
+        rules_now.2 = background;
+    }
+    if let Some(shell) = shell {
+        pyegui_core::shell::update_rules(|rules| *rules = shell.or(rules));
     }
     let mut rules = RULES.lock().unwrap_or_else(|e| e.into_inner());
-    let background = kwarg_color(Some(dict), BACKGROUND)?;
-    *rules = Rules { active: true, global, background, regions };
+    rules.active = true;
+    (rules.global, rules.regions, rules.background) = rules_now;
     Ok(())
+}
+
+/// The values a region is drawn with now (`Context.layout_values`): the call left out, the rules of the region,
+/// the global rules, the style tokens, the defaults
+pub(crate) fn region_values<'py>(py: Python<'py>, region: &str, dark: Option<bool>) -> PyResult<Bound<'py, PyDict>> {
+    if !REGIONS.contains(&region) {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!("unknown region '{region}': the regions are {REGIONS:?}")));
+    }
+    let before = REGION_DARK.load(Ordering::Relaxed);
+    if let Some(dark) = dark {
+        REGION_DARK.store(dark, Ordering::Relaxed);
+    }
+    let r = resolve(region, &Tokens::default());
+    REGION_DARK.store(before, Ordering::Relaxed);
+    let hex = |c: Color32| {
+        let [r, g, b, a] = c.to_srgba_unmultiplied();
+        format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+    };
+    let d = PyDict::new(py);
+    d.set_item("gap", r.gap)?;
+    d.set_item("margin", r.margin.map(|m| (m.left, m.right, m.top, m.bottom)))?;
+    d.set_item("rounding", r.rounding)?;
+    d.set_item("outline_width", r.outline_parts.width.unwrap_or(default_outline().width))?;
+    d.set_item("outline_color", hex(r.outline_parts.color.unwrap_or(default_outline().color)))?;
+    d.set_item("outline_shown", r.outline_parts.shown != Some(false))?;
+    d.set_item("outline", (r.outline.width, hex(r.outline.color)))?;
+    d.set_item("opacity", r.opacity)?;
+    d.set_item("inner_margin", r.inner_margin)?;
+    // the colors as set by the rules and the tokens, None when nothing gives one (the theme decides then)
+    let dark_now = dark.unwrap_or(before);
+    d.set_item("sheet", r.sheet_set(dark_now).map(hex))?;
+    Ok(d)
 }
 
 // where the panels are, to know which sides of a box face another box
 
-const LEFT: u8 = 1;
-const RIGHT: u8 = 2;
-const TOP: u8 = 4;
-const BOTTOM: u8 = 8;
+const LEFT: u8 = SIDE_LEFT;
+const RIGHT: u8 = SIDE_RIGHT;
+const TOP: u8 = SIDE_TOP;
+const BOTTOM: u8 = SIDE_BOTTOM;
 
 static PLACED: AtomicU8 = AtomicU8::new(0);
 /// the theme of the frame being drawn, for the style tokens of the regions
@@ -194,6 +400,11 @@ pub(crate) fn set_region_theme(dark: bool) {
     REGION_DARK.store(dark, Ordering::Relaxed);
 }
 static FULLSIZE: AtomicBool = AtomicBool::new(false);
+
+/// The content goes under the title bar (macOS fullsize_content or custom_titlebar)
+pub(crate) fn fullsize() -> bool {
+    FULLSIZE.load(Ordering::Relaxed)
+}
 
 /// Called before the update function of every frame
 pub(crate) fn begin_frame() {
@@ -206,8 +417,9 @@ pub(crate) fn set_fullsize_content(fullsize: bool) {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Side {
+pub(crate) enum Side {
     Left,
+    #[allow(dead_code)] // no right box yet: its margins are ready
     Right,
     Top,
     Bottom,
@@ -251,25 +463,21 @@ pub(crate) fn box_corners(ctx: &egui::Context, rect: egui::Rect, rounding: f32) 
     }
 }
 
-/// The space around a box. A side that faces the window gets the gap, a side that faces another box
-/// gets half of it, the other box gives the other half. The side of a panel that faces the central
-/// area is always shared, since the central area comes last.
-fn margins(placed: u8, side: Option<Side>, gap: f32) -> Margin {
-    let whole = gap.round().clamp(0.0, 127.0) as i8;
-    let half = (gap / 2.0).round().clamp(0.0, 127.0) as i8;
-    let pick = |flag: u8, facing_center: bool| {
-        if facing_center || placed & flag != 0 {
-            half
-        } else {
-            whole
-        }
-    };
-    Margin {
-        left: pick(LEFT, side == Some(Side::Right)),
-        right: pick(RIGHT, side == Some(Side::Left)),
-        top: pick(TOP, side == Some(Side::Bottom)),
-        bottom: pick(BOTTOM, side == Some(Side::Top)),
+/// The space around a box: the margin of the call, the rules or the tokens when one is given, else the one of the
+/// gap ([`gap_margin`]: a side that faces the window gets the gap, a side that faces another box half of it, the
+/// side of a panel that faces the central area is always shared, since the central area comes last).
+fn margins(placed: u8, side: Option<Side>, values: &Resolved) -> Margin {
+    if let Some(margin) = values.margin {
+        return margin;
     }
+    let facing_center = match side {
+        Some(Side::Left) => RIGHT,
+        Some(Side::Right) => LEFT,
+        Some(Side::Top) => BOTTOM,
+        Some(Side::Bottom) => TOP,
+        None => 0,
+    };
+    gap_margin(placed, facing_center, values.gap)
 }
 
 /// The frame of the central panel: the margins follow the panels placed around it
@@ -281,7 +489,7 @@ pub(crate) fn central_frame(style: &egui::Style) -> Option<Frame> {
     let fill = background(&style.visuals);
     Some(
         Frame::new()
-            .inner_margin(margins(PLACED.load(Ordering::Relaxed), None, values.gap))
+            .inner_margin(margins(PLACED.load(Ordering::Relaxed), None, &values))
             .fill(fill),
     )
 }
@@ -298,7 +506,6 @@ unsafe fn show_region_panel(
     if let Some(resizable) = kwarg::<bool>(kwargs, "resizable")? {
         panel = panel.resizable(resizable);
     }
-    panel = panel.show_separator_line(false);
     if let Some(size) = kwarg::<f32>(kwargs, "default_size")? {
         panel = panel.default_size(size);
     }
@@ -311,11 +518,44 @@ unsafe fn show_region_panel(
     if let Some(size) = kwarg::<f32>(kwargs, "exact_size")? {
         panel = panel.exact_size(size);
     }
+    let options = RegionBox {
+        expanded: kwarg::<Py<Bool>>(kwargs, "expanded")?,
+        title_bar: region == "sidebar",
+        ..RegionBox::default()
+    };
+    let py = update_fun.py();
+    show_region(py, panel, side, region, &Tokens::from_kwargs(kwargs)?, options, |ui| run_nested_update_func(ui, update_fun))
+}
 
+/// How a box of a region is drawn, besides its tokens
+#[derive(Default)]
+pub(crate) struct RegionBox {
+    /// the panel is shown when expanded.value is True
+    pub expanded: Option<Py<Bool>>,
+    /// on macOS with fullsize_content, leave the room of the window buttons at the top of the box
+    pub title_bar: bool,
+    /// the inner margin of the box, instead of the one of the tokens
+    pub inner_margin: Option<Margin>,
+    /// the height of the content of a top or bottom box: the panel is as high as it with its margins
+    pub content_height: Option<f32>,
+}
+
+/// A box of a region in a panel: the margins of the gap, the sheet, the outline and the rounding of the rules, then
+/// `content` in it
+pub(crate) unsafe fn show_region(
+    py: Python<'_>,
+    mut panel: egui::Panel,
+    side: Side,
+    region: &str,
+    call: &Tokens,
+    options: RegionBox,
+    content: impl FnOnce(&mut egui::Ui) -> PyResult<()>,
+) -> PyResult<()> {
+    panel = panel.show_separator_line(false);
     if let Ok(mut rules) = RULES.lock() {
         rules.active = true;
     }
-    let values = resolve(region, &Tokens::from_kwargs(kwargs)?);
+    let values = resolve(region, call);
     let placed = PLACED.load(Ordering::Relaxed);
     PLACED.store(placed | side.flag(), Ordering::Relaxed);
 
@@ -324,7 +564,15 @@ unsafe fn show_region_panel(
     // the margin is the inner margin of the panel, so that it keeps the color of the window
     // the gap around the box shows the background of the rules
     let backdrop = background(&ui.style().visuals);
-    let panel_frame = Frame::new().inner_margin(margins(placed, Some(side), values.gap)).fill(backdrop);
+    let outer_margin = margins(placed, Some(side), &values);
+    let inner_margin = options
+        .inner_margin
+        .unwrap_or_else(|| Margin::same(values.inner_margin.round().clamp(0.0, 127.0) as i8));
+    if let Some(height) = options.content_height {
+        let total = height + outer_margin.sum().y + inner_margin.sum().y + 2.0 * values.outline.width;
+        panel = panel.exact_size(total).resizable(false);
+    }
+    let panel_frame = Frame::new().inner_margin(outer_margin).fill(backdrop);
     panel = panel.frame(panel_frame);
 
     // the resize handle: the tokens `layout.<region>.resize_stroke` (the line at rest: shown when it is a visible
@@ -336,15 +584,15 @@ unsafe fn show_region_panel(
     }
     let saved = resize.map(|r| r.apply(ui.visuals_mut()));
 
-    let py = update_fun.py();
-    let title_bar = region == "sidebar" && cfg!(target_os = "macos") && FULLSIZE.load(Ordering::Relaxed);
+    let title_bar = options.title_bar && cfg!(target_os = "macos") && FULLSIZE.load(Ordering::Relaxed);
+    let region = region.to_string();
     let content = move |ui: &mut egui::Ui| -> PyResult<()> {
         if let Some(saved) = saved {
             saved.restore(ui.visuals_mut());
         }
         let corners = box_corners(ui.ctx(), ui.max_rect(), values.rounding);
         let boxed = Frame::new()
-            .inner_margin(values.inner_margin.round().clamp(0.0, 127.0) as i8)
+            .inner_margin(inner_margin)
             .corner_radius(corners)
             .fill(fill)
             .stroke(values.outline);
@@ -359,18 +607,18 @@ unsafe fn show_region_panel(
                     Side::Left | Side::Right => ui.set_min_size(inner),
                     Side::Top | Side::Bottom => ui.set_min_width(inner.x),
                 }
-                if let Some(context) = pyegui_core::context_style::context_of(region) {
+                if let Some(context) = pyegui_core::context_style::context_of(&region) {
                     pyegui_core::context_style::apply_ui(ui, context);
                 }
                 if title_bar {
                     ui.add_space(26.0); // the window buttons are over the sidebar
                 }
-                run_nested_update_func(ui, update_fun)
+                content(ui)
             })
             .inner
     };
 
-    let result = match kwarg::<Py<Bool>>(kwargs, "expanded")? {
+    let result = match options.expanded {
         Some(expanded) => with_bool_copy(py, &expanded, |is_expanded| {
             panel
                 .show_collapsible(ui, is_expanded, |ui| content(ui))
@@ -400,10 +648,11 @@ fn panel_id(kwargs: Option<&Bound<'_, PyDict>>, default: &str) -> PyResult<Strin
 ///
 ///     expanded (Bool): the panel is shown when expanded.value is True
 ///
-///     gap, rounding, outline, sheet, opacity, inner_margin: the layout rules of this region, see
-///         Context.set_layout. They are looked up in the call, then in the rules of the sidebar,
-///         then in the global rules, then in the style tokens (`layout.sidebar.outline`,
-///         `layout.sidebar.rounding`, `layout.sidebar.sheet`; "none" is no outline)
+///     gap, margin, rounding, outline, outline_width, outline_color, outline_shown, sheet, opacity, inner_margin:
+///         the layout rules of this region, see Context.set_layout. They are looked up in the call, then in the
+///         rules of the sidebar, then in the global rules, then in the style tokens (`layout.sidebar.outline`,
+///         `layout.sidebar.outline_width`, `layout.sidebar.outline_color`, `layout.sidebar.outline_shown`,
+///         `layout.sidebar.rounding`, `layout.sidebar.margin`, `layout.sidebar.sheet`; "none" is no outline)
 ///
 ///     The line of the edge that resizes the sidebar is given by the style sheet: `layout.sidebar.resize_stroke`
 ///     at rest (no line by default, "none" for none), `layout.sidebar.resize_hover_stroke` under the mouse and
@@ -469,7 +718,9 @@ unsafe fn bottombar_panel(update_fun: Bound<'_, PyAny>, kwargs: Option<&Bound<'_
 /// Keyword args:
 ///
 ///     open (Bool): the open state, kept by the app (to save it); a click on the title changes open.value.
-///         Without it, the state is kept by egui under `id` (and saved with the memory of egui)
+///         A holder, created once outside update_func (rule 2), not a plain bool: a bool given at every frame could
+///         not be changed by the click (it raises TypeError). For a first state without a holder, use
+///         default_open. Without it, the state is kept by egui under `id` (and saved with the memory of egui)
 ///
 ///     id (str): the id of the section when `open` is not given. Default is the title
 ///
@@ -493,7 +744,15 @@ unsafe fn sidebar_section(title: &str, update_func: Bound<'_, PyAny>, kwargs: Op
     let ui = crate::current_ui(&UI)?;
     let py = update_func.py();
     let mut result = Ok(());
-    let open = match kwarg::<Py<Bool>>(kwargs, "open")? {
+    let holder = match kwargs.and_then(|k| k.get_item("open").ok().flatten()).filter(|v| !v.is_none()) {
+        Some(value) => Some(value.extract::<Py<Bool>>().map_err(|_| {
+            pyo3::exceptions::PyTypeError::new_err(
+                "sidebar_section(open=...) is a Bool holder created once outside update_func (rule 2), not a bool: use default_open for the first state",
+            )
+        })?),
+        None => None,
+    };
+    let open = match holder {
         Some(holder) => with_bool_copy(py, &holder, |open| {
             pyegui_core::section::show(ui, open, title, |ui| result = run_nested_update_func(ui, update_func)).open
         }),

@@ -68,6 +68,18 @@ THEMES = [
       "bottom_panel", "window", "modal", "SettingsWindow", "settings_window", "tooltip",
       "tooltip_ui", "context_menu", "menu_bar", "menu_button", "menu_image_button",
       "menu_image_text_button", "close_menu"]),
+    ("shell", "Shell: the window of a quick app",
+     "`macshell` lays the whole window out in one call, in the right order: a sidebar as tall as the window made "
+     "of a top bar, a body and a bottom bar, then a body column made of a top bar, a `Dock` and a bottom bar. The "
+     "bars are `macbar`s: three slots, a left one, a center that is really centered and a right one; the background "
+     "of a top bar moves the window. The chrome (the frame of the system or a window drawn by the app), the place of "
+     "the window buttons, the background (a native backdrop or a picture) and its effects are the `shell.*` style "
+     "tokens, which a style sheet can give (see `Context.load_style_sheet`). A value is looked up in the values of "
+     "the user (`Context.set_shell`), then in the call of `macshell`, then in the rules (`Context.set_layout(shell=...)`), "
+     "then in the tokens `shell.*`, then in the defaults; `Context.shell_values` gives the values resolved and the error "
+     "of a picture that cannot be shown. `macshell_state` and `macshell_restore` keep the width of the sidebar, the "
+     "layout of the dock and the values of the user between two runs.",
+     ["macshell", "macbar", "macshell_state", "macshell_restore", "Context.set_shell", "Context.shell_values"]),
     ("data", "Tables, tree views and plots",
      "Widgets for collections. Tables only draw the visible rows, so they stay fast with many "
      "rows. A `TreeView` keeps the selection and the opened folders, the nodes are rebuilt each "
@@ -124,8 +136,8 @@ THEMES = [
      "spacing, corners, outline, background, sheet and opacity of the whole window once, and a region "
      "(`sidebar`, `topbar`, `bottombar`, `central`, `dock`) or a call overrides them.",
      ["Context.is_dark_theme", "Context.is_light_theme", "Context.set_dark_theme",
-      "Context.set_light_theme", "Context.set_system_theme", "Context.set_style", "Context.style_snapshot", "Context.set_style_tokens",
-      "Context.reset_style", "Context.set_layout", "Context.set_accent", "Context.set_glass_style",
+      "Context.set_light_theme", "Context.set_system_theme", "Context.set_style", "Context.style_snapshot", "Context.set_style_tokens", "Context.load_style_sheet",
+      "Context.reset_style", "Context.set_layout", "Context.layout_values", "Context.set_accent", "Context.set_glass_style",
       "Context.set_backdrop", "Context.set_backdrop_blur", "Context.set_backdrop_image", "Context.backdrop_image_error", "Context.set_central_margin", "Context.set_font"]),
 ]
 

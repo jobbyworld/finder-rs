@@ -99,6 +99,7 @@ an example. They are generated from the docstrings, see "Keeping the reference u
 | Layout | [layout.md](docs/framework/layout.md) | horizontal/vertical, grid, columns, group, frame, sizes, scroll areas, enable/disable |
 | Panels and popups | [panels.md](docs/framework/panels.md) | `sidebar_panel`/`topbar_panel`/`bottombar_panel`, side/top/bottom panels, window, modal, menus, tooltips, context menu |
 | Data | [data.md](docs/framework/data.md) | `table`, `table_ui`, `tree_view`, plots |
+| Shell | [shell.md](docs/framework/shell.md) | `macshell` (the whole window of a quick app in one call: a sidebar of three slots, a body column of a top bar, a `Dock` and a bottom bar, the chrome and the background), `macbar` (a bar of three slots, the center really centered, the background moves the window), `macshell_state`/`macshell_restore`, the `shell.*` tokens |
 | Docking | [docking.md](docs/framework/docking.md) | `Dock`, `DockPane`, `DockContainer`, `DockTabBar`, `dock_area` |
 | Terminal | [terminal.md](docs/framework/terminal.md) | `Terminal` (a shell in a pseudo terminal: `run`, `send`, `restart`, `title`, `text`, `set_colors` for light and dark, `font`), `terminal` to draw it, e.g. in a `DockPane` |
 | File views | [files.md](docs/framework/files.md) | `FileListView`, `FileIconView`, `FileTreeView` and their draw functions, `FileWatcher` (folders kept up to date with the disk), `path_breadcrumb` and `path_combo` |
@@ -140,7 +141,7 @@ The repository is a Cargo workspace of three crates:
   `#[pyfunction]` / `#[pyclass]` wrappers.
 - `pyegui-core` (`core/`): what does not depend on Python, shared with the Rust applications: `watcher`
   (`Core`), `transfer` (`Transfer`, `drop_operation_for`), `pdf`, `pdf_nav`, `pdf_text`, `pdf_view`
-  (`PdfDocument`, `PdfView`, `pdf_view`, `pdf_thumbnail`), `terminal` (`Terminal`, `show`), `tags` (`Tags`, `tags_edit`, the chips), `dock_draw` (outlines of tabs and panes, corners smoothed over one pixel, `snap`), `titlebar` (window buttons, edge resize), `markdown`
+  (`PdfDocument`, `PdfView`, `pdf_view`, `pdf_thumbnail`), `terminal` (`Terminal`, `show`), `tags` (`Tags`, `tags_edit`, the chips), `dock_draw` (outlines of tabs and panes, corners smoothed over one pixel, `snap`), `titlebar` (window buttons, edge resize), `shell` (the layout of `macshell` and `macbar`, the `shell.*` tokens), `markdown`
   (`show`, `code_view`), `gherkin`, `style`, `window` (native backdrops, blur, corner radius), `icons`, `path` (breadcrumb, combo), `date_range` (`DateRange`, `date_range_picker`), `date_input` (`parse_date`, `parse_range`: dates typed in French, with `rosetta-date`), `human_date` (`human_day`, `human_datetime`, `human_ago`, `human_full_date`: dates said in French), `property_set` (`PropertySetState`, `property_set`, `Property`, `Change`), `columns`, `meta` (meta properties: types, configuration of the lists, the stored form of a value), `grid` (`GridState`, `show`, `arrange`: the data grid that is not tied to files, flat or tree, columns that move, hide and pin, cells edited in place; `DataGrid` / `data_grid` in Python), `table` (the table with sort, filters and pinned columns, drawn by `table(view=...)` and by the Base SQL pane of finder-rs) and `files` (the file views: `FolderView`, `TreeState`, `draw_folder`, `draw_tree`, `Hooks` with Rust closures for badges and extra columns). A module of `src/` that moved to the core keeps only
   its wrappers (see `src/watcher.rs`, `src/terminal.rs`, `src/pdf_view.rs`); options read from kwargs become
   a struct of the core (`TerminalOptions`, `MarkdownOptions`, `PdfViewOptions`...). Still in `src/` because
@@ -177,6 +178,7 @@ The repository is a Cargo workspace of three crates:
 | `containers.rs` | panels, windows, modals, menus, tooltips, grid, frame |
 | `table.rs`, `tree.rs`, `plot.rs` | data widgets (`egui_extras`, `egui_ltreeview`, `egui_plot`) |
 | `layout.rs` | layout rules: tokens, regions, `sidebar_panel`, `topbar_panel`, `bottombar_panel`, the central frame |
+| `shell.rs` | `macshell`, `macbar`, `macshell_state`, `macshell_restore`: the wrappers of `pyegui_core::shell` (slots as Python functions, the kwargs of the shell), the chrome, the backdrop, the picture and the filters of the window asked when they change, the window buttons of macOS moved at each frame |
 | `dock.rs` | docking (`egui_dock`) |
 | `terminal.rs` | `Terminal` and `terminal`: the pseudo terminal and its grid (`alacritty_terminal`), drawn cell by cell, keys and mouse sent to the shell |
 | `gherkin.rs` | Gherkin (`.feature`) colors for `code_view`: blocks, steps, tags, comments, tables, doc strings, in English and French |

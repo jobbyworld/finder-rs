@@ -12,7 +12,7 @@ with fullsize_content the room of the window buttons is kept at its top.
 - `id` (str): id of the panel. Default is "sidebar"
 - default_size (float), min_size (float), max_size (float), exact_size (float), resizable (bool): the width, see left_panel
 - `expanded` (Bool): the panel is shown when expanded.value is True
-- gap, rounding, outline, sheet, opacity, inner_margin: the layout rules of this region, see Context.set_layout. They are looked up in the call, then in the rules of the sidebar, then in the global rules, then in the style tokens (`layout.sidebar.outline`, `layout.sidebar.rounding`, `layout.sidebar.sheet`; "none" is no outline)
+- gap, margin, rounding, outline, outline_width, outline_color, outline_shown, sheet, opacity, inner_margin: the layout rules of this region, see Context.set_layout. They are looked up in the call, then in the rules of the sidebar, then in the global rules, then in the style tokens (`layout.sidebar.outline`, `layout.sidebar.outline_width`, `layout.sidebar.outline_color`, `layout.sidebar.outline_shown`, `layout.sidebar.rounding`, `layout.sidebar.margin`, `layout.sidebar.sheet`; "none" is no outline)
 - The line of the edge that resizes the sidebar is given by the style sheet: `layout.sidebar.resize_stroke`
 - at rest (no line by default, "none" for none), `layout.sidebar.resize_hover_stroke` under the mouse and
 - `layout.sidebar.resize_active_stroke` while it is dragged (`layout.resize_stroke`... for all the regions).
@@ -47,7 +47,7 @@ after the section), `section.uppercase` (False), `section.chevron` ("hover", "al
 
 **Keyword args**
 
-- `open` (Bool): the open state, kept by the app (to save it); a click on the title changes open.value. Without it, the state is kept by egui under `id` (and saved with the memory of egui)
+- `open` (Bool): the open state, kept by the app (to save it); a click on the title changes open.value. A holder, created once outside update_func (rule 2), not a plain bool: a bool given at every frame could not be changed by the click (it raises TypeError). For a first state without a holder, use default_open. Without it, the state is kept by egui under `id` (and saved with the memory of egui)
 - `id` (str): the id of the section when `open` is not given. Default is the title
 - `default_open` (bool): the state of a section that was never clicked, when `open` is not given. Default is True
 
@@ -191,7 +191,8 @@ window in its middle.
 - `fill_height` (bool): take all the height left in the ui, to make a whole band (the top band of a sidebar, a toolbar) move the window. Default is False
 
 The double click maximizes the window, and restores the size and the position it had before when
-it is maximized (the system remembers them).
+it is maximized (the system remembers them). On macOS it does what the settings of the system say
+(zoom, minimize or nothing).
 
 **Example:**
 

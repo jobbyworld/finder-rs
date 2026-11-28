@@ -1,0 +1,252 @@
+{
+  "name": "macshell_finder",
+  "description": "Le style de finder.json plus les clés shell.* et les boîtes layout.<région>.* (marge, trait, arrondi) pour macshell_demo.py",
+  "opacity": 1.0,
+  "light": {
+    "colors.panel": "#81818484",
+    "colors.window": "#f9f9ffff",
+    "colors.text_edit_bg": "#82828282",
+    "colors.striped_bg": "#32323232",
+    "colors.code_bg": "#6e6e6e6e",
+    "colors.hyperlink": "#3b82f6ff",
+    "colors.selection_bg": "#3473d9e1",
+    "colors.selection_stroke": "#ffffffff",
+    "colors.cursor": "#3b82f6ff",
+    "colors.separator": "#78787878",
+    "pill_tabs.active_fill": "#3473d9e1",
+    "pill_tabs.hovered_fill": "#96969696",
+    "pill_tabs.active_text": "#ffffffff",
+    "grid.row_line": [
+      1.0,
+      "#3c3c3c3c"
+    ],
+    "grid.column_line": [
+      1.0,
+      "#48484848"
+    ],
+    "grid.guide_line": [
+      1.0,
+      "#6c6c6c6c"
+    ],
+    "popups.dropdown_fill": "#fdfdffff",
+    "popups.menu_fill": "#fdfdffff",
+    "popups.tooltip_fill": "#ffffffff",
+    "popups.window_fill": "#ffffffff",
+    "widgets.noninteractive.fill": "#00000000",
+    "widgets.noninteractive.weak_fill": "#00000000",
+    "widgets.noninteractive.stroke": [
+      1.0,
+      "#78787878"
+    ],
+    "widgets.inactive.fill": "#5a5a5a5a",
+    "widgets.inactive.weak_fill": "#5a5a5a5a",
+    "widgets.inactive.stroke": [
+      1.0,
+      "#aaaaaaaa"
+    ],
+    "widgets.inactive.rounding": 10,
+    "widgets.hovered.fill": "#96969696",
+    "widgets.hovered.weak_fill": "#96969696",
+    "widgets.hovered.stroke": [
+      1.0,
+      "#e6e6e6e6"
+    ],
+    "widgets.hovered.rounding": 10,
+    "widgets.active.fill": "#d2d2d2d2",
+    "widgets.active.weak_fill": "#d2d2d2d2",
+    "widgets.active.stroke": [
+      1.0,
+      "#ffffffff"
+    ],
+    "widgets.active.rounding": 10,
+    "widgets.open.fill": "#d2d2d2d2",
+    "widgets.open.weak_fill": "#d2d2d2d2",
+    "widgets.open.stroke": [
+      1.0,
+      "#ffffffff"
+    ],
+    "widgets.open.rounding": 10,
+    "window.stroke": [
+      1.0,
+      "#b4b4b4b4"
+    ],
+    "window.rounding": 16,
+    "window.menu_rounding": 12,
+    "spacing.button_padding_radius": 0.8,
+    "menu.button_padding_radius": 0.8,
+    "colors.text": "#1c1c1eff",
+    "tabs.outline": "joined",
+    "tabs.bar_height": 26,
+    "tabs.active_stroke": [
+      1,
+      "#7f7f7f3c"
+    ],
+    "tabs.inactive_stroke": [
+      1,
+      "#7f7f7f3c"
+    ],
+    "pill_tabs.bar_height": 26,
+    "shell.background": "backdrop",
+    "shell.effect.tint": "#3b82f614",
+    "shell.effect.opacity": 1.0,
+    "shell.effect.blur": 0,
+    "shell.effect.luminance": 1.0,
+    "shell.effect.contrast": 1.0,
+    "shell.effect.saturation": 1.0,
+    "shell.effect.transparency": 0.3,
+    "shell.controls.offset": [
+      0,
+      0
+    ],
+    "shell.bar_height": 40,
+    "layout.dock.margin": 8,
+    "layout.sidebar.margin": 0,
+    "layout.sidebar.outline_width": 0.0,
+    "layout.sidebar.outline_color": "#7f7f7f46",
+    "layout.sidebar.outline_shown": false,
+    "layout.sidebar.rounding": 12,
+    "layout.topbar.margin": 0,
+    "layout.topbar.outline_width": 0.0,
+    "layout.topbar.outline_color": "#7f7f7f46",
+    "layout.topbar.outline_shown": false,
+    "layout.topbar.rounding": 12,
+    "layout.topbar.sheet": "#ffffff40",
+    "layout.bottombar.margin": 0,
+    "layout.bottombar.outline_width": 0.0,
+    "layout.bottombar.outline_color": "#7f7f7f46",
+    "layout.bottombar.outline_shown": false,
+    "layout.bottombar.rounding": 12,
+    "layout.bottombar.sheet": "#ffffff40"
+  },
+  "dark": {
+    "colors.panel": "#06070a54",
+    "colors.window": "#13151d70",
+    "colors.text_edit_bg": "#00000046",
+    "colors.striped_bg": "#ffffff14",
+    "colors.code_bg": "#12121212",
+    "colors.hyperlink": "#80aef9ff",
+    "colors.selection_bg": "#3473d9e1",
+    "colors.selection_stroke": "#ffffffff",
+    "colors.cursor": "#76a8f9ff",
+    "colors.separator": "#1e1e1e1e",
+    "pill_tabs.active_fill": "#3473d9e1",
+    "pill_tabs.hovered_fill": "#28282828",
+    "pill_tabs.active_text": "#ffffffff",
+    "grid.row_line": [
+      1.0,
+      "#0f0f0f0f"
+    ],
+    "grid.column_line": [
+      1.0,
+      "#12121212"
+    ],
+    "grid.guide_line": [
+      1.0,
+      "#1b1b1b1b"
+    ],
+    "popups.dropdown_fill": "#2a2a2eff",
+    "popups.menu_fill": "#2a2a2eff",
+    "popups.tooltip_fill": "#303035ff",
+    "popups.window_fill": "#232326ff",
+    "widgets.noninteractive.fill": "#00000000",
+    "widgets.noninteractive.weak_fill": "#00000000",
+    "widgets.noninteractive.stroke": [
+      1.0,
+      "#1e1e1e1e"
+    ],
+    "widgets.inactive.fill": "#16161616",
+    "widgets.inactive.weak_fill": "#16161616",
+    "widgets.inactive.stroke": [
+      1.0,
+      "#23232323"
+    ],
+    "widgets.inactive.rounding": 10,
+    "widgets.hovered.fill": "#28282828",
+    "widgets.hovered.weak_fill": "#28282828",
+    "widgets.hovered.stroke": [
+      1.0,
+      "#46464646"
+    ],
+    "widgets.hovered.rounding": 10,
+    "widgets.active.fill": "#3c3c3c3c",
+    "widgets.active.weak_fill": "#3c3c3c3c",
+    "widgets.active.stroke": [
+      1.0,
+      "#5a5a5a5a"
+    ],
+    "widgets.active.rounding": 10,
+    "widgets.open.fill": "#3c3c3c3c",
+    "widgets.open.weak_fill": "#3c3c3c3c",
+    "widgets.open.stroke": [
+      1.0,
+      "#5a5a5a5a"
+    ],
+    "widgets.open.rounding": 10,
+    "window.stroke": [
+      1.0,
+      "#2d2d2d2d"
+    ],
+    "window.rounding": 16,
+    "window.menu_rounding": 12,
+    "spacing.button_padding_radius": 0.8,
+    "menu.button_padding_radius": 0.8,
+    "colors.text": "#f2f2f7ff",
+    "window.inactive.weak_fill": "#ffffff1a",
+    "window.hovered.weak_fill": "#ffffff2e",
+    "window.active.weak_fill": "#ffffff3d",
+    "window.noninteractive.stroke": [
+      1.0,
+      "#ffffff2e"
+    ],
+    "window.inactive.stroke": [
+      1.0,
+      "#ffffff24"
+    ],
+    "window.hovered.stroke": [
+      1.0,
+      "#ffffff3d"
+    ],
+    "tabs.outline": "joined",
+    "tabs.bar_height": 26,
+    "tabs.active_stroke": [
+      1,
+      "#7f7f7f3c"
+    ],
+    "tabs.inactive_stroke": [
+      1,
+      "#7f7f7f3c"
+    ],
+    "pill_tabs.bar_height": 26,
+    "shell.background": "backdrop",
+    "shell.effect.tint": "#1e3a8a22",
+    "shell.effect.opacity": 1.0,
+    "shell.effect.blur": 0,
+    "shell.effect.luminance": 1.0,
+    "shell.effect.contrast": 1.0,
+    "shell.effect.saturation": 1.0,
+    "shell.effect.transparency": 0.3,
+    "shell.controls.offset": [
+      0,
+      0
+    ],
+    "shell.bar_height": 40,
+    "layout.dock.margin": 8,
+    "layout.sidebar.margin": 0,
+    "layout.sidebar.outline_width": 0.0,
+    "layout.sidebar.outline_color": "#7f7f7f46",
+    "layout.sidebar.outline_shown": false,
+    "layout.sidebar.rounding": 12,
+    "layout.topbar.margin": 0,
+    "layout.topbar.outline_width": 0.0,
+    "layout.topbar.outline_color": "#7f7f7f46",
+    "layout.topbar.outline_shown": false,
+    "layout.topbar.rounding": 12,
+    "layout.topbar.sheet": "#ffffff10",
+    "layout.bottombar.margin": 0,
+    "layout.bottombar.outline_width": 0.0,
+    "layout.bottombar.outline_color": "#7f7f7f46",
+    "layout.bottombar.outline_shown": false,
+    "layout.bottombar.rounding": 12,
+    "layout.bottombar.sheet": "#ffffff10"
+  }
+}

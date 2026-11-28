@@ -18,6 +18,7 @@ pub mod native_dnd;
 pub mod style;
 pub mod window;
 pub mod titlebar;
+pub mod shell;
 pub mod icons;
 pub mod path;
 pub mod columns;

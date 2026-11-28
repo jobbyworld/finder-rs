@@ -43,6 +43,7 @@ mod table_view;
 mod tags;
 mod property_set;
 mod settings;
+mod shell;
 mod terminal;
 mod titlebar;
 mod viewport;
@@ -58,11 +59,13 @@ static mut APP_MUTEX: Mutex<()> = Mutex::new(());
 // central panel is opened lazily, so panels added before any widget take the window's borders
 static mut CENTRAL: Option<Box<CentralPanelState>> = None;
 // backdrop requested by Context.set_backdrop, applied on the next frame
-static PENDING_BACKDROP: Mutex<Option<String>> = Mutex::new(None);
+pub(crate) static PENDING_BACKDROP: Mutex<Option<String>> = Mutex::new(None);
 /// the inner margin of the central panel given to set_central_margin, else the 8 points of egui
 static CENTRAL_MARGIN: Mutex<Option<egui::Margin>> = Mutex::new(None);
 /// the radius given to set_backdrop_blur, applied to the window at the next frame
-static PENDING_BLUR: Mutex<Option<u32>> = Mutex::new(None);
+pub(crate) static PENDING_BLUR: Mutex<Option<u32>> = Mutex::new(None);
+/// the blur, the contrast and the saturation of what is behind the window (macOS), asked by the shell
+pub(crate) static PENDING_FILTER: Mutex<Option<(u32, f32, f32)>> = Mutex::new(None);
 // the state of the app as JSON: what was saved by the last run, and what the next save writes
 static LOADED_STATE: Mutex<Option<String>> = Mutex::new(None);
 static PENDING_STATE: Mutex<Option<String>> = Mutex::new(None);
@@ -71,6 +74,11 @@ const STATE_KEY: &str = "pyegui_state";
 struct CentralPanelState {
     panel_ui: egui::Ui,
     prepared: egui::frame::Prepared,
+}
+
+/// The content rectangle of the central panel of this frame, once opened
+pub(crate) unsafe fn central_content_rect() -> Option<egui::Rect> {
+    (*(&raw const CENTRAL)).as_ref().map(|c| c.prepared.content_ui.max_rect())
 }
 
 // messages
@@ -316,9 +324,13 @@ impl Context {
 
     /// Changes any value of the style of a theme by its path, the same paths as the dict of `style_snapshot`
     /// (`colors.panel`, `widgets.hovered.weak_fill`, `widgets.active.stroke`, `window.rounding`, `fonts.Body`,
-    /// `spacing.item_spacing`, `tabs.active_fill`, `pill_tabs.spacing`, `grid.guide_line`, `grid.chevron`, `popups.dropdown_fill`...). The widgets of a context (`menu`, `dropdown`, `sidebar`, `topbar`, `bottombar`, `window`) have their own tokens `<context>.<state>.<field>`, e.g. `menu.hovered.weak_fill`, looked up before `widgets.<state>.<field>`; `<context>.button_padding` (x, y) and `<context>.button_padding_radius` give the padding of their buttons, `spacing.button_padding_radius` does it for the whole app: a factor of the rounding of the buttons that the padding at the left and at the right is at least (a round button needs room for its corners). The fill of the popups is an RGBA color whose alpha is the transparency: `popups.dropdown_fill` (the list of a combo box), `popups.menu_fill` (menus and context menus) `popups.tooltip_fill` (tooltips) and `popups.window_fill` (windows and modals, while `colors.window` is the fill under the whole window of the app), e.g. `{"popups.dropdown_fill": "#1e1e2e80"}` for a half transparent dropdown. The sheet of a region of the layout is a token too: `layout.sidebar.sheet` (also `topbar`, `bottombar`, `central`, `dock`) and `layout.sheet` for all of them, RGBA colors like `"#1e1e2ecc"`; the sheet of a call or of the rules of the region (`set_layout`) comes first. The outline and the rounding of a region are tokens too:
-    /// `layout.<region>.outline` (a stroke, or "none") and `layout.<region>.rounding` (`layout.outline` and `layout.rounding` for
-    /// all of them); a top or bottom bar is a box only when its sheet is given (`layout.topbar.sheet`), else it is the glass with
+    /// `spacing.item_spacing`, `tabs.active_fill`, `pill_tabs.spacing`, `grid.guide_line`, `grid.chevron`, `popups.dropdown_fill`...). The widgets of a context (`menu`, `dropdown`, `sidebar`, `topbar`, `bottombar`, `window`) have their own tokens `<context>.<state>.<field>`, e.g. `menu.hovered.weak_fill`, looked up before `widgets.<state>.<field>`; `<context>.button_padding` (x, y) and `<context>.button_padding_radius` give the padding of their buttons, `spacing.button_padding_radius` does it for the whole app: a factor of the rounding of the buttons that the padding at the left and at the right is at least (a round button needs room for its corners). The fill of the popups is an RGBA color whose alpha is the transparency: `popups.dropdown_fill` (the list of a combo box), `popups.menu_fill` (menus and context menus) `popups.tooltip_fill` (tooltips) and `popups.window_fill` (windows and modals, while `colors.window` is the fill under the whole window of the app), e.g. `{"popups.dropdown_fill": "#1e1e2e80"}` for a half transparent dropdown. The sheet of a region of the layout is a token too: `layout.sidebar.sheet` (also `topbar`, `bottombar`, `central`, `dock`) and `layout.sheet` for all of them, RGBA colors like `"#1e1e2ecc"`; the sheet of a call or of the rules of the region (`set_layout`) comes first. The outline, the rounding and the margin of a region are tokens too:
+    /// `layout.<region>.outline` (a stroke, or "none"), its parts alone `layout.<region>.outline_width` (a number),
+    /// `layout.<region>.outline_color` (a color) and `layout.<region>.outline_shown` (true or false: a switch that keeps
+    /// the width and the color), `layout.<region>.rounding` and `layout.<region>.margin` (the space between the box and
+    /// the window or the next box instead of the one of the gap: a number, [x, y] or [left, right, top, bottom]),
+    /// `layout.<region>.gap` (the gap of the boxes, which also gives their margin when no margin is set; for the dock the gap between the panes) and `layout.<region>.inner_margin` (the margin inside the box; for the dock inside a pane), numbers looked up after the call and the rules of `set_layout` (region rules, then global rules, then these tokens: region first, then `layout.gap` and `layout.inner_margin`)
+    /// (`layout.outline`, `layout.outline_width`... for all of them); a top or bottom bar is a box only when its sheet is given (`layout.topbar.sheet`), else it is the glass with
     /// no box (the look of finder.py), and the line between a `top_panel`/`bottom_panel`/`left_panel` and the rest is
     /// `layout.<region>.outline` when the call gives no `separator_stroke`. The edge that resizes a panel of a region
     /// is drawn with `layout.<region>.resize_stroke` at rest (a stroke, or "none" for no line), `layout.<region>.resize_hover_stroke`
@@ -333,6 +345,17 @@ impl Context {
     /// and `outline`: `"separate"` (the tab and its pane are two lines that meet at the bottom of the bar, the look of a
     /// `Dock`) or `"joined"` (one line around the active tab and its pane with concave feet of radius `foot`, the look of the
     /// dock of finder-rs); the defaults of the other tab tokens follow the outline. A `Dock` draws the `"separate"` outline.
+    /// The shell (`macshell`, `macbar`) reads the `shell.*` tokens: `shell.chrome` ("system" or "custom": the app draws the
+    /// whole window), `shell.controls.offset` ((x, y) moved from where the window buttons are: on macOS the buttons of the
+    /// system, elsewhere the ones macshell draws), `shell.controls.size` and `shell.controls.gap` (the drawn buttons, and the
+    /// space between two buttons), `shell.background` ("backdrop" for the native effect of the platform, the name of a
+    /// `Backdrop`, the path of a picture, or "none"), `shell.bar_height` (the four bars, 40), and the effects of the
+    /// background: `shell.effect.tint` (a color over the whole window under the content), `shell.effect.opacity` (of the
+    /// picture), `shell.effect.blur` (of the picture, or of what is behind the window on macOS), `shell.effect.luminance`,
+    /// `shell.effect.contrast`, `shell.effect.saturation` (the filters of `set_backdrop_image`; a pair (light, dark) is
+    /// allowed for them and for the tint) and `shell.effect.transparency` (how much of the sheets of the boxes lets the
+    /// background through, 0 to 1). The values of the user (`set_shell`), the call of macshell and
+    /// `set_layout(shell=dict(...))` come before these tokens.
     /// Only the given paths are changed. Colors are "#rrggbb[aa]", (r, g, b[, a]);
     /// a stroke is (width, color); a rounding or a size is a float; a font is (size, family) or a size.
     ///
@@ -532,44 +555,112 @@ impl Context {
 
     /// Sets the layout rules of the window: a few values given once, that the regions of the window
     /// (the sidebar, the top bar, the bottom bar, the central area and the dock) take and can override.
-    /// Replaces the rules given before. The same dict can be given to run_native as layout.
+    /// Replaces the rules given before, or changes only the given values with merge=True (to tune them live,
+    /// from a slider, at any frame). The same dict can be given to run_native as layout.
     ///
     /// Keyword args:
     ///
-    ///     gap (float): space around the window and between two boxes. Default is 8
+    ///     gap (float): space around the window and between two boxes: a side of a box that faces the window
+    ///         gets the whole gap, a side that faces another box half of it (the other box gives the other half).
+    ///         Default is 8
+    ///
+    ///     margin (float | tuple[float, float] | tuple[float, float, float, float]): the space between the
+    ///         outline of a box and the edge of the window or of the box next to it, instead of the one the gap
+    ///         gives: a number for the four sides, (x, y), or (left, right, top, bottom). Mostly given by region
+    ///         (sidebar=dict(margin=0) puts the sidebar against the window). Default is none: the gap
     ///
     ///     rounding (float): corner radius of the boxes. Default is 12
     ///
-    ///     outline (tuple[float, color]): outline of the boxes and of the panes of the dock. Default is a
-    ///     thin translucent grey
+    ///     outline (tuple[float, color] | str | bool): outline of the boxes and of the panes of the dock: (width,
+    ///         color) gives its three parts below, "none" (or False, or 0) hides the line, True shows it. Default is a
+    ///         thin translucent grey
+    ///
+    ///     outline_width (float): the width of the outline alone, the color coming from elsewhere. 0 draws no line
+    ///
+    ///     outline_color (color): the color of the outline alone
+    ///
+    ///     outline_shown (bool): False hides the outline and keeps its width and color, True shows it again: a
+    ///         switch. A part given alone wins over the same part of `outline` in the same dict
     ///
     ///     sheet (color): the background inside the boxes (the rounded rectangles). Default is the
-    ///     panel color of the theme
+    ///         panel color of the theme
     ///
     ///     opacity (float): from 0 to 1, multiplies the opacity of the sheet. With a backdrop or a
-    ///     transparent window what is behind shows through. Default is 1
+    ///         transparent window what is behind shows through. Default is 1
     ///
     ///     background (color): global only. What is seen between the boxes, in the gaps and around them.
-    ///     Default is the panel color of the theme; (0, 0, 0, 0) shows the backdrop of the window
+    ///         Default is the panel color of the theme; (0, 0, 0, 0) shows the backdrop of the window
     ///
     ///     inner_margin (float): space between the outline of a box and its content. Default is 12 for
-    ///     the sidebar and 8 for the others
+    ///         the sidebar and 8 for the others
     ///
     ///     sidebar, topbar, bottombar, central, dock (dict): the same values (but background) for one
-    ///     region only
+    ///         region only. With merge=True a region that is None forgets all its values. In the dict of the
+    ///         dock: `margin` is the space around the dock (between the window or the boxes next to it and the
+    ///         dock, a number, (x, y) or (left, right, top, bottom)); it replaces the margin of the central area
+    ///         around a dock that fills it (macshell body included), so set it on `dock`, not on `central`.
+    ///         `gap` is the gap between the panes of the dock (the gap_width of a Dock) and `inner_margin` the
+    ///         space between the outline of a pane and its content (pane_margin); `sheet` is the background of
+    ///         the panes and of their tabs. The same values are the tokens `layout.dock.margin`,
+    ///         `layout.dock.sheet`... (gap and inner_margin are rules only). All of them are live:
+    ///         `ctx.set_layout(merge=True, dock=dict(margin=(0, 8, 8, 8), gap=4, inner_margin=10))`
+    ///
+    ///     shell (dict): the values of macshell and macbar (chrome, controls_offset, background, tint,
+    ///         transparency...: the keyword args of macshell), between the call of macshell and the style tokens
+    ///         `shell.*` (the values of the user, Context.set_shell, come before the call)
+    ///
+    ///     merge (bool): the given values change the rules set before instead of replacing them: a value None
+    ///         forgets it (`outline` forgets its three parts), what is left out is kept. Default is False
     ///
     /// A value is looked up in the call of the region (sidebar_panel(..., rounding=6)), then in the
-    /// dict of the region, then in the global values, then in the defaults.
+    /// dict of the region, then in the global values, then in the style tokens (`layout.<region>.outline`,
+    /// `layout.<region>.outline_width`, `layout.<region>.outline_color`, `layout.<region>.outline_shown`,
+    /// `layout.<region>.rounding`, `layout.<region>.margin`, `layout.<region>.gap`, `layout.<region>.inner_margin`, `layout.<region>.sheet`, then the same `layout.*` for
+    /// every region, see set_style_tokens), then in the defaults. Each part of the outline is looked up on its own.
+    /// The regions of macshell: its sidebar is the region sidebar (its two bars are inside its box), its
+    /// `bodytopbar` the region topbar and its `bodybottombar` the region bottombar. A key that is not known raises
+    /// ValueError.
     ///
     /// Example::
     ///
     ///     ctx.set_layout(gap=8, rounding=12, opacity=0.9, sidebar=dict(opacity=0.6), dock=dict(rounding=8))
+    ///     # live, from the sliders of a settings pane
+    ///     ctx.set_layout(merge=True, sidebar=dict(margin=0, outline_width=2.0, outline_shown=shown.value))
+    ///     ctx.set_layout(merge=True, topbar=dict(outline_color="#ff000080", rounding=None))
     #[pyo3(signature = (**kwargs))]
     fn set_layout(&self, kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<()> {
         match kwargs {
             Some(kwargs) => layout::set_rules(kwargs),
             None => Ok(()),
         }
+    }
+
+    /// The layout values a region is drawn with now: the rules of the region, the global rules, the style tokens
+    /// and the defaults (the keyword args of a call of sidebar_panel... are not in it). Use it to set the
+    /// widgets of a settings pane.
+    ///
+    /// Args:
+    ///     region (str): "sidebar", "topbar", "bottombar", "central" or "dock"
+    ///
+    /// Keyword args:
+    ///
+    ///     dark (bool): the style tokens of the dark theme (True) or of the light one (False). Default is the
+    ///         theme of the last frame
+    ///
+    /// Returns:
+    ///     dict: gap (float), margin (tuple[int, int, int, int] (left, right, top, bottom), or None when the gap
+    ///     gives it), rounding (float), outline_width (float), outline_color (str "#rrggbbaa"), outline_shown
+    ///     (bool), outline (tuple[float, str]: the stroke drawn, width 0 when hidden), opacity (float),
+    ///     inner_margin (float), sheet (str "#rrggbbaa" or None: the sheet given by the rules or the style
+    ///     tokens, None when the theme decides)
+    ///
+    /// Example::
+    ///
+    ///     values = ctx.layout_values("sidebar")
+    ///     width.value = values["outline_width"]
+    #[pyo3(signature = (region, **kwargs))]
+    fn layout_values<'py>(&self, py: Python<'py>, region: &str, kwargs: Option<&Bound<'py, PyDict>>) -> PyResult<Bound<'py, PyDict>> {
+        layout::region_values(py, region, kwarg::<bool>(kwargs, "dark")?)
     }
 
     /// Restores the default style of both themes, and forgets the tokens of the tabs (`tabs.*`, `pill_tabs.*`) of the grids (`grid.*`) of the popups (`popups.*`) and of the layout (`layout.*`).
@@ -838,6 +929,102 @@ impl Context {
     /// Why the picture of `set_backdrop_image` could not be read, or None.
     fn backdrop_image_error(&self) -> Option<String> {
         backdrop_image::error()
+    }
+
+    /// Loads a style sheet (a JSON file, see `examples/style_sheets`) and applies the tokens of its "light" and
+    /// "dark" sections to the two themes, the same as `set_style_tokens` for each (the lists of the JSON are the
+    /// tuples of Python: nothing to convert). The stores of the tokens (tabs, popups, layout sheets, sections,
+    /// `shell.*`...) are forgotten first, then the tokens are applied over the egui style of each theme as it is
+    /// now: call it after `reset_style`, the accent and the glass, on the first frame and when the user changes the
+    /// theme or the sheet. A value that is not valid is skipped (`set_style_tokens` raises for it). The "app"
+    /// section is not read: it is the look of the app, read it from the JSON yourself.
+    ///
+    /// Args:
+    ///     path (str): the path of the JSON file
+    ///
+    /// Returns:
+    ///     list[str]: the tokens that are not known or whose value is not valid, prefixed by their theme
+    ///     ("dark:colors.foo"); empty when all were applied
+    ///
+    /// Raises OSError when the file cannot be read and ValueError when it is not a style sheet.
+    ///
+    /// Example::
+    ///
+    ///     ctx.reset_style()
+    ///     unknown = ctx.load_style_sheet("examples/style_sheets/macshell.json")
+    fn load_style_sheet(&self, path: std::path::PathBuf) -> PyResult<Vec<String>> {
+        let text = std::fs::read_to_string(&path).map_err(|e| pyo3::exceptions::PyOSError::new_err(format!("{}: {e}", path.display())))?;
+        let sheet = pyegui_core::sheet::StyleSheet::parse(&text).map_err(|e| PyValueError::new_err(format!("{}: {e}", path.display())))?;
+        let unknown = pyegui_core::sheet::apply_sheet(&self.0, &sheet);
+        self.0.request_repaint();
+        Ok(unknown)
+    }
+
+    /// Sets the values of the shell chosen by the user (a background, a tint, a blur picked in the settings of the
+    /// app): they come before the keyword args of `macshell` (the app's defaults, given at every frame), the rules
+    /// (`set_layout(shell=...)`) and the tokens `shell.*`. They are kept by `macshell_state` and given back by
+    /// `macshell_restore`. The given values are merged with the ones set before; a value None forgets it (the
+    /// call of macshell, the rules or the tokens give it again). Call it when the user changes a value, not at every
+    /// frame (it is cheap, though: the window is changed only when the values change).
+    ///
+    /// Keyword args:
+    ///
+    ///     reset (bool): forgets all the values of the user first, e.g. to let a style sheet give them. Default is
+    ///         False
+    ///
+    ///     chrome, controls_offset, controls_size, controls_gap, background, bar_height, tint, opacity, blur,
+    ///         luminance, contrast, saturation, transparency: the values, the keyword args of macshell
+    ///
+    /// Example::
+    ///
+    ///     if slider_float(blur, 0.0, 40.0, "Flou"):
+    ///         ctx.set_shell(blur=blur.value)
+    ///     if button_clicked("Valeurs par défaut"):
+    ///         ctx.set_shell(reset=True)
+    #[pyo3(signature = (**kwargs))]
+    fn set_shell(&self, kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<()> {
+        let mut reset = false;
+        let values = match kwargs {
+            Some(kwargs) => {
+                let values = kwargs.copy()?;
+                if let Some(r) = values.get_item("reset")? {
+                    reset = r.extract()?;
+                    values.del_item("reset")?;
+                }
+                Some(values)
+            }
+            None => None,
+        };
+        shell::set_user_values(values.as_ref(), reset)?;
+        self.0.request_repaint();
+        Ok(())
+    }
+
+    /// The values the shell shows, resolved: the values of the user (`set_shell`), then the keyword args of the last
+    /// call of `macshell`, then the rules, the tokens `shell.*` and the defaults. Use it to set the widgets of a
+    /// settings pane after `macshell_restore`, and to show why a picture cannot be the background.
+    ///
+    /// Keyword args:
+    ///
+    ///     dark (bool): the values of the dark theme (True) or of the light one (False). Default is the theme in use
+    ///
+    /// Returns:
+    ///     dict: chrome (str), controls_offset (tuple), controls_size, controls_gap, bar_height, opacity, blur,
+    ///         luminance, contrast, saturation, transparency (float), background (str: a backdrop name, the path of a
+    ///         picture, or "none"), background_kind ("backdrop", "image" or "none"), tint (str "#rrggbbaa" or None),
+    ///         error (str or None: the picture of the background cannot be read or its file does not exist; the error of
+    ///         `backdrop_image_error` for the picture of the shell) and user (dict: the values of `set_shell`, the keyword
+    ///         args to give back)
+    ///
+    /// Example::
+    ///
+    ///     values = ctx.shell_values()
+    ///     if values["error"]:
+    ///         label("Image: " + values["error"])
+    #[pyo3(signature = (**kwargs))]
+    fn shell_values<'py>(&self, py: Python<'py>, kwargs: Option<&Bound<'py, PyDict>>) -> PyResult<Bound<'py, PyDict>> {
+        let dark = kwarg::<bool>(kwargs, "dark")?.unwrap_or_else(|| self.0.global_style().visuals.dark_mode);
+        shell::shell_values(py, dark)
     }
 
     /// Blurs what is behind the window, by a radius in points: 0 is no blur. macOS only (it does
@@ -1476,11 +1663,21 @@ impl eframe::App for PyeguiApp<'_> {
             #[cfg(not(target_os = "macos"))]
             let _ = radius;
         }
+        if let Some(filter) = PENDING_FILTER.lock().ok().and_then(|mut b| b.take()) {
+            #[cfg(target_os = "macos")]
+            if let Err(err) = pyegui_core::window::set_window_filter(&*frame, filter.0, filter.1, filter.2) {
+                log::warn!("Cannot blur the backdrop: {}", err);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = filter;
+        }
         if let Some(backdrop) = PENDING_BACKDROP.lock().ok().and_then(|mut b| b.take()) {
             if let Err(err) = apply_backdrop(&*frame, &backdrop) {
                 log::warn!("Cannot apply backdrop '{}': {}", backdrop, err);
             }
         }
+        // the shell reads where the system puts the window buttons, before it moves them
+        shell::before_frame(&*frame);
 
         // the close button of the main window: the other windows stay while there are some
         if !self.main_hidden && ui.ctx().input(|i| i.viewport().close_requested()) && viewport::any_open() {
@@ -1491,6 +1688,7 @@ impl eframe::App for PyeguiApp<'_> {
         unsafe {
             Python::attach(|py| draw_frame(py, ui, &self.update_func, ctx_r));
             cursor::end_frame();
+            shell::after_frame(&*frame);
             viewport::show_all(ui.ctx());
         }
         if self.main_hidden {
@@ -1513,6 +1711,7 @@ pub(crate) unsafe fn draw_frame(py: Python<'_>, ui: &mut egui::Ui, update_func: 
     ui_stack.push(&raw mut *ui);
 
     layout::begin_frame();
+    shell::begin_frame();
     layout::set_region_theme(ui.visuals().dark_mode);
     // set_backdrop_image: the picture under everything
     backdrop_image::paint(ui.ctx(), ui.max_rect());
@@ -1606,6 +1805,11 @@ pub(crate) unsafe fn draw_frame(py: Python<'_>, ui: &mut egui::Ui, update_func: 
 ///     window_drag_area() (moves the window) in its top bar. The edges of the window resize it. A
 ///     transparent window (transparent=True or a backdrop) gets no frame from the system. On macOS
 ///     it is fullsize_content: the buttons of the system stay. Default is False
+///
+///     chrome (str): "custom": the app draws the whole window, for macshell: custom_titlebar=True and
+///     transparent=True (the window buttons of the system stay on macOS, they are drawn by macshell elsewhere).
+///     "system": the frame of the system. The token `shell.chrome` of a style sheet is read by macshell, after the
+///     window is made: give chrome="custom" here for a transparent window. Default is "system"
 ///
 ///     layout (dict): the layout rules of the window: spacing (gap), corners (rounding), outline,
 ///     background between the boxes, sheet inside the boxes, opacity and inner_margin, given once and
@@ -1701,7 +1905,19 @@ unsafe fn run_native(
         if let Some(rules) = kwargs.get_item("layout")? {
             layout::set_rules(rules.cast::<PyDict>()?)?;
         }
-        let custom_titlebar = kwarg::<bool>(Some(kwargs), "custom_titlebar")?.unwrap_or(false);
+        // chrome="custom": the shell draws the whole window, see macshell
+        let chrome = match kwarg::<String>(Some(kwargs), "chrome")? {
+            Some(name) => Some(pyegui_core::shell::Chrome::parse(&name).ok_or_else(|| {
+                PyValueError::new_err(format!("chrome is \"system\" or \"custom\", got '{name}'"))
+            })?),
+            None => None,
+        };
+        let custom_chrome = chrome == Some(pyegui_core::shell::Chrome::Custom);
+        if custom_chrome {
+            transparent = true;
+            viewport = viewport.with_transparent(true);
+        }
+        let custom_titlebar = kwarg::<bool>(Some(kwargs), "custom_titlebar")?.unwrap_or(false) || custom_chrome;
         titlebar::set_custom(custom_titlebar);
         if custom_titlebar && !cfg!(target_os = "macos") {
             viewport = viewport.with_decorations(false);
@@ -3273,6 +3489,7 @@ fn pyegui(m: &Bound<'_, PyModule>) -> PyResult<()> {
     native_dnd::register(m)?;
     cursor::register(m)?;
     titlebar::register(m)?;
+    shell::register(m)?;
     viewport::register(m)?;
     transfer::register(m)?;
     dock::register(m)?;

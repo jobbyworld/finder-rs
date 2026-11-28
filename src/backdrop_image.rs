@@ -84,7 +84,7 @@ fn parse_fit(fit: &str) -> PyResult<Fit> {
 }
 
 /// a path, or a `file://` uri (as `Path.as_uri()` gives it, with the % codes)
-fn to_path(source: &str) -> String {
+pub(crate) fn to_path(source: &str) -> String {
     let Some(rest) = source.strip_prefix("file://") else { return source.to_string() };
     let rest = rest.strip_prefix("localhost").unwrap_or(rest);
     let bytes = rest.as_bytes();

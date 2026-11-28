@@ -1,0 +1,17 @@
+{
+  "name": "macshell",
+  "description": "Pour macshell_demo.py : fond natif, voile bleuté, boîtes à moitié transparentes (clés shell.*)",
+  "opacity": 1.0,
+  "light": {
+    "shell.background": "backdrop",
+    "shell.effect.tint": "#3b82f622",
+    "shell.effect.transparency": 0.35,
+    "shell.bar_height": 40
+  },
+  "dark": {
+    "shell.background": "backdrop",
+    "shell.effect.tint": "#1e3a8a33",
+    "shell.effect.transparency": 0.45,
+    "shell.bar_height": 40
+  }
+}

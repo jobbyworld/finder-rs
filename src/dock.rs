@@ -859,6 +859,13 @@ fn find_tabs(tiles: &Tiles<Pane>, tile_id: TileId) -> Option<TileId> {
     }
 }
 
+impl Dock {
+    /// Hides the tab bar of the tabs that hold a single pane (the `hide_single_tab_bar` option), from macshell
+    pub(crate) fn set_hide_single_tab_bar(&mut self, hide: bool) {
+        self.style.hide_single_tab_bar = hide;
+    }
+}
+
 #[pymethods]
 impl Dock {
     #[new]
@@ -1256,7 +1263,7 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
         let margin = self
             .style
             .pane_margin
-            .unwrap_or_else(|| crate::layout::dock_rules().map_or(6.0, |rules| rules.inner_margin));
+            .unwrap_or_else(|| crate::layout::dock_inner_margin().unwrap_or(6.0));
 
         if self.joined(ui.visuals()) {
             // `Joined`: the pane is one piece with its active tab, drawn with the sheet; the tint of the bar is laid
@@ -1550,8 +1557,8 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
     }
 
     fn gap_width(&self, _style: &egui::Style) -> f32 {
-        self.style.gap_width.unwrap_or_else(|| match crate::layout::dock_rules() {
-            Some(rules) => rules.gap,
+        self.style.gap_width.unwrap_or_else(|| match crate::layout::dock_gap() {
+            Some(gap) => gap,
             None => {
                 if self.style.glass {
                     6.0
@@ -1702,7 +1709,7 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
 ///     def update_func(ctx):
 ///         dock_area(dock)
 #[pyfunction]
-unsafe fn dock_area(py: Python<'_>, dock: Py<Dock>) -> PyResult<()> {
+pub(crate) unsafe fn dock_area(py: Python<'_>, dock: Py<Dock>) -> PyResult<()> {
     DRAWN.store(true, std::sync::atomic::Ordering::Relaxed);
     let ui = current_ui(&UI)?;
     let (mut tree, style, callbacks) = {
@@ -1746,6 +1753,23 @@ unsafe fn dock_area(py: Python<'_>, dock: Py<Dock>) -> PyResult<()> {
     };
     // `Joined`: the tint of the bar is laid under what is drawn, once the sheets are known
     let joined = behavior.joined(ui.visuals());
+    // the margin of the dock (`dock=dict(margin=...)`) replaces the margin of the central area around a dock that
+    // fills it: the dock is drawn in a ui that grows or shrinks by the difference
+    let grown = crate::layout::dock_growth().and_then(|[l, r, t, b]| {
+        let central = unsafe { crate::central_content_rect() }?;
+        let rect = ui.max_rect();
+        let same = (rect.min - central.min).abs().max_elem() <= 1.0 && (rect.max - central.max).abs().max_elem() <= 1.0;
+        same.then(|| egui::Rect::from_min_max(rect.min - egui::vec2(l, t), rect.max + egui::vec2(r, b)))
+    });
+    let mut child;
+    let ui: &mut egui::Ui = match grown {
+        Some(rect) => {
+            child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+            child.set_clip_rect(rect);
+            &mut child
+        }
+        None => ui,
+    };
     let dock_rect = snap(ui, ui.max_rect());
     let slot = ui.painter().add(egui::Shape::Noop);
     tree.ui(&mut behavior, ui);

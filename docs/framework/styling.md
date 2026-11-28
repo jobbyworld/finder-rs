@@ -94,9 +94,13 @@ print(s["widgets"]["hovered"]["weak_fill"], s["colors"]["text_edit_bg"])
 
 Changes any value of the style of a theme by its path, the same paths as the dict of `style_snapshot`
 (`colors.panel`, `widgets.hovered.weak_fill`, `widgets.active.stroke`, `window.rounding`, `fonts.Body`,
-`spacing.item_spacing`, `tabs.active_fill`, `pill_tabs.spacing`, `grid.guide_line`, `grid.chevron`, `popups.dropdown_fill`...). The widgets of a context (`menu`, `dropdown`, `sidebar`, `topbar`, `bottombar`, `window`) have their own tokens `<context>.<state>.<field>`, e.g. `menu.hovered.weak_fill`, looked up before `widgets.<state>.<field>`; `<context>.button_padding` (x, y) and `<context>.button_padding_radius` give the padding of their buttons, `spacing.button_padding_radius` does it for the whole app: a factor of the rounding of the buttons that the padding at the left and at the right is at least (a round button needs room for its corners). The fill of the popups is an RGBA color whose alpha is the transparency: `popups.dropdown_fill` (the list of a combo box), `popups.menu_fill` (menus and context menus) `popups.tooltip_fill` (tooltips) and `popups.window_fill` (windows and modals, while `colors.window` is the fill under the whole window of the app), e.g. `{"popups.dropdown_fill": "#1e1e2e80"}` for a half transparent dropdown. The sheet of a region of the layout is a token too: `layout.sidebar.sheet` (also `topbar`, `bottombar`, `central`, `dock`) and `layout.sheet` for all of them, RGBA colors like `"#1e1e2ecc"`; the sheet of a call or of the rules of the region (`set_layout`) comes first. The outline and the rounding of a region are tokens too:
-`layout.<region>.outline` (a stroke, or "none") and `layout.<region>.rounding` (`layout.outline` and `layout.rounding` for
-all of them); a top or bottom bar is a box only when its sheet is given (`layout.topbar.sheet`), else it is the glass with
+`spacing.item_spacing`, `tabs.active_fill`, `pill_tabs.spacing`, `grid.guide_line`, `grid.chevron`, `popups.dropdown_fill`...). The widgets of a context (`menu`, `dropdown`, `sidebar`, `topbar`, `bottombar`, `window`) have their own tokens `<context>.<state>.<field>`, e.g. `menu.hovered.weak_fill`, looked up before `widgets.<state>.<field>`; `<context>.button_padding` (x, y) and `<context>.button_padding_radius` give the padding of their buttons, `spacing.button_padding_radius` does it for the whole app: a factor of the rounding of the buttons that the padding at the left and at the right is at least (a round button needs room for its corners). The fill of the popups is an RGBA color whose alpha is the transparency: `popups.dropdown_fill` (the list of a combo box), `popups.menu_fill` (menus and context menus) `popups.tooltip_fill` (tooltips) and `popups.window_fill` (windows and modals, while `colors.window` is the fill under the whole window of the app), e.g. `{"popups.dropdown_fill": "#1e1e2e80"}` for a half transparent dropdown. The sheet of a region of the layout is a token too: `layout.sidebar.sheet` (also `topbar`, `bottombar`, `central`, `dock`) and `layout.sheet` for all of them, RGBA colors like `"#1e1e2ecc"`; the sheet of a call or of the rules of the region (`set_layout`) comes first. The outline, the rounding and the margin of a region are tokens too:
+`layout.<region>.outline` (a stroke, or "none"), its parts alone `layout.<region>.outline_width` (a number),
+`layout.<region>.outline_color` (a color) and `layout.<region>.outline_shown` (true or false: a switch that keeps
+the width and the color), `layout.<region>.rounding` and `layout.<region>.margin` (the space between the box and
+the window or the next box instead of the one of the gap: a number, [x, y] or [left, right, top, bottom]),
+`layout.<region>.gap` (the gap of the boxes, which also gives their margin when no margin is set; for the dock the gap between the panes) and `layout.<region>.inner_margin` (the margin inside the box; for the dock inside a pane), numbers looked up after the call and the rules of `set_layout` (region rules, then global rules, then these tokens: region first, then `layout.gap` and `layout.inner_margin`)
+(`layout.outline`, `layout.outline_width`... for all of them); a top or bottom bar is a box only when its sheet is given (`layout.topbar.sheet`), else it is the glass with
 no box (the look of finder.py), and the line between a `top_panel`/`bottom_panel`/`left_panel` and the rest is
 `layout.<region>.outline` when the call gives no `separator_stroke`. The edge that resizes a panel of a region
 is drawn with `layout.<region>.resize_stroke` at rest (a stroke, or "none" for no line), `layout.<region>.resize_hover_stroke`
@@ -111,6 +115,17 @@ close cross when the mouse is not on it), `arrow_hovered_fill` and `arrow_active
 and `outline`: `"separate"` (the tab and its pane are two lines that meet at the bottom of the bar, the look of a
 `Dock`) or `"joined"` (one line around the active tab and its pane with concave feet of radius `foot`, the look of the
 dock of finder-rs); the defaults of the other tab tokens follow the outline. A `Dock` draws the `"separate"` outline.
+The shell (`macshell`, `macbar`) reads the `shell.*` tokens: `shell.chrome` ("system" or "custom": the app draws the
+whole window), `shell.controls.offset` ((x, y) moved from where the window buttons are: on macOS the buttons of the
+system, elsewhere the ones macshell draws), `shell.controls.size` and `shell.controls.gap` (the drawn buttons, and the
+space between two buttons), `shell.background` ("backdrop" for the native effect of the platform, the name of a
+`Backdrop`, the path of a picture, or "none"), `shell.bar_height` (the four bars, 40), and the effects of the
+background: `shell.effect.tint` (a color over the whole window under the content), `shell.effect.opacity` (of the
+picture), `shell.effect.blur` (of the picture, or of what is behind the window on macOS), `shell.effect.luminance`,
+`shell.effect.contrast`, `shell.effect.saturation` (the filters of `set_backdrop_image`; a pair (light, dark) is
+allowed for them and for the tint) and `shell.effect.transparency` (how much of the sheets of the boxes lets the
+background through, 0 to 1). The values of the user (`set_shell`), the call of macshell and
+`set_layout(shell=dict(...))` come before these tokens.
 Only the given paths are changed. Colors are "#rrggbb[aa]", (r, g, b[, a]);
 a stroke is (width, color); a rounding or a size is a float; a font is (size, family) or a size.
 
@@ -128,6 +143,35 @@ ctx.set_style_tokens("dark", {"widgets.hovered.weak_fill": "#3a3a4aff", "widgets
 ```
 
 
+## `Context.load_style_sheet(path)`
+
+Loads a style sheet (a JSON file, see `examples/style_sheets`) and applies the tokens of its "light" and
+"dark" sections to the two themes, the same as `set_style_tokens` for each (the lists of the JSON are the
+tuples of Python: nothing to convert). The stores of the tokens (tabs, popups, layout sheets, sections,
+`shell.*`...) are forgotten first, then the tokens are applied over the egui style of each theme as it is
+now: call it after `reset_style`, the accent and the glass, on the first frame and when the user changes the
+theme or the sheet. A value that is not valid is skipped (`set_style_tokens` raises for it). The "app"
+section is not read: it is the look of the app, read it from the JSON yourself.
+
+**Args**
+
+- `path` (str): the path of the JSON file
+
+**Returns**
+
+- list[str]: the tokens that are not known or whose value is not valid, prefixed by their theme
+- ("dark:colors.foo"); empty when all were applied
+
+Raises OSError when the file cannot be read and ValueError when it is not a style sheet.
+
+**Example:**
+
+```python
+ctx.reset_style()
+unknown = ctx.load_style_sheet("examples/style_sheets/macshell.json")
+```
+
+
 ## `Context.reset_style()`
 
 Restores the default style of both themes, and forgets the tokens of the tabs (`tabs.*`, `pill_tabs.*`) of the grids (`grid.*`) of the popups (`popups.*`) and of the layout (`layout.*`).
@@ -137,32 +181,72 @@ Restores the default style of both themes, and forgets the tokens of the tabs (`
 
 Sets the layout rules of the window: a few values given once, that the regions of the window
 (the sidebar, the top bar, the bottom bar, the central area and the dock) take and can override.
-Replaces the rules given before. The same dict can be given to run_native as layout.
+Replaces the rules given before, or changes only the given values with merge=True (to tune them live,
+from a slider, at any frame). The same dict can be given to run_native as layout.
 
 **Keyword args**
 
-- `gap` (float): space around the window and between two boxes. Default is 8
+- `gap` (float): space around the window and between two boxes: a side of a box that faces the window gets the whole gap, a side that faces another box half of it (the other box gives the other half). Default is 8
+- `margin` (float | tuple[float, float] | tuple[float, float, float, float]): the space between the outline of a box and the edge of the window or of the box next to it, instead of the one the gap gives: a number for the four sides, (x, y), or (left, right, top, bottom). Mostly given by region (sidebar=dict(margin=0) puts the sidebar against the window). Default is none: the gap
 - `rounding` (float): corner radius of the boxes. Default is 12
-- `outline` (tuple[float, color]): outline of the boxes and of the panes of the dock. Default is a
-- thin translucent grey
-- `sheet` (color): the background inside the boxes (the rounded rectangles). Default is the
-- panel color of the theme
-- `opacity` (float): from 0 to 1, multiplies the opacity of the sheet. With a backdrop or a
-- transparent window what is behind shows through. Default is 1
-- `background` (color): global only. What is seen between the boxes, in the gaps and around them.
-- Default is the panel color of the theme; (0, 0, 0, 0) shows the backdrop of the window
-- `inner_margin` (float): space between the outline of a box and its content. Default is 12 for
-- the sidebar and 8 for the others
-- sidebar, topbar, bottombar, central, dock (dict): the same values (but background) for one
-- region only
+- `outline` (tuple[float, color] | str | bool): outline of the boxes and of the panes of the dock: (width, color) gives its three parts below, "none" (or False, or 0) hides the line, True shows it. Default is a thin translucent grey
+- `outline_width` (float): the width of the outline alone, the color coming from elsewhere. 0 draws no line
+- `outline_color` (color): the color of the outline alone
+- `outline_shown` (bool): False hides the outline and keeps its width and color, True shows it again: a switch. A part given alone wins over the same part of `outline` in the same dict
+- `sheet` (color): the background inside the boxes (the rounded rectangles). Default is the panel color of the theme
+- `opacity` (float): from 0 to 1, multiplies the opacity of the sheet. With a backdrop or a transparent window what is behind shows through. Default is 1
+- `background` (color): global only. What is seen between the boxes, in the gaps and around them. Default is the panel color of the theme; (0, 0, 0, 0) shows the backdrop of the window
+- `inner_margin` (float): space between the outline of a box and its content. Default is 12 for the sidebar and 8 for the others
+- sidebar, topbar, bottombar, central, dock (dict): the same values (but background) for one region only. With merge=True a region that is None forgets all its values. In the dict of the dock: `margin` is the space around the dock (between the window or the boxes next to it and the dock, a number, (x, y) or (left, right, top, bottom)); it replaces the margin of the central area around a dock that fills it (macshell body included), so set it on `dock`, not on `central`. `gap` is the gap between the panes of the dock (the gap_width of a Dock) and `inner_margin` the space between the outline of a pane and its content (pane_margin); `sheet` is the background of the panes and of their tabs. The same values are the tokens `layout.dock.margin`, `layout.dock.sheet`... (gap and inner_margin are rules only). All of them are live: `ctx.set_layout(merge=True, dock=dict(margin=(0, 8, 8, 8), gap=4, inner_margin=10))`
+- `shell` (dict): the values of macshell and macbar (chrome, controls_offset, background, tint, transparency...: the keyword args of macshell), between the call of macshell and the style tokens `shell.*` (the values of the user, Context.set_shell, come before the call)
+- `merge` (bool): the given values change the rules set before instead of replacing them: a value None forgets it (`outline` forgets its three parts), what is left out is kept. Default is False
 
 A value is looked up in the call of the region (sidebar_panel(..., rounding=6)), then in the
-dict of the region, then in the global values, then in the defaults.
+dict of the region, then in the global values, then in the style tokens (`layout.<region>.outline`,
+`layout.<region>.outline_width`, `layout.<region>.outline_color`, `layout.<region>.outline_shown`,
+`layout.<region>.rounding`, `layout.<region>.margin`, `layout.<region>.gap`, `layout.<region>.inner_margin`, `layout.<region>.sheet`, then the same `layout.*` for
+every region, see set_style_tokens), then in the defaults. Each part of the outline is looked up on its own.
+The regions of macshell: its sidebar is the region sidebar (its two bars are inside its box), its
+`bodytopbar` the region topbar and its `bodybottombar` the region bottombar. A key that is not known raises
+ValueError.
 
 **Example:**
 
 ```python
 ctx.set_layout(gap=8, rounding=12, opacity=0.9, sidebar=dict(opacity=0.6), dock=dict(rounding=8))
+# live, from the sliders of a settings pane
+ctx.set_layout(merge=True, sidebar=dict(margin=0, outline_width=2.0, outline_shown=shown.value))
+ctx.set_layout(merge=True, topbar=dict(outline_color="#ff000080", rounding=None))
+```
+
+
+## `Context.layout_values(region, **kwargs)`
+
+The layout values a region is drawn with now: the rules of the region, the global rules, the style tokens
+and the defaults (the keyword args of a call of sidebar_panel... are not in it). Use it to set the
+widgets of a settings pane.
+
+**Args**
+
+- `region` (str): "sidebar", "topbar", "bottombar", "central" or "dock"
+
+**Keyword args**
+
+- `dark` (bool): the style tokens of the dark theme (True) or of the light one (False). Default is the theme of the last frame
+
+**Returns**
+
+- `dict`: gap (float), margin (tuple[int, int, int, int] (left, right, top, bottom), or None when the gap
+- gives it), rounding (float), outline_width (float), outline_color (str "#rrggbbaa"), outline_shown
+- (bool), outline (tuple[float, str]: the stroke drawn, width 0 when hidden), opacity (float),
+- inner_margin (float), sheet (str "#rrggbbaa" or None: the sheet given by the rules or the style
+- tokens, None when the theme decides)
+
+**Example:**
+
+```python
+values = ctx.layout_values("sidebar")
+width.value = values["outline_width"]
 ```
 
 

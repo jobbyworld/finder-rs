@@ -40,6 +40,10 @@ This is an entrypoint for your GUI application.
 - window_drag_area() (moves the window) in its top bar. The edges of the window resize it. A
 - transparent window (transparent=True or a backdrop) gets no frame from the system. On macOS
 - it is fullsize_content: the buttons of the system stay. Default is False
+- `chrome` (str): "custom": the app draws the whole window, for macshell: custom_titlebar=True and
+- transparent=True (the window buttons of the system stay on macOS, they are drawn by macshell elsewhere).
+- "system": the frame of the system. The token `shell.chrome` of a style sheet is read by macshell, after the
+- window is made: give chrome="custom" here for a transparent window. Default is "system"
 - `layout` (dict): the layout rules of the window: spacing (gap), corners (rounding), outline,
 - background between the boxes, sheet inside the boxes, opacity and inner_margin, given once and
 - overridden by region ("sidebar", "topbar", "bottombar", "central", "dock"). They are used by
