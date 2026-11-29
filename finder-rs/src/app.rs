@@ -86,6 +86,11 @@ impl Look {
     }
 }
 
+/// The default visuals of a theme (what the outline of the tabs needs: the theme and the stroke of the framework)
+fn visuals_of(dark: bool) -> egui::Visuals {
+    if dark { egui::Visuals::dark() } else { egui::Visuals::light() }
+}
+
 fn is_image(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp"))
 }
@@ -176,6 +181,8 @@ struct Saved {
     show_hidden: bool,
     /// Windows: the folders in the blue of the Finder, not the yellow of the Explorer
     blue_folders: bool,
+    /// reload the style sheet when its file changes
+    watch_sheet: bool,
     dock: Option<String>,
     open_folders: Vec<PathBuf>,
     /// the sections of the sidebar that are folded (Favoris, Emplacements, Étiquettes)
@@ -211,6 +218,7 @@ impl Default for Saved {
             accent_custom: None,
             show_hidden: false,
             blue_folders: !cfg!(target_os = "macos"),
+            watch_sheet: false,
             dock: None,
             open_folders: Vec::new(),
             closed_sections: Vec::new(),
@@ -249,9 +257,16 @@ pub struct FinderApp {
     pub looks: [Look; 2],
     /// the look of the panel of the appearance: the groups folded, the filter
     appearance_set: pyegui_core::property_set::PropertySetState,
+    /// the name of the style sheet the Appearance panel writes, and what happened at the last write
+    save_name: String,
+    save_status: String,
     pub accent_custom: Option<[u8; 3]>,
     /// the style sheet in use (a name of `examples/style_sheets`, "" for none)
     pub sheet: String,
+    /// reload the style sheet when its file changes, and the file's date at the last look
+    watch_sheet: bool,
+    sheet_modified: Option<std::time::SystemTime>,
+    sheet_checked: f64,
     /// the theme the style was last built for (the sheet gives values for each theme)
     applied_dark: Option<bool>,
     title: String,
@@ -608,7 +623,12 @@ impl FinderApp {
             meta_columns: saved.meta_columns.clone(),
             meta_seen: saved.meta_seen.clone(),
             looks: saved.looks,
+            watch_sheet: saved.watch_sheet,
+            sheet_modified: None,
+            sheet_checked: 0.0,
             appearance_set: Default::default(),
+            save_name: String::new(),
+            save_status: String::new(),
             accent_custom: saved.accent_custom,
             sheet,
             applied_dark: None,
@@ -839,7 +859,26 @@ impl FinderApp {
 
     /// The outline of the tabs and panes: the "edge" of the style sheet (the one outline of every box), the stroke of
     /// the framework without a sheet
-    pub fn outline(&self, visuals: &egui::Visuals, _active: bool) -> (f32, egui::Color32) {
+    pub fn outline(&self, visuals: &egui::Visuals, active: bool) -> (f32, egui::Color32) {
+        let kind = if active { "active" } else { "inactive" };
+        let chosen = self.looks[visuals.dark_mode as usize].regions.get("dock");
+        let width = chosen.and_then(|r| r.get(&format!("tab_{kind}_width"))).and_then(|v| v.as_f64()).map(|v| v as f32);
+        let color = chosen
+            .and_then(|r| r.get(&format!("tab_{kind}_color")))
+            .and_then(|v| v.as_str())
+            .and_then(pyegui_core::property_set::parse_hex_loose)
+            .map(|[r, g, b, a]| egui::Color32::from_rgba_unmultiplied(r, g, b, a));
+        let (base_width, base_color) = self.base_outline(visuals, active);
+        (width.unwrap_or(base_width), color.unwrap_or(base_color))
+    }
+
+    /// The outline without the choice of the user: `tabs.active_stroke` / `tabs.inactive_stroke` of the style sheet, else
+    /// the "edge" of the sheet (the one outline of every box), the stroke of the framework without a sheet
+    fn base_outline(&self, visuals: &egui::Visuals, active: bool) -> (f32, egui::Color32) {
+        let tokens = pyegui_core::tabs::tokens(visuals.dark_mode, false);
+        if let Some(stroke) = if active { tokens.active_stroke } else { tokens.inactive_stroke } {
+            return (stroke.width, stroke.color);
+        }
         if crate::sheets::current().is_some() {
             crate::sheets::stroke("edge", visuals.dark_mode)
         } else {
@@ -911,6 +950,7 @@ impl FinderApp {
             ctx.set_style_of(theme, s);
         }
         self.terminals.apply_sheet();
+        dock::apply_dock_defaults();
         self.apply_user_look(shown);
     }
 
@@ -2142,7 +2182,9 @@ impl FinderApp {
     /// property is added to the panel by adding a row to `appearance_rows` and its change to `apply_appearance`
     pub fn appearance_menu(&mut self, ui: &mut egui::Ui) {
         use pyegui_core::property_set::{property_set, PropertySetOptions};
-        ui.set_width(340.0);
+        // wider and in a smaller text, like the panel of finder.py (set_text_scale(0.85))
+        ui.set_width(460.0);
+        pyegui_core::style::scale_text(ui, 0.85);
         let dark = ui.visuals().dark_mode;
         let rows = self.appearance_rows(dark);
         let mut options = PropertySetOptions::new(egui::Id::unique("appearance-set"));
@@ -2289,9 +2331,184 @@ impl FinderApp {
         add(&mut rows, "dock.margin", "Marge autour du dock", &dock_group, range(0.0, 40.0), format!("{:.0}", margin_of(&dock)), "layout.dock.margin");
         add(&mut rows, "dock.gap", "Écart entre les panes", &dock_group, range(0.0, 20.0), format!("{:.0}", dock.gap), "layout.dock.gap");
         add(&mut rows, "dock.inner_margin", "Trait du pane au contenu", &dock_group, range(0.0, 30.0), format!("{:.0}", dock.inner_margin), "layout.dock.inner_margin");
+        let tab_outline = |kind: &str| {
+            let active = kind == "active";
+            let (w, c) = self.outline(&visuals_of(dark), active);
+            (format!("{w:.1}"), to_hex(c, true))
+        };
+        for kind in ["active", "inactive"] {
+            let (w, c) = tab_outline(kind);
+            let label = if kind == "active" { "actif" } else { "inactif" };
+            add(&mut rows, &format!("dock.tab_{kind}_color"), &format!("Contour de l'onglet {label}"), &dock_group, Kind::Color { alpha: true }, c, &format!("tabs.{kind}_stroke : couleur"));
+            add(&mut rows, &format!("dock.tab_{kind}_width"), &format!("Épaisseur de l'onglet {label}"), &dock_group, float(0.0, 6.0), w, &format!("tabs.{kind}_stroke : épaisseur"));
+        }
         add(&mut rows, "sheet.dock", "Contenu du dock", &dock_group, Kind::Color { alpha: true }, hex(sheet_of("dock")), "layout.dock.sheet");
+        let saving = "Feuille de style";
+        let name = if self.save_name.is_empty() { self.sheet.clone() } else { self.save_name.clone() };
+        add(&mut rows, "sheet.watch", "Recharger si la feuille change", saving, Kind::Bool, if self.watch_sheet { "1" } else { "0" }.to_owned(), "Relit la feuille de style quand son fichier est modifié (pour l'écrire à la main)");
+        add(&mut rows, "save.name", "Nom de la feuille", saving, Kind::Text, name, "Le fichier de examples/style_sheets (thème actuel seulement)");
+        add(&mut rows, "save.go", "Enregistrer", saving, Kind::Action { label: "Enregistrer dans la feuille".into() }, String::new(), "Écrit les valeurs montrées comme jetons de la feuille");
+        if !self.save_status.is_empty() {
+            let mut p = Property::new("save.status", "", Kind::Text);
+            p.group = saving.to_owned();
+            p.value = self.save_status.clone();
+            p.readonly = true;
+            rows.push(p);
+        }
         add(&mut rows, "terminal.opacity", "Opacité du terminal", "Terminal", range(0.0, 100.0), format!("{}", (self.terminal_opacity * 100.0).round() as i64), "");
         rows
+    }
+
+    /// Writes the values shown now (shell and boxes of the theme) as tokens of the style sheet named in the panel,
+    /// keeps every other key of the file, then makes the sheet the current one: it gives the values from now on
+    /// (the same as `save_to_sheet` of examples/finder.py)
+    /// With the option on, the style sheet is read again when its file changes (looked at twice a second)
+    fn reload_sheet_if_changed(&mut self, ctx: &egui::Context) {
+        if !self.watch_sheet || self.sheet.is_empty() || self.secondary {
+            return;
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        let now = ctx.input(|i| i.time);
+        if now - self.sheet_checked < 0.5 {
+            return;
+        }
+        self.sheet_checked = now;
+        let modified = crate::sheets::modified(&self.sheet);
+        if self.sheet_modified.is_none() {
+            self.sheet_modified = modified;
+        } else if modified != self.sheet_modified {
+            self.sheet_modified = modified;
+            crate::sheets::forget(&self.sheet);
+            crate::sheets::set_current(&self.sheet);
+            self.apply_theme(ctx);
+            self.save_status = format!("Feuille rechargée: {}", self.sheet);
+        }
+    }
+
+    fn save_to_sheet(&mut self, ctx: &egui::Context, dark: bool) {
+        use serde_json::{json, Map, Value};
+        let mut name = self.save_name.trim().trim_end_matches(".json").to_owned();
+        if name.is_empty() {
+            name = self.sheet.clone();
+        }
+        if name == "finder" {
+            name = "macshell_finder".to_owned(); // finder.json is read by older builds, which know no shell tokens
+        }
+        if name.is_empty() || name.contains('/') || name.contains('\\') || name.starts_with('.') {
+            self.save_status = "Nom de feuille invalide".to_owned();
+            return;
+        }
+        let Some(folder) = crate::sheets::folder() else {
+            self.save_status = "Dossier des feuilles introuvable".to_owned();
+            return;
+        };
+        let path = folder.join(format!("{name}.json"));
+        let side = if dark { "dark" } else { "light" };
+        let other_side = if dark { "light" } else { "dark" };
+        let mut data: Map<String, Value> = match std::fs::read_to_string(&path) {
+            Ok(text) => match serde_json::from_str(&text) {
+                Ok(Value::Object(map)) => map,
+                _ => {
+                    self.save_status = "La feuille n'est pas un objet JSON".to_owned();
+                    return;
+                }
+            },
+            Err(_) => Map::from_iter([("name".to_owned(), json!(name))]),
+        };
+        let shell = pyegui_core::shell::effective(dark);
+        let hex = |c: Color32| pyegui_core::property_set::to_hex(c, true);
+        let mut tokens = Map::new();
+        tokens.insert(
+            "shell.background".into(),
+            json!(match &shell.background {
+                pyegui_core::shell::Background::Backdrop(n) => n.clone(),
+                pyegui_core::shell::Background::Image(path) => path.clone(),
+                pyegui_core::shell::Background::None => "none".to_owned(),
+            }),
+        );
+        tokens.insert("shell.window_shadow".into(), json!(shell.window_shadow));
+        tokens.insert("shell.effect.tint".into(), json!(hex(shell.tint.unwrap_or(Color32::TRANSPARENT))));
+        for (key, value) in [
+            ("opacity", shell.opacity),
+            ("blur", shell.blur),
+            ("luminance", shell.luminance),
+            ("contrast", shell.contrast),
+            ("saturation", shell.saturation),
+            ("transparency", shell.transparency),
+        ] {
+            tokens.insert(format!("shell.effect.{key}"), json!(value));
+        }
+        tokens.insert("shell.controls.offset".into(), json!([shell.controls_offset.x, shell.controls_offset.y]));
+        for region in ["sidebar", "topbar", "bottombar", "dock"] {
+            let r = pyegui_core::layout::resolve_for(region, Some(dark));
+            let margin = r.margin.map_or(r.gap, |m| f32::from(m.left.max(m.right).max(m.top).max(m.bottom)));
+            tokens.insert(format!("layout.{region}.margin"), json!(margin));
+            if region == "dock" {
+                tokens.insert("layout.dock.gap".into(), json!(r.gap));
+                tokens.insert("layout.dock.inner_margin".into(), json!(r.inner_margin));
+            } else {
+                tokens.insert(format!("layout.{region}.outline_width"), json!(r.outline.width));
+                tokens.insert(format!("layout.{region}.outline_color"), json!(hex(r.outline.color)));
+                tokens.insert(format!("layout.{region}.outline_shown"), json!(r.outline_parts.shown != Some(false)));
+                tokens.insert(format!("layout.{region}.rounding"), json!(r.rounding));
+            }
+            if let Some(sheet) = r.sheet_set(dark) {
+                tokens.insert(format!("layout.{region}.sheet"), json!(hex(sheet)));
+            }
+        }
+        for kind in ["active", "inactive"] {
+            let (w, c) = self.outline(&visuals_of(dark), kind == "active");
+            tokens.insert(format!("tabs.{kind}_stroke"), json!([w, hex(c)]));
+        }
+        // the shape of the boxes is the same in both themes
+        let shared: Vec<(String, Value)> = tokens
+            .iter()
+            .filter(|(k, _)| {
+                k.as_str() == "shell.controls.offset"
+                    || k.ends_with(".margin")
+                    || k.ends_with(".outline_width")
+                    || k.ends_with(".outline_shown")
+                    || k.ends_with(".rounding")
+                    || k.as_str() == "layout.dock.gap"
+                    || k.as_str() == "layout.dock.inner_margin"
+            })
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let mut mine = match data.remove(side) {
+            Some(Value::Object(map)) => map,
+            _ => Map::new(),
+        };
+        for (key, value) in tokens {
+            mine.insert(key, value);
+        }
+        data.insert(side.to_owned(), Value::Object(mine));
+        let mut other = match data.remove(other_side) {
+            Some(Value::Object(map)) => map,
+            _ => Map::new(),
+        };
+        for (key, value) in shared {
+            other.insert(key, value);
+        }
+        data.insert(other_side.to_owned(), Value::Object(other));
+        let written = serde_json::to_string_pretty(&Value::Object(data))
+            .map_err(|e| e.to_string())
+            .and_then(|text| {
+                let tmp = path.with_extension("json.tmp");
+                std::fs::write(&tmp, text + "\n").map_err(|e| e.to_string())?;
+                std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+            });
+        if let Err(e) = written {
+            self.save_status = format!("Enregistrement impossible: {e}");
+            return;
+        }
+        crate::sheets::forget(&name);
+        self.sheet = name.clone();
+        crate::sheets::set_current(&self.sheet);
+        for look in &mut self.looks {
+            *look = Look::default();
+        }
+        self.apply_theme(ctx);
+        self.save_status = format!("Feuille enregistrée: {name}");
     }
 
     fn apply_appearance(&mut self, ui: &egui::Ui, dark: bool, change: pyegui_core::property_set::Change) {
@@ -2321,6 +2538,12 @@ impl FinderApp {
                 self.blue_folders = value == "1";
                 pyegui_core::icons::set_blue(self.blue_folders);
             }
+            "sheet.watch" => {
+                self.watch_sheet = value == "1";
+                self.sheet_modified = crate::sheets::modified(&self.sheet);
+            }
+            "save.name" => self.save_name = value.clone(),
+            "save.go" => self.save_to_sheet(&ctx, dark),
             "terminal.show" => self.show_terminal = value == "1",
             "terminal.opacity" => self.terminal_opacity = (number() / 100.0).clamp(0.0, 1.0) as f32,
             "font.ui" | "font.terminal" => {
@@ -2391,6 +2614,10 @@ impl FinderApp {
                         rules.insert("sheet".into(), serde_json::json!(if value.len() == 9 { value.clone() } else { format!("{value}ff") }));
                     }
                 }
+            }
+            _ if id.starts_with("dock.tab_") => {
+                let json = if id.ends_with("_color") { serde_json::json!(if value.len() == 9 { value.clone() } else { format!("{value}ff") }) } else { serde_json::json!(number()) };
+                look.regions.entry("dock".to_owned()).or_default().insert(id[5..].to_owned(), json);
             }
             _ if id.starts_with("dock.") => {
                 look.regions.entry("dock".to_owned()).or_default().insert(id[5..].to_owned(), serde_json::json!(number()));
@@ -2992,6 +3219,7 @@ impl eframe::App for FinderApp {
             accent_custom: self.accent_custom,
             show_hidden: self.show_hidden,
             blue_folders: self.blue_folders,
+            watch_sheet: self.watch_sheet,
             dock: self.dock.as_ref().and_then(|d| serde_json::to_string(d).ok()),
             open_folders: self.open_folders.iter().cloned().collect(),
             closed_sections: self.closed_sections.iter().cloned().collect(),
@@ -3018,6 +3246,7 @@ impl eframe::App for FinderApp {
             let ctx = ui.ctx().clone();
             self.apply_theme(&ctx);
         }
+        self.reload_sheet_if_changed(ui.ctx());
         if std::env::var_os("FINDER_TAB2").is_some() && ui.ctx().cumulative_frame_nr() == 20 {
             self.open_in_new_tab(self.folder().to_path_buf()); // for the checks with two tabs of folder
         }

@@ -308,11 +308,7 @@ unsafe fn set_min_height(height: f32) -> PyResult<()> {
 #[pyfunction]
 unsafe fn set_text_scale(factor: f32) -> PyResult<()> {
     let ui = current_ui(&UI)?;
-    let factor = factor.clamp(0.3, 4.0);
-    let style = ui.style_mut();
-    for font in style.text_styles.values_mut() {
-        font.size *= factor;
-    }
+    pyegui_core::style::scale_text(ui, factor);
     Ok(())
 }
 
