@@ -2748,6 +2748,54 @@ unsafe fn vertical_centered_justified(update_fun: Bound<'_, PyAny>) -> PyResult<
         .inner
 }
 
+/// Align content within all the space available in the current layout.
+///
+/// Aligned remembers its content size between passes, then places it at one of egui's
+/// nine alignments. This is useful for bottom-right or other corner content in panels.
+///
+/// Args:
+///     update_func: the function that draws the aligned content.
+///     align: `"left_top"`, `"center_top"`, `"right_top"`, `"left_center"`,
+///         `"center"`, `"right_center"`, `"left_bottom"`, `"center_bottom"` or
+///         `"right_bottom"`. The default is `"center"`.
+///     id: optional unique salt when more than one aligned container is in the same layout.
+///
+/// Example::
+///
+///     aligned(lambda: button_clicked("Bottom"), align="right_bottom")
+#[pyfunction]
+#[pyo3(signature = (update_fun, align="center", id=None))]
+unsafe fn aligned(
+    update_fun: Bound<'_, PyAny>,
+    align: &str,
+    id: Option<&str>,
+) -> PyResult<()> {
+    let align2 = match align {
+        "left_top" => egui::Align2::LEFT_TOP,
+        "center_top" => egui::Align2::CENTER_TOP,
+        "right_top" => egui::Align2::RIGHT_TOP,
+        "left_center" => egui::Align2::LEFT_CENTER,
+        "center" | "center_center" => egui::Align2::CENTER_CENTER,
+        "right_center" => egui::Align2::RIGHT_CENTER,
+        "left_bottom" => egui::Align2::LEFT_BOTTOM,
+        "center_bottom" => egui::Align2::CENTER_BOTTOM,
+        "right_bottom" => egui::Align2::RIGHT_BOTTOM,
+        _ => {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "align must be one of left_top, center_top, right_top, left_center, center, right_center, left_bottom, center_bottom, right_bottom",
+            ));
+        }
+    };
+
+    let ui = current_ui(&UI)?;
+    let mut container = egui::Aligned::new(align2);
+    if let Some(id) = id {
+        container = container.id_salt(id);
+    }
+    container.show(ui, |ui| run_nested_update_func(ui, update_fun));
+    Ok(())
+}
+
 /// This will make the next added widget centered and justified in the available space.
 ///
 /// Only one widget may be added inside update_func!
@@ -2956,6 +3004,93 @@ unsafe fn slider_int(value: &mut Int, min: i32, max: i32, text: &str) -> PyResul
             .integer(),
     );
     Ok(())
+}
+
+/// Control a float range with two handles.
+///
+/// Args:
+///     low: a Float holder for the lower bound.
+///     high: a Float holder for the upper bound.
+///     min: the minimum selectable value.
+///     max: the maximum selectable value.
+///     text: optional text shown beside the slider.
+///     min_separation: the smallest allowed difference between the handles.
+///     show_value: show editable values beside the handles.
+///     vertical: draw the range slider vertically.
+///
+/// Returns:
+///     True if the range changed this frame.
+///
+/// Example::
+///
+///     low = Float(20)
+///     high = Float(80)
+///     range_float(low, high, 0, 100, "Range")
+#[pyfunction]
+#[pyo3(signature = (low, high, min, max, text="", min_separation=0.0, show_value=true, vertical=false))]
+unsafe fn range_float(
+    low: &mut Float,
+    high: &mut Float,
+    min: f32,
+    max: f32,
+    text: &str,
+    min_separation: f32,
+    show_value: bool,
+    vertical: bool,
+) -> PyResult<bool> {
+    let ui = current_ui(&UI)?;
+    let mut slider = egui::RangeSlider::new(&mut low.value, &mut high.value, min..=max)
+        .text(text)
+        .min_separation(min_separation)
+        .show_value(show_value);
+    if vertical {
+        slider = slider.vertical();
+    }
+    Ok(ui.add(slider).changed())
+}
+
+/// Control an integer range with two handles.
+///
+/// Args:
+///     low: an Int holder for the lower bound.
+///     high: an Int holder for the upper bound.
+///     min: the minimum selectable value.
+///     max: the maximum selectable value.
+///     text: optional text shown beside the slider.
+///     min_separation: the smallest allowed difference between the handles.
+///     show_value: show editable values beside the handles.
+///     vertical: draw the range slider vertically.
+///
+/// Returns:
+///     True if the range changed this frame.
+///
+/// Example::
+///
+///     low = Int(20)
+///     high = Int(80)
+///     range_int(low, high, 0, 100, "Range")
+#[pyfunction]
+#[pyo3(signature = (low, high, min, max, text="", min_separation=0, show_value=true, vertical=false))]
+unsafe fn range_int(
+    low: &mut Int,
+    high: &mut Int,
+    min: i32,
+    max: i32,
+    text: &str,
+    min_separation: i32,
+    show_value: bool,
+    vertical: bool,
+) -> PyResult<bool> {
+    let ui = current_ui(&UI)?;
+    let mut slider = egui::RangeSlider::new(&mut low.value, &mut high.value, min..=max)
+        .integer()
+        .text(text)
+        .min_separation(min_separation)
+        .show_value(show_value);
+    if vertical {
+        slider = slider.vertical();
+    }
+    Ok(ui.add(slider).changed())
 }
 
 /// Control float by dragging the number.
@@ -3517,6 +3652,7 @@ fn pyegui(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(horizontal_centered, m)?)?;
     m.add_function(wrap_pyfunction!(horizontal_top, m)?)?;
     m.add_function(wrap_pyfunction!(horizontal_wrapped, m)?)?;
+    m.add_function(wrap_pyfunction!(aligned, m)?)?;
     m.add_function(wrap_pyfunction!(vertical, m)?)?;
     m.add_function(wrap_pyfunction!(vertical_centered, m)?)?;
     m.add_function(wrap_pyfunction!(vertical_centered_justified, m)?)?;
@@ -3530,6 +3666,8 @@ fn pyegui(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(scope, m)?)?;
     m.add_function(wrap_pyfunction!(slider_float, m)?)?;
     m.add_function(wrap_pyfunction!(slider_int, m)?)?;
+    m.add_function(wrap_pyfunction!(range_float, m)?)?;
+    m.add_function(wrap_pyfunction!(range_int, m)?)?;
     m.add_function(wrap_pyfunction!(drag_int, m)?)?;
     m.add_function(wrap_pyfunction!(drag_float, m)?)?;
     m.add_function(wrap_pyfunction!(hyperlink, m)?)?;

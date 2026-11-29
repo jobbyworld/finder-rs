@@ -670,6 +670,18 @@ pub(crate) struct Response {
     changed: bool,
     /// where the widget is on the window, as (left, top, right, bottom) in points
     rect: (f32, f32, f32, f32),
+    /// the pointer is inside the widget or a widget within this container
+    container_hovered: bool,
+    /// a primary click landed on this widget or a widget within this container
+    container_clicked: bool,
+    /// a secondary click landed on this widget or a widget within this container
+    container_secondary_clicked: bool,
+    /// the pointer is inside the widget and no other widget covers it
+    contains_pointer: bool,
+    /// the widget is enabled
+    enabled: bool,
+    /// the widget is part of the accessibility tree
+    visible: bool,
 }
 
 #[pymethods]
@@ -701,6 +713,12 @@ impl From<egui::Response> for Response {
                 response.rect.max.x,
                 response.rect.max.y,
             ),
+            container_hovered: response.container_hovered(),
+            container_clicked: response.container_clicked(),
+            container_secondary_clicked: response.container_secondary_clicked(),
+            contains_pointer: response.contains_pointer(),
+            enabled: response.enabled(),
+            visible: response.visible(),
         }
     }
 }
