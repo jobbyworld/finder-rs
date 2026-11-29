@@ -2080,7 +2080,7 @@ impl FinderApp {
     fn folder_name(&mut self, ui: &mut egui::Ui, room: f32) {
         // the name of the folder, or of the file in the viewer
         let folder = self.viewer_path().map(Path::to_path_buf).unwrap_or_else(|| self.folder().to_path_buf());
-        let options = ComboOptions { size: 15.0, max_width: Some(room), always_icon: true, ..Default::default() };
+        let options = ComboOptions { size: 15.0, max_width: Some(room), ..Default::default() };
         let out = combo(ui, &folder, &options);
         for (path, response) in out.hits {
             response.context_menu(|ui| self.path_menu(ui, &path));
@@ -2721,7 +2721,7 @@ impl FinderApp {
                         }
                     }
                     None => {
-                        let label = ui.add(egui::Label::new(RichText::new(&tag.name).strong()).sense(egui::Sense::click()));
+                        let label = pyegui_core::tags::tag_badge(ui, &tag.name, tagsui::parse_color(&tag.color), true, false);
                         if label.on_hover_text("Cliquer pour renommer").on_hover_cursor(egui::CursorIcon::Text).clicked() {
                             title = Some((id, tag.name.clone()));
                         }

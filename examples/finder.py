@@ -3681,7 +3681,8 @@ def tags_cell(path):
     before = set(cell.tags)
     if tags_edit(
         cell,
-        small=True,
+        small=False,
+        fill_height=True,
         icon=True,
         tree=True,
         fit=True,
@@ -8042,7 +8043,7 @@ ALL_PANES = {**PANES, **BOTTOM_PANES}
 central_ui = zone_pane("content", content, margin=8)
 
 PANE_ICONS = {  # the icons of the tabs, the ones of finder-rs (dock.rs)
-    "Actions": "panes", "Preview": "eye", "Tags": "tag", "Propriétés": "list", "Recent": "list", "Recherche": "search",
+    "Actions": "panes", "Preview": "eye", "Tags": "tag", "Propriétés": "list", "Recent": "history", "Recherche": "search",
     "Dossiers surveillés": "eye", "Activités": "refresh", "Indexation": "search", "Base SQL": "list",
     "Terminal": "terminal", "Python": "terminal",
 }
