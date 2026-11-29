@@ -2061,15 +2061,17 @@ impl FinderApp {
                     Some(1) => self.show_dock = !self.show_dock,
                     _ => {}
                 }
-                toggles.responses[1].clone().context_menu(|ui| {
-                    if ui.checkbox(&mut self.show_dock, "Afficher / Masquer").clicked() {
-                        ui.close();
-                    }
-                    ui.separator();
-                    if let Some(tree) = self.dock.as_mut() {
-                        dock::menu(tree, ui);
-                    }
-                });
+                egui::Popup::context_menu(&toggles.responses[1])
+                    .style(pyegui_core::style::menu_style())
+                    .show(|ui| {
+                        if ui.checkbox(&mut self.show_dock, "Afficher / Masquer").clicked() {
+                            ui.close();
+                        }
+                        ui.separator();
+                        if let Some(tree) = self.dock.as_mut() {
+                            dock::menu(tree, ui);
+                        }
+                    });
                 ui.add_space(8.0);
                 if show_search {
                     ui.add(egui::TextEdit::singleline(&mut self.search).id(egui::Id::unique("search-field")).hint_text("Rechercher").align(egui::Align2::LEFT_CENTER).desired_width(search_width));
@@ -2099,7 +2101,9 @@ impl FinderApp {
         let options = ComboOptions { size: 15.0, max_width: Some(room), ..Default::default() };
         let out = combo(ui, &folder, &options);
         for (path, response) in out.hits {
-            response.context_menu(|ui| self.path_menu(ui, &path));
+            egui::Popup::context_menu(&response)
+                .style(pyegui_core::style::menu_style())
+                .show(|ui| self.path_menu(ui, &path));
         }
         if let Some(path) = out.clicked {
             self.go(PathBuf::from(path));
@@ -2689,7 +2693,9 @@ impl FinderApp {
         let options = BreadcrumbOptions { max_width: (ui.available_width() - EDIT_BUTTON).max(40.0), ..Default::default() };
         let out = breadcrumb(ui, &here, &options);
         for (path, response) in out.hits {
-            response.context_menu(|ui| self.path_menu(ui, &path));
+            egui::Popup::context_menu(&response)
+                .style(pyegui_core::style::menu_style())
+                .show(|ui| self.path_menu(ui, &path));
         }
         if let Some(path) = out.clicked {
             self.reveal_path(Path::new(&path));
@@ -3011,21 +3017,23 @@ impl FinderApp {
             if response.drag_started() {
                 self.fav_drag = Some(favorite.id);
             }
-            response.context_menu(|ui| {
-                if ui.button("Ouvrir dans une nouvelle fenêtre").clicked() {
-                    act = Some(Act::Window(path.clone()));
-                    ui.close();
-                }
-                if ui.button("Ouvrir dans un nouvel onglet").clicked() {
-                    act = Some(Act::Tab(path.clone()));
-                    ui.close();
-                }
-                ui.separator();
-                if ui.button("Retirer des favoris").clicked() {
-                    act = Some(Act::Remove(favorite.id));
-                    ui.close();
-                }
-            });
+            egui::Popup::context_menu(&response)
+                .style(pyegui_core::style::menu_style())
+                .show(|ui| {
+                    if ui.button("Ouvrir dans une nouvelle fenêtre").clicked() {
+                        act = Some(Act::Window(path.clone()));
+                        ui.close();
+                    }
+                    if ui.button("Ouvrir dans un nouvel onglet").clicked() {
+                        act = Some(Act::Tab(path.clone()));
+                        ui.close();
+                    }
+                    ui.separator();
+                    if ui.button("Retirer des favoris").clicked() {
+                        act = Some(Act::Remove(favorite.id));
+                        ui.close();
+                    }
+                });
         }
         let ids: Vec<i64> = favorites.iter().map(|f| f.id).collect();
         let bottom = ui.cursor().top();
