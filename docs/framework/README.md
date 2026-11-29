@@ -6,8 +6,9 @@ Generated from the docstrings by `scripts/gen_framework_docs.py`, do not edit by
 - [Values that widgets edit](values.md): 8 names
 - [Text, links and markdown](text.md): 17 names
 - [Buttons and input widgets](inputs.md): 38 names
-- [Layout, sizes and scrolling](layout.md): 43 names
+- [Layout, sizes and scrolling](layout.md): 44 names
 - [Panels, windows, menus and popups](panels.md): 23 names
+- [Shell: the window of a quick app](shell.md): 6 names
 - [Tables, tree views and plots](data.md): 13 names
 - [Docking tabs](docking.md): 8 names
 - [Terminal](terminal.md): 2 names
@@ -15,4 +16,4 @@ Generated from the docstrings by `scripts/gen_framework_docs.py`, do not edit by
 - [Images and icons](images.md): 7 names
 - [PDF](pdf.md): 5 names
 - [Keyboard, mouse and drag and drop](interaction.md): 17 names
-- [Themes, colors, fonts and glass](styling.md): 18 names
+- [Themes, colors, fonts and glass](styling.md): 21 names

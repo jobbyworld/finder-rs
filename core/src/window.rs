@@ -8,6 +8,11 @@ pub fn apply_backdrop(
 ) -> Result<(), String> {
     use window_vibrancy::*;
 
+    // "none" takes the effect away: the window shows what is drawn on it, or what is behind it when it is clear
+    if backdrop == "none" {
+        return clear_backdrop(window);
+    }
+
     // "_light" and "_dark" force the tint, otherwise it follows the theme of the system
     let (name, dark) = match backdrop.rsplit_once('_') {
         Some((name, "light")) => (name, Some(false)),
@@ -18,6 +23,12 @@ pub fn apply_backdrop(
     // on macOS the effect view must sit behind the view egui renders into, see backdrop_host
     #[cfg(target_os = "macos")]
     let host = backdrop_host(window)?;
+    // a new effect is added over the one that is there (the layers pile up and the window gets opaque): take it away
+    #[cfg(target_os = "macos")]
+    {
+        let _ = clear_vibrancy(&host);
+        let _ = clear_liquid_glass(&host);
+    }
     #[cfg(target_os = "macos")]
     let window = &host;
 
@@ -47,6 +58,29 @@ pub fn apply_backdrop(
         _ => return Err("not supported on this platform".to_string()),
     };
     result.map_err(|e| e.to_string())
+}
+
+/// Takes away the native effect applied by `apply_backdrop` (nothing happens when there is none)
+pub fn clear_backdrop(window: &impl raw_window_handle::HasWindowHandle) -> Result<(), String> {
+    use window_vibrancy::*;
+
+    #[cfg(target_os = "macos")]
+    {
+        let host = backdrop_host(window)?;
+        clear_vibrancy(&host).map_err(|e| e.to_string())?;
+        clear_liquid_glass(&host).map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        // each one fails when it was not the one applied: only the last error is of no use
+        let _ = clear_blur(window);
+        let _ = clear_acrylic(window);
+        let _ = clear_mica(window);
+        let _ = clear_tabbed(window);
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let _ = window;
+    Ok(())
 }
 
 /// The window handle given to window-vibrancy on macOS.
@@ -436,4 +470,125 @@ pub fn place_window_buttons(
             }
         }
     }
+}
+
+/// What a double click on the title bar does, as the user chose in the settings of macOS
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DoubleClick {
+    Zoom,
+    Minimize,
+    Nothing,
+}
+
+/// The `AppleActionOnDoubleClick` default of the user ("Maximize", "Minimize" or "None"); zoom when not set
+#[cfg(target_os = "macos")]
+pub fn double_click_action() -> DoubleClick {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::NSString;
+    let Some(class) = AnyClass::get(c"NSUserDefaults") else { return DoubleClick::Zoom };
+    unsafe {
+        let defaults: *mut AnyObject = msg_send![class, standardUserDefaults];
+        if defaults.is_null() {
+            return DoubleClick::Zoom;
+        }
+        let key = NSString::from_str("AppleActionOnDoubleClick");
+        let value: *mut NSString = msg_send![&*defaults, stringForKey: &*key];
+        if value.is_null() {
+            return DoubleClick::Zoom;
+        }
+        match (*value).to_string().as_str() {
+            "Minimize" => DoubleClick::Minimize,
+            "None" => DoubleClick::Nothing,
+            _ => DoubleClick::Zoom,
+        }
+    }
+}
+
+/// Where the three buttons of the window are now: the center of the close button from the left and from the top of
+/// the window, the distance between the centers of two buttons and the width of a button. None when the window has
+/// no buttons. Read it before [`place_window_buttons`] moves them, to know where the system puts them.
+#[cfg(target_os = "macos")]
+pub fn window_buttons(window: &impl raw_window_handle::HasWindowHandle) -> Option<crate::shell::Buttons> {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::NSRect;
+
+    let handle = window.window_handle().ok()?;
+    let raw_window_handle::RawWindowHandle::AppKit(handle) = handle.as_raw() else { return None };
+    unsafe {
+        let view = handle.ns_view.as_ptr().cast::<AnyObject>();
+        let ns_window: *mut AnyObject = msg_send![&*view, window];
+        if ns_window.is_null() {
+            return None;
+        }
+        let mut frames = Vec::new();
+        for kind in [0isize, 1] {
+            let button: *mut AnyObject = msg_send![&*ns_window, standardWindowButton: kind];
+            if button.is_null() {
+                return None;
+            }
+            let parent: *mut AnyObject = msg_send![&*button, superview];
+            if parent.is_null() {
+                return None;
+            }
+            let frame: NSRect = msg_send![&*button, frame];
+            let bounds: NSRect = msg_send![&*parent, frame];
+            frames.push((frame, bounds));
+        }
+        let (close, parent) = frames[0];
+        let left = close.origin.x + close.size.width / 2.0;
+        let top = parent.size.height - close.origin.y - close.size.height / 2.0;
+        let spacing = frames[1].0.origin.x - close.origin.x;
+        Some(crate::shell::Buttons { left: left as f32, top: top as f32, spacing: spacing as f32, size: close.size.width as f32 })
+    }
+}
+
+/// The screens as (x, y, width, height) in points, from the top left of the main screen (the coordinates of
+/// `run_native(position=...)`): the main screen first, then the others in the order of the system. Empty where
+/// the platform does not tell (the position is then in the coordinates of the desktop).
+#[cfg(target_os = "macos")]
+pub fn screens() -> Vec<[f32; 4]> {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::NSScreen;
+
+    let Some(mtm) = MainThreadMarker::new() else { return Vec::new() };
+    let all = NSScreen::screens(mtm);
+    let Some(main) = all.iter().next() else { return Vec::new() };
+    let top = main.frame().size.height; // AppKit counts y upwards from the bottom of the main screen
+    all.iter()
+        .map(|s| {
+            let f = s.frame();
+            [f.origin.x as f32, (top - f.origin.y - f.size.height) as f32, f.size.width as f32, f.size.height as f32]
+        })
+        .collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn screens() -> Vec<[f32; 4]> {
+    Vec::new()
+}
+
+/// Shows or hides the shadow the system draws around the window (macOS). The shadow follows the pixels that are not
+/// clear, so a window with a tint of a tiny alpha over its whole surface gets the shadow and the edge of an opaque one.
+#[cfg(target_os = "macos")]
+pub fn set_window_shadow(window: &impl raw_window_handle::HasWindowHandle, shown: bool) -> Result<(), String> {
+    use objc2_app_kit::NSView;
+
+    let raw_window_handle::RawWindowHandle::AppKit(handle) =
+        window.window_handle().map_err(|e| e.to_string())?.as_raw()
+    else {
+        return Err("not an AppKit window".to_string());
+    };
+    let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+    let ns_window = view.window().ok_or("the view has no window")?;
+    ns_window.setHasShadow(shown);
+    ns_window.invalidateShadow();
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn set_window_shadow(_window: &impl raw_window_handle::HasWindowHandle, _shown: bool) -> Result<(), String> {
+    Err("not supported on this platform".to_string())
 }

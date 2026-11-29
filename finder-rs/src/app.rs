@@ -44,41 +44,51 @@ pub enum ThemeChoice {
     Dark,
 }
 
-/// What is behind the glasses of the window
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Background {
-    /// the native glass of the system (what is behind the window, blurred)
-    Glass,
-    /// a picture, blurred
-    Image,
-    /// a plain color
-    Color,
-}
-
-impl Background {
-    fn default_for_system() -> Self {
-        if backdrop_name().is_some() { Background::Glass } else { Background::Color }
-    }
-}
-
-/// The look of one theme (light or dark): what is behind the glasses (the rest comes from the style sheet)
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+/// The look of one theme (light or dark), as the user chose it in the panel: the values of the shell (`shell.*`: the
+/// background, the tint, the effects, the window shadow, the buttons of the window) by the name of the keyword of
+/// `pyegui_core::shell::FIELDS`, and the rules of the boxes by region (`layout.<region>.*`: margin, outline_shown,
+/// outline_width, outline_color, rounding, sheet, gap, inner_margin). What is not chosen comes from the style sheet.
+#[derive(Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Look {
-    pub background: Background,
-    pub color: Option<[u8; 3]>,
-    pub image: Option<PathBuf>,
-    /// the blur of the glass or of the picture
-    pub blur: u32,
-    /// the contrast and the saturation of the glass or of the picture, in percent (100: unchanged)
-    pub contrast: u32,
-    pub saturation: u32,
+    pub shell: std::collections::BTreeMap<String, serde_json::Value>,
+    pub regions: std::collections::BTreeMap<String, std::collections::BTreeMap<String, serde_json::Value>>,
+    /// "Image" was chosen and no picture is given yet
+    #[serde(skip)]
+    pub image_wanted: bool,
 }
 
-impl Default for Look {
-    fn default() -> Self {
-        Look { background: Background::default_for_system(), color: None, image: None, blur: 0, contrast: 100, saturation: 100 }
+impl Look {
+    /// The shell values the user chose, as tokens
+    fn shell_tokens(&self) -> pyegui_core::shell::ShellTokens {
+        let mut tokens = pyegui_core::shell::ShellTokens::default();
+        for (key, value) in &self.shell {
+            if let Some(path) = pyegui_core::shell::field_of_kwarg(key) {
+                let _ = tokens.set(path, value);
+            }
+        }
+        tokens
     }
+
+    /// The rules of a region the user chose, as layout tokens
+    fn region_tokens(values: &std::collections::BTreeMap<String, serde_json::Value>) -> pyegui_core::layout::Tokens {
+        let number = |key: &str| values.get(key).and_then(|v| v.as_f64()).map(|v| v as f32);
+        let color = |key: &str| values.get(key).and_then(|v| v.as_str()).and_then(pyegui_core::property_set::parse_hex_loose).map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a));
+        pyegui_core::layout::Tokens {
+            gap: number("gap"),
+            margin: number("margin").map(|m| egui::Margin::same(m.round().clamp(0.0, 127.0) as i8)),
+            rounding: number("rounding"),
+            outline: pyegui_core::sheet::OutlineParts { width: number("outline_width"), color: color("outline_color"), shown: values.get("outline_shown").and_then(|v| v.as_bool()) },
+            opacity: None,
+            inner_margin: number("inner_margin"),
+            sheet: color("sheet"),
+        }
+    }
+}
+
+/// The default visuals of a theme (what the outline of the tabs needs: the theme and the stroke of the framework)
+fn visuals_of(dark: bool) -> egui::Visuals {
+    if dark { egui::Visuals::dark() } else { egui::Visuals::light() }
 }
 
 fn is_image(path: &Path) -> bool {
@@ -171,6 +181,8 @@ struct Saved {
     show_hidden: bool,
     /// Windows: the folders in the blue of the Finder, not the yellow of the Explorer
     blue_folders: bool,
+    /// reload the style sheet when its file changes
+    watch_sheet: bool,
     dock: Option<String>,
     open_folders: Vec<PathBuf>,
     /// the sections of the sidebar that are folded (Favoris, Emplacements, Étiquettes)
@@ -206,6 +218,7 @@ impl Default for Saved {
             accent_custom: None,
             show_hidden: false,
             blue_folders: !cfg!(target_os = "macos"),
+            watch_sheet: false,
             dock: None,
             open_folders: Vec::new(),
             closed_sections: Vec::new(),
@@ -244,16 +257,18 @@ pub struct FinderApp {
     pub looks: [Look; 2],
     /// the look of the panel of the appearance: the groups folded, the filter
     appearance_set: pyegui_core::property_set::PropertySetState,
+    /// the name of the style sheet the Appearance panel writes, and what happened at the last write
+    save_name: String,
+    save_status: String,
     pub accent_custom: Option<[u8; 3]>,
     /// the style sheet in use (a name of `examples/style_sheets`, "" for none)
     pub sheet: String,
+    /// reload the style sheet when its file changes, and the file's date at the last look
+    watch_sheet: bool,
+    sheet_modified: Option<std::time::SystemTime>,
+    sheet_checked: f64,
     /// the theme the style was last built for (the sheet gives values for each theme)
     applied_dark: Option<bool>,
-    /// the picture behind the glasses, blurred: the file, the blur and its texture
-    bg_texture: Option<(PathBuf, [u32; 3], egui::TextureHandle)>,
-    applied_filter: [u32; 3],
-    /// the blur once the slider is let go (while it is dragged the window server and the picture are not asked again at each frame)
-    settled_blur: Option<[[u32; 3]; 2]>,
     title: String,
     /// a window opened by the first one: it has no native backdrop and closes on its own
     secondary: bool,
@@ -261,9 +276,11 @@ pub struct FinderApp {
     windows: Vec<(egui::ViewportId, Box<FinderApp>)>,
     pub new_window: Option<PathBuf>,
     window_serial: u64,
-    backdrop_applied: bool,
     #[cfg(target_os = "macos")]
     native: Option<pyegui_core::window::NativeWindow>,
+    /// the blur, contrast and saturation given to the native backdrop of a second window
+    #[cfg(target_os = "macos")]
+    native_filter: Option<(u32, f32, f32)>,
     corners_applied: bool,
     /// the keyboard goes back to the view (after a navigation, a search field that is still focused lets it go)
     focus_view: bool,
@@ -564,6 +581,12 @@ impl FinderApp {
     }
 
     fn build(ctx: &egui::Context, saved: Saved, start: Option<PathBuf>, custom_titlebar: bool) -> Self {
+        // without a `shell.background` of the user or of the sheet, the native glass of the system (if there is one)
+        if let Some(name) = backdrop_name() {
+            pyegui_core::shell::update_rules(|rules| {
+                rules.background.get_or_insert_with(|| pyegui_core::shell::Background::Backdrop(name.to_owned()));
+            });
+        }
         let font_path = terminals::nerd_font();
         let home = home();
         let folder = start
@@ -600,21 +623,24 @@ impl FinderApp {
             meta_columns: saved.meta_columns.clone(),
             meta_seen: saved.meta_seen.clone(),
             looks: saved.looks,
+            watch_sheet: saved.watch_sheet,
+            sheet_modified: None,
+            sheet_checked: 0.0,
             appearance_set: Default::default(),
+            save_name: String::new(),
+            save_status: String::new(),
             accent_custom: saved.accent_custom,
             sheet,
             applied_dark: None,
-            bg_texture: None,
-            applied_filter: [0, 100, 100],
-            settled_blur: None,
             title: String::new(),
             secondary: false,
             windows: Vec::new(),
             new_window: None,
             window_serial: 0,
-            backdrop_applied: false,
             #[cfg(target_os = "macos")]
             native: None,
+            #[cfg(target_os = "macos")]
+            native_filter: None,
             corners_applied: false,
             focus_view: false,
             custom_titlebar,
@@ -833,38 +859,32 @@ impl FinderApp {
 
     /// The outline of the tabs and panes: the "edge" of the style sheet (the one outline of every box), the stroke of
     /// the framework without a sheet
-    pub fn outline(&self, visuals: &egui::Visuals, _active: bool) -> (f32, egui::Color32) {
+    pub fn outline(&self, visuals: &egui::Visuals, active: bool) -> (f32, egui::Color32) {
+        let kind = if active { "active" } else { "inactive" };
+        let chosen = self.looks[visuals.dark_mode as usize].regions.get("dock");
+        let width = chosen.and_then(|r| r.get(&format!("tab_{kind}_width"))).and_then(|v| v.as_f64()).map(|v| v as f32);
+        let color = chosen
+            .and_then(|r| r.get(&format!("tab_{kind}_color")))
+            .and_then(|v| v.as_str())
+            .and_then(pyegui_core::property_set::parse_hex_loose)
+            .map(|[r, g, b, a]| egui::Color32::from_rgba_unmultiplied(r, g, b, a));
+        let (base_width, base_color) = self.base_outline(visuals, active);
+        (width.unwrap_or(base_width), color.unwrap_or(base_color))
+    }
+
+    /// The outline without the choice of the user: `tabs.active_stroke` / `tabs.inactive_stroke` of the style sheet, else
+    /// the "edge" of the sheet (the one outline of every box), the stroke of the framework without a sheet
+    fn base_outline(&self, visuals: &egui::Visuals, active: bool) -> (f32, egui::Color32) {
+        let tokens = pyegui_core::tabs::tokens(visuals.dark_mode, false);
+        if let Some(stroke) = if active { tokens.active_stroke } else { tokens.inactive_stroke } {
+            return (stroke.width, stroke.color);
+        }
         if crate::sheets::current().is_some() {
             crate::sheets::stroke("edge", visuals.dark_mode)
         } else {
             let s = visuals.widgets.noninteractive.bg_stroke;
             (s.width, s.color)
         }
-    }
-
-    /// The blur, the contrast and the saturation of both looks, kept as they were while the pointer is
-    /// down (a slider being dragged)
-    fn settled_blur(&mut self, ctx: &egui::Context) -> [[u32; 3]; 2] {
-        let wanted = [0, 1].map(|d| [self.looks[d].blur, self.looks[d].contrast, self.looks[d].saturation]);
-        let dragging = ctx.input(|i| i.pointer.any_down());
-        match self.settled_blur {
-            Some(old) if dragging => old,
-            _ => {
-                self.settled_blur = Some(wanted);
-                wanted
-            }
-        }
-    }
-
-    /// The blur, contrast and saturation of the native glass: the blur of the look, else the "blur" of the style sheet
-    /// (32 points), like `set_backdrop_blur(look.blur or app("blur"))` of finder.py
-    #[allow(dead_code)]
-    fn glass_filter(&mut self, ctx: &egui::Context, dark: bool) -> [u32; 3] {
-        let mut filter = self.settled_blur(ctx)[usize::from(dark)];
-        if filter[0] == 0 {
-            filter[0] = crate::sheets::number("blur", dark).round().max(0.0) as u32;
-        }
-        filter
     }
 
     pub fn accent_color(&self) -> egui::Color32 {
@@ -930,6 +950,18 @@ impl FinderApp {
             ctx.set_style_of(theme, s);
         }
         self.terminals.apply_sheet();
+        dock::apply_dock_defaults();
+        self.apply_user_look(shown);
+    }
+
+    /// What the user chose for the shell and for the boxes in this theme goes to the core (the style sheet gives the rest)
+    fn apply_user_look(&self, dark: bool) {
+        let look = &self.looks[dark as usize];
+        pyegui_core::shell::set_user(look.shell_tokens());
+        pyegui_core::layout::with_rules(|rules| {
+            rules.active = true;
+            rules.regions = look.regions.iter().map(|(name, values)| (name.clone(), Look::region_tokens(values))).collect();
+        });
     }
 
     /// The items the views show: made from their paths, kept while they and the listings stay the
@@ -1931,14 +1963,6 @@ impl FinderApp {
     }
 
     /// The toggle of the sidebar, just on the right of the window buttons
-    /// The buttons of the window (close, minimize, maximize), drawn like macOS at the left of the top band
-    /// when the system has no title bar
-    fn window_buttons(&self, ui: &mut egui::Ui) {
-        ui.add_space(8.0);
-        pyegui_core::titlebar::window_controls(ui, 12.0, 8.0);
-        ui.add_space(14.0);
-    }
-
     fn sidebar_button(&mut self, ui: &mut egui::Ui) {
         let glyph = glyphs::by_name(if self.show_sidebar { "sidebar-open" } else { "sidebar-closed" });
         if glyphs::button(ui, glyph, 18.0, false, "Afficher / masquer la sidebar (⌘B)").clicked() {
@@ -1952,8 +1976,6 @@ impl FinderApp {
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         let outer = ui.max_rect();
         let band = egui::Rect::from_min_size(outer.min, egui::vec2(outer.width(), TOP_H));
-        // under the buttons: the free space of the band moves the window
-        drag_window(ui, band);
         let row = band.width();
         let search_width = (row - TOOLBAR_FIXED).min(SEARCH_WIDTH);
         let mut show_search = search_width >= SEARCH_MIN;
@@ -1963,11 +1985,7 @@ impl FinderApp {
         let height = band.height();
         ui.spacing_mut().interact_size.y = glyphs::CONTROL_H;
         ui.allocate_ui_with_layout(egui::vec2(row, height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            if MAC_TITLEBAR && !self.show_sidebar {
-                ui.add_space(76.0); // the window buttons are over the toolbar when the sidebar is hidden
-            } else if self.custom_titlebar && !self.show_sidebar {
-                self.window_buttons(ui); // the sidebar is hidden: the buttons are at the left of the toolbar
-            }
+            // the room of the window buttons is kept by the shell when the sidebar is hidden
             if !self.show_sidebar {
                 self.sidebar_button(ui);
                 ui.add_space(6.0);
@@ -2164,7 +2182,9 @@ impl FinderApp {
     /// property is added to the panel by adding a row to `appearance_rows` and its change to `apply_appearance`
     pub fn appearance_menu(&mut self, ui: &mut egui::Ui) {
         use pyegui_core::property_set::{property_set, PropertySetOptions};
-        ui.set_width(340.0);
+        // wider and in a smaller text, like the panel of finder.py (set_text_scale(0.85))
+        ui.set_width(460.0);
+        pyegui_core::style::scale_text(ui, 0.85);
         let dark = ui.visuals().dark_mode;
         let rows = self.appearance_rows(dark);
         let mut options = PropertySetOptions::new(egui::Id::unique("appearance-set"));
@@ -2238,62 +2258,257 @@ impl FinderApp {
         };
         size_row("font.ui_size", "Taille", self.font_size, 9.0, 24.0);
         size_row("font.terminal_size", "Taille du terminal", self.terminal_font_size, 8.0, 30.0);
-        // the background of the theme shown
+        // the shell and the boxes of the theme shown, with the names of the tokens (the same rows as examples/finder.py)
+        let shell = pyegui_core::shell::effective(dark);
         let back = format!("Fond ({theme})");
-        let mut modes = Vec::new();
-        if backdrop_name().is_some() {
-            modes.push(PropOption { id: "glass".into(), label: "Vitre".into(), color: None });
-        }
-        modes.push(PropOption { id: "image".into(), label: "Image".into(), color: None });
-        modes.push(PropOption { id: "color".into(), label: "Couleur".into(), color: None });
-        let mode_id = match look.background {
-            Background::Glass => "glass",
-            Background::Image => "image",
-            Background::Color => "color",
+        let (kind, current) = match &shell.background {
+            pyegui_core::shell::Background::Backdrop(name) => ("backdrop", name.clone()),
+            pyegui_core::shell::Background::Image(_) => ("image", "image".to_owned()),
+            pyegui_core::shell::Background::None => ("none", "none".to_owned()),
         };
-        let mut p = Property::new("bg.mode", "Fond", Kind::Choice { options: modes, multiple: false, open: false });
+        let (kind, current) = if look.image_wanted && kind != "image" { ("image", "image".to_owned()) } else { (kind, current) };
+        let mut modes: Vec<PropOption> = [("liquid_glass", "Glass"), ("liquid_glass_clear", "Glass clear"), ("vibrancy", "Vibrancy")]
+            .iter()
+            .filter(|(id, _)| cfg!(target_os = "macos") || *id == current)
+            .map(|(id, label)| PropOption { id: (*id).into(), label: (*label).into(), color: None })
+            .collect();
+        modes.push(PropOption { id: "image".into(), label: "Image".into(), color: None });
+        modes.push(PropOption { id: "none".into(), label: "Aucun".into(), color: None });
+        let mut p = Property::new("shell.background", "Fond", Kind::Choice { options: modes, multiple: false, open: false });
         p.group = back.clone();
-        p.selected = vec![mode_id.to_owned()];
-        p.description = "Ce qu'il y a derrière les vitres : la vitre du système, une image ou une couleur".to_owned();
+        p.selected = vec![current];
+        p.description = "shell.background : la vitre du système, une image ou rien".to_owned();
         rows.push(p);
-        let add = |rows: &mut Vec<Property>, id: &str, name: &str, group: &str, kind: Kind, value: String, readonly: bool, unit: &str| {
+        let add = |rows: &mut Vec<Property>, id: &str, name: &str, group: &str, kind: Kind, value: String, description: &str| {
             let mut p = Property::new(id, name, kind);
             p.group = group.to_owned();
             p.value = value;
-            p.readonly = readonly;
-            p.unit = unit.to_owned();
+            p.description = description.to_owned();
             rows.push(p);
         };
-        if look.background != Background::Color {
-            // the blur of the glass of the system is only set on macOS
-            let unavailable = look.background == Background::Glass && !cfg!(target_os = "macos");
-            add(&mut rows, "bg.blur", "Flou", &back, range(0.0, 40.0), look.blur.to_string(), unavailable, "");
-            add(&mut rows, "bg.contrast", "Contraste", &back, range(50.0, 200.0), look.contrast.to_string(), unavailable, " %");
-            add(&mut rows, "bg.saturation", "Saturation", &back, range(0.0, 200.0), look.saturation.to_string(), unavailable, " %");
-        }
-        match look.background {
-            Background::Image => {
-                let mut p = Property::new("bg.image", "Image", Kind::Text);
-                p.group = back.clone();
-                p.value = look.image.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
-                p.hint = "Chemin".to_owned();
-                rows.push(p);
-                if let Some(chosen) = self.selected.iter().next().filter(|p| is_image(p)) {
-                    let name = chosen.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    let mut p = Property::new("bg.pick", "Utiliser la sélection", Kind::Action { label: name });
-                    p.group = back.clone();
-                    rows.push(p);
-                }
+        if kind == "image" {
+            let path = match &shell.background {
+                pyegui_core::shell::Background::Image(path) => path.clone(),
+                _ => String::new(),
+            };
+            add(&mut rows, "shell.image", "Image", &back, Kind::Text, path, "Le chemin d'une image (shell.background)");
+            if let Some(chosen) = self.selected.iter().next().filter(|p| is_image(p)) {
+                let name = chosen.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                add(&mut rows, "shell.pick", "Utiliser la sélection", &back, Kind::Action { label: name }, String::new(), "");
             }
-            Background::Color => {
-                let default = if dark { egui::Color32::from_rgb(22, 24, 30) } else { egui::Color32::from_rgb(235, 235, 240) };
-                let color = look.color.map(|[r, g, b]| egui::Color32::from_rgb(r, g, b)).unwrap_or(default);
-                add(&mut rows, "bg.color", "Couleur", &back, Kind::Color { alpha: false }, to_hex(color, false), false, "");
-            }
-            Background::Glass => {}
         }
-        add(&mut rows, "terminal.opacity", "Opacité du terminal", "Terminal", range(0.0, 100.0), format!("{}", (self.terminal_opacity * 100.0).round() as i64), false, " %");
+        let tint = shell.tint.unwrap_or(Color32::TRANSPARENT);
+        add(&mut rows, "shell.effect.tint", "Teinte", &back, Kind::Color { alpha: true }, to_hex(tint, true), "shell.effect.tint : un voile sous le contenu, son opacité est sa force");
+        let float = |min: f64, max: f64| Kind::Range { min, max, integer: false };
+        for (key, name, min, max, value) in [
+            ("opacity", "Opacité", 0.0, 1.0, shell.opacity),
+            ("blur", "Flou", 0.0, 40.0, shell.blur),
+            ("luminance", "Luminance", 0.0, 3.0, shell.luminance),
+            ("contrast", "Contraste", 0.0, 2.0, shell.contrast),
+            ("saturation", "Saturation", 0.0, 2.0, shell.saturation),
+            ("transparency", "Transparence des boîtes", 0.0, 1.0, shell.transparency),
+        ] {
+            add(&mut rows, &format!("shell.effect.{key}"), name, &back, float(min, max), format!("{value:.2}"), &format!("shell.effect.{key}"));
+        }
+        add(&mut rows, "shell.window_shadow", "Ombre de la fenêtre", &back, Kind::Bool, if shell.window_shadow { "1" } else { "0" }.to_owned(), "shell.window_shadow");
+        add(&mut rows, "shell.controls.offset.x", "Boutons de fenêtre: x", &back, range(-20.0, 40.0), format!("{:.0}", shell.controls_offset.x), "shell.controls.offset");
+        add(&mut rows, "shell.controls.offset.y", "Boutons de fenêtre: y", &back, range(-10.0, 20.0), format!("{:.0}", shell.controls_offset.y), "shell.controls.offset");
+        // the boxes: one set of rows for the sidebar and the two bars, shown from the sidebar
+        let boxes = format!("Boîtes ({theme})");
+        let side = pyegui_core::layout::resolve_for("sidebar", Some(dark));
+        let margin_of = |r: &pyegui_core::layout::Resolved| r.margin.map_or(r.gap, |m| f32::from(m.left.max(m.right).max(m.top).max(m.bottom)));
+        let hex = |c: Color32| to_hex(c, true);
+        add(&mut rows, "box.margin", "Marge", &boxes, range(0.0, 40.0), format!("{:.0}", margin_of(&side)), "layout.<région>.margin");
+        add(&mut rows, "box.outline_shown", "Trait visible", &boxes, Kind::Bool, if side.outline_parts.shown != Some(false) { "1" } else { "0" }.to_owned(), "layout.<région>.outline_shown");
+        add(&mut rows, "box.outline_width", "Épaisseur du trait", &boxes, float(0.0, 8.0), format!("{:.1}", side.outline.width), "layout.<région>.outline_width");
+        add(&mut rows, "box.rounding", "Rayon", &boxes, range(0.0, 40.0), format!("{:.0}", side.rounding), "layout.<région>.rounding");
+        add(&mut rows, "box.outline_color", "Couleur du trait", &boxes, Kind::Color { alpha: true }, hex(side.outline.color), "layout.<région>.outline_color");
+        let sheet_of = |region: &str| pyegui_core::layout::resolve_for(region, Some(dark)).sheet_set(dark).unwrap_or(Color32::TRANSPARENT);
+        add(&mut rows, "sheet.sidebar", "Fond de la barre latérale", &boxes, Kind::Color { alpha: true }, hex(sheet_of("sidebar")), "layout.sidebar.sheet");
+        add(&mut rows, "sheet.bars", "Fond des barres", &boxes, Kind::Color { alpha: true }, hex(sheet_of("topbar")), "layout.topbar.sheet, layout.bottombar.sheet");
+        let dock_group = format!("Dock ({theme})");
+        let dock = pyegui_core::layout::resolve_for("dock", Some(dark));
+        add(&mut rows, "dock.margin", "Marge autour du dock", &dock_group, range(0.0, 40.0), format!("{:.0}", margin_of(&dock)), "layout.dock.margin");
+        add(&mut rows, "dock.gap", "Écart entre les panes", &dock_group, range(0.0, 20.0), format!("{:.0}", dock.gap), "layout.dock.gap");
+        add(&mut rows, "dock.inner_margin", "Trait du pane au contenu", &dock_group, range(0.0, 30.0), format!("{:.0}", dock.inner_margin), "layout.dock.inner_margin");
+        let tab_outline = |kind: &str| {
+            let active = kind == "active";
+            let (w, c) = self.outline(&visuals_of(dark), active);
+            (format!("{w:.1}"), to_hex(c, true))
+        };
+        for kind in ["active", "inactive"] {
+            let (w, c) = tab_outline(kind);
+            let label = if kind == "active" { "actif" } else { "inactif" };
+            add(&mut rows, &format!("dock.tab_{kind}_color"), &format!("Contour de l'onglet {label}"), &dock_group, Kind::Color { alpha: true }, c, &format!("tabs.{kind}_stroke : couleur"));
+            add(&mut rows, &format!("dock.tab_{kind}_width"), &format!("Épaisseur de l'onglet {label}"), &dock_group, float(0.0, 6.0), w, &format!("tabs.{kind}_stroke : épaisseur"));
+        }
+        add(&mut rows, "sheet.dock", "Contenu du dock", &dock_group, Kind::Color { alpha: true }, hex(sheet_of("dock")), "layout.dock.sheet");
+        let saving = "Feuille de style";
+        let name = if self.save_name.is_empty() { self.sheet.clone() } else { self.save_name.clone() };
+        add(&mut rows, "sheet.watch", "Recharger si la feuille change", saving, Kind::Bool, if self.watch_sheet { "1" } else { "0" }.to_owned(), "Relit la feuille de style quand son fichier est modifié (pour l'écrire à la main)");
+        add(&mut rows, "save.name", "Nom de la feuille", saving, Kind::Text, name, "Le fichier de examples/style_sheets (thème actuel seulement)");
+        add(&mut rows, "save.go", "Enregistrer", saving, Kind::Action { label: "Enregistrer dans la feuille".into() }, String::new(), "Écrit les valeurs montrées comme jetons de la feuille");
+        if !self.save_status.is_empty() {
+            let mut p = Property::new("save.status", "", Kind::Text);
+            p.group = saving.to_owned();
+            p.value = self.save_status.clone();
+            p.readonly = true;
+            rows.push(p);
+        }
+        add(&mut rows, "terminal.opacity", "Opacité du terminal", "Terminal", range(0.0, 100.0), format!("{}", (self.terminal_opacity * 100.0).round() as i64), "");
         rows
+    }
+
+    /// Writes the values shown now (shell and boxes of the theme) as tokens of the style sheet named in the panel,
+    /// keeps every other key of the file, then makes the sheet the current one: it gives the values from now on
+    /// (the same as `save_to_sheet` of examples/finder.py)
+    /// With the option on, the style sheet is read again when its file changes (looked at twice a second)
+    fn reload_sheet_if_changed(&mut self, ctx: &egui::Context) {
+        if !self.watch_sheet || self.sheet.is_empty() || self.secondary {
+            return;
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        let now = ctx.input(|i| i.time);
+        if now - self.sheet_checked < 0.5 {
+            return;
+        }
+        self.sheet_checked = now;
+        let modified = crate::sheets::modified(&self.sheet);
+        if self.sheet_modified.is_none() {
+            self.sheet_modified = modified;
+        } else if modified != self.sheet_modified {
+            self.sheet_modified = modified;
+            crate::sheets::forget(&self.sheet);
+            crate::sheets::set_current(&self.sheet);
+            self.apply_theme(ctx);
+            self.save_status = format!("Feuille rechargée: {}", self.sheet);
+        }
+    }
+
+    fn save_to_sheet(&mut self, ctx: &egui::Context, dark: bool) {
+        use serde_json::{json, Map, Value};
+        let mut name = self.save_name.trim().trim_end_matches(".json").to_owned();
+        if name.is_empty() {
+            name = self.sheet.clone();
+        }
+        if name == "finder" {
+            name = "macshell_finder".to_owned(); // finder.json is read by older builds, which know no shell tokens
+        }
+        if name.is_empty() || name.contains('/') || name.contains('\\') || name.starts_with('.') {
+            self.save_status = "Nom de feuille invalide".to_owned();
+            return;
+        }
+        let Some(folder) = crate::sheets::folder() else {
+            self.save_status = "Dossier des feuilles introuvable".to_owned();
+            return;
+        };
+        let path = folder.join(format!("{name}.json"));
+        let side = if dark { "dark" } else { "light" };
+        let other_side = if dark { "light" } else { "dark" };
+        let mut data: Map<String, Value> = match std::fs::read_to_string(&path) {
+            Ok(text) => match serde_json::from_str(&text) {
+                Ok(Value::Object(map)) => map,
+                _ => {
+                    self.save_status = "La feuille n'est pas un objet JSON".to_owned();
+                    return;
+                }
+            },
+            Err(_) => Map::from_iter([("name".to_owned(), json!(name))]),
+        };
+        let shell = pyegui_core::shell::effective(dark);
+        let hex = |c: Color32| pyegui_core::property_set::to_hex(c, true);
+        let mut tokens = Map::new();
+        tokens.insert(
+            "shell.background".into(),
+            json!(match &shell.background {
+                pyegui_core::shell::Background::Backdrop(n) => n.clone(),
+                pyegui_core::shell::Background::Image(path) => path.clone(),
+                pyegui_core::shell::Background::None => "none".to_owned(),
+            }),
+        );
+        tokens.insert("shell.window_shadow".into(), json!(shell.window_shadow));
+        tokens.insert("shell.effect.tint".into(), json!(hex(shell.tint.unwrap_or(Color32::TRANSPARENT))));
+        for (key, value) in [
+            ("opacity", shell.opacity),
+            ("blur", shell.blur),
+            ("luminance", shell.luminance),
+            ("contrast", shell.contrast),
+            ("saturation", shell.saturation),
+            ("transparency", shell.transparency),
+        ] {
+            tokens.insert(format!("shell.effect.{key}"), json!(value));
+        }
+        tokens.insert("shell.controls.offset".into(), json!([shell.controls_offset.x, shell.controls_offset.y]));
+        for region in ["sidebar", "topbar", "bottombar", "dock"] {
+            let r = pyegui_core::layout::resolve_for(region, Some(dark));
+            let margin = r.margin.map_or(r.gap, |m| f32::from(m.left.max(m.right).max(m.top).max(m.bottom)));
+            tokens.insert(format!("layout.{region}.margin"), json!(margin));
+            if region == "dock" {
+                tokens.insert("layout.dock.gap".into(), json!(r.gap));
+                tokens.insert("layout.dock.inner_margin".into(), json!(r.inner_margin));
+            } else {
+                tokens.insert(format!("layout.{region}.outline_width"), json!(r.outline.width));
+                tokens.insert(format!("layout.{region}.outline_color"), json!(hex(r.outline.color)));
+                tokens.insert(format!("layout.{region}.outline_shown"), json!(r.outline_parts.shown != Some(false)));
+                tokens.insert(format!("layout.{region}.rounding"), json!(r.rounding));
+            }
+            if let Some(sheet) = r.sheet_set(dark) {
+                tokens.insert(format!("layout.{region}.sheet"), json!(hex(sheet)));
+            }
+        }
+        for kind in ["active", "inactive"] {
+            let (w, c) = self.outline(&visuals_of(dark), kind == "active");
+            tokens.insert(format!("tabs.{kind}_stroke"), json!([w, hex(c)]));
+        }
+        // the shape of the boxes is the same in both themes
+        let shared: Vec<(String, Value)> = tokens
+            .iter()
+            .filter(|(k, _)| {
+                k.as_str() == "shell.controls.offset"
+                    || k.ends_with(".margin")
+                    || k.ends_with(".outline_width")
+                    || k.ends_with(".outline_shown")
+                    || k.ends_with(".rounding")
+                    || k.as_str() == "layout.dock.gap"
+                    || k.as_str() == "layout.dock.inner_margin"
+            })
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let mut mine = match data.remove(side) {
+            Some(Value::Object(map)) => map,
+            _ => Map::new(),
+        };
+        for (key, value) in tokens {
+            mine.insert(key, value);
+        }
+        data.insert(side.to_owned(), Value::Object(mine));
+        let mut other = match data.remove(other_side) {
+            Some(Value::Object(map)) => map,
+            _ => Map::new(),
+        };
+        for (key, value) in shared {
+            other.insert(key, value);
+        }
+        data.insert(other_side.to_owned(), Value::Object(other));
+        let written = serde_json::to_string_pretty(&Value::Object(data))
+            .map_err(|e| e.to_string())
+            .and_then(|text| {
+                let tmp = path.with_extension("json.tmp");
+                std::fs::write(&tmp, text + "\n").map_err(|e| e.to_string())?;
+                std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+            });
+        if let Err(e) = written {
+            self.save_status = format!("Enregistrement impossible: {e}");
+            return;
+        }
+        crate::sheets::forget(&name);
+        self.sheet = name.clone();
+        crate::sheets::set_current(&self.sheet);
+        for look in &mut self.looks {
+            *look = Look::default();
+        }
+        self.apply_theme(ctx);
+        self.save_status = format!("Feuille enregistrée: {name}");
     }
 
     fn apply_appearance(&mut self, ui: &egui::Ui, dark: bool, change: pyegui_core::property_set::Change) {
@@ -2323,6 +2538,12 @@ impl FinderApp {
                 self.blue_folders = value == "1";
                 pyegui_core::icons::set_blue(self.blue_folders);
             }
+            "sheet.watch" => {
+                self.watch_sheet = value == "1";
+                self.sheet_modified = crate::sheets::modified(&self.sheet);
+            }
+            "save.name" => self.save_name = value.clone(),
+            "save.go" => self.save_to_sheet(&ctx, dark),
             "terminal.show" => self.show_terminal = value == "1",
             "terminal.opacity" => self.terminal_opacity = (number() / 100.0).clamp(0.0, 1.0) as f32,
             "font.ui" | "font.terminal" => {
@@ -2336,21 +2557,70 @@ impl FinderApp {
                 self.apply_theme(&ctx);
             }
             "font.terminal_size" => self.terminal_font_size = number() as f32,
-            "bg.mode" => {
-                look.background = match value.as_str() {
-                    "glass" => Background::Glass,
-                    "image" => Background::Image,
-                    _ => Background::Color,
+            "shell.background" => {
+                look.image_wanted = value == "image";
+                if value == "image" {
+                    let current = look.shell.get("background").and_then(|v| v.as_str()).unwrap_or("").to_owned();
+                    let known = ["liquid_glass", "liquid_glass_clear", "vibrancy", "none", ""];
+                    let path = if known.contains(&current.as_str()) { self.selected.iter().next().filter(|p| is_image(p)).map(|p| p.display().to_string()).unwrap_or_default() } else { current };
+                    look.shell.insert("background".into(), serde_json::json!(if path.is_empty() { "none".to_owned() } else { path }));
+                } else {
+                    look.shell.insert("background".into(), serde_json::json!(value));
                 }
             }
-            "bg.blur" => look.blur = number() as u32,
-            "bg.contrast" => look.contrast = number() as u32,
-            "bg.saturation" => look.saturation = number() as u32,
-            "bg.image" => look.image = if value.trim().is_empty() { None } else { Some(expand(Path::new(value.trim()))) },
-            "bg.pick" => look.image = self.selected.iter().next().filter(|p| is_image(p)).cloned(),
-            "bg.color" => {
-                let c = color(&value);
-                look.color = Some([c[0], c[1], c[2]]);
+            "shell.image" | "shell.pick" => {
+                let path = if id == "shell.pick" { self.selected.iter().next().filter(|p| is_image(p)).map(|p| p.display().to_string()).unwrap_or_default() } else { expand(Path::new(value.trim())).display().to_string() };
+                if !path.is_empty() && path != "." {
+                    look.image_wanted = false;
+                    look.shell.insert("background".into(), serde_json::json!(path));
+                }
+            }
+            "shell.effect.tint" => {
+                look.shell.insert("tint".into(), serde_json::json!(if value.len() == 9 { value.clone() } else { format!("{value}ff") }));
+            }
+            "shell.window_shadow" => {
+                look.shell.insert("window_shadow".into(), serde_json::json!(value == "1"));
+            }
+            "shell.controls.offset.x" | "shell.controls.offset.y" => {
+                let current = pyegui_core::shell::effective(dark).controls_offset;
+                let (x, y) = if id.ends_with(".x") { (number() as f32, current.y) } else { (current.x, number() as f32) };
+                look.shell.insert("controls_offset".into(), serde_json::json!([x, y]));
+            }
+            _ if id.starts_with("shell.effect.") => {
+                look.shell.insert(id["shell.effect.".len()..].to_owned(), serde_json::json!(number()));
+            }
+            _ if id.starts_with("box.") => {
+                let key = &id[4..];
+                let json = match key {
+                    "outline_shown" => serde_json::json!(value == "1"),
+                    "outline_color" => serde_json::json!(value),
+                    _ => serde_json::json!(number()),
+                };
+                for region in ["sidebar", "topbar", "bottombar"] {
+                    look.regions.entry(region.to_owned()).or_default().insert(key.to_owned(), json.clone());
+                }
+            }
+            _ if id.starts_with("sheet.") => {
+                let regions: &[&str] = match &id[6..] {
+                    "sidebar" => &["sidebar"],
+                    "bars" => &["topbar", "bottombar"],
+                    _ => &["dock"],
+                };
+                for region in regions {
+                    let rules = look.regions.entry((*region).to_owned()).or_default();
+                    if value == "#00000000" {
+                        rules.remove("sheet");
+                    } else {
+                        rules.insert("sheet".into(), serde_json::json!(if value.len() == 9 { value.clone() } else { format!("{value}ff") }));
+                    }
+                }
+            }
+            _ if id.starts_with("dock.tab_") => {
+                let json = if id.ends_with("_color") { serde_json::json!(if value.len() == 9 { value.clone() } else { format!("{value}ff") }) } else { serde_json::json!(number()) };
+                look.regions.entry("dock".to_owned()).or_default().insert(id[5..].to_owned(), json);
+            }
+            _ if id.starts_with("dock.") => {
+                look.regions.entry("dock".to_owned()).or_default().insert(id[5..].to_owned(), serde_json::json!(number()));
             }
             _ => {}
         }
@@ -2531,37 +2801,31 @@ impl FinderApp {
 
     /// The sidebar of examples/finder.py: a top band (the window buttons and the toggle), the favorites,
     /// the locations and the tags in a scroll area, a bottom band with the free space of the drive
+    /// The top bar of the sidebar: the toggle, at the right (the shell keeps the room of the window buttons and
+    /// moves the window by the free space)
+    fn sidebar_top(&mut self, ui: &mut egui::Ui) {
+        // open, the toggle is at the right of the sidebar; closed, it is next to the window buttons
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_space(6.0);
+            self.sidebar_button(ui);
+        });
+    }
+
+    /// The bottom bar of the sidebar: the free space of the disk
+    fn sidebar_bottom(&mut self, ui: &mut egui::Ui) {
+        let anchor = self.folder().ancestors().last().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("/"));
+        if let Some(free) = free_space(&anchor) {
+            ui.add_space(4.0);
+            ui.add(glyphs::image(glyphs::DRIVE, 16.0, ui.visuals().text_color()));
+            ui.weak(format!("{:.0} Go libres", free as f64 / 1e9));
+        }
+    }
+
+    /// The body of the sidebar: the favorites, the places and the tags
     fn sidebar(&mut self, ui: &mut egui::Ui) {
         // the panel takes the width it was given (or dragged to): without this it shrinks to its content
         ui.set_min_width(ui.available_width());
-        // the top band, as high as the toolbar: the window buttons are over it, the whole band moves the window
-        let outer = ui.max_rect();
-        let width = ui.available_width().max(60.0);
-        drag_window(ui, egui::Rect::from_min_size(outer.min, egui::vec2(width, TOP_H)));
-        ui.horizontal(|ui| {
-            ui.set_height(TOP_H);
-            if MAC_TITLEBAR {
-                ui.add_space(76.0);
-            } else if self.custom_titlebar {
-                self.window_buttons(ui);
-            }
-            // open, the toggle is at the right of the sidebar; closed, it is next to the window buttons
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(6.0);
-                self.sidebar_button(ui);
-            });
-        });
         let folder = self.folder().to_path_buf();
-        egui::Panel::bottom("sidebar_bottom").show_separator_line(false).exact_size(BOTTOM_H).frame(egui::Frame::NONE).show(ui, |ui| {
-            let anchor = folder.ancestors().last().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("/"));
-            if let Some(free) = free_space(&anchor) {
-                ui.horizontal_centered(|ui| {
-                    ui.add_space(4.0);
-                    ui.add(glyphs::image(glyphs::DRIVE, 16.0, ui.visuals().text_color()));
-                    ui.weak(format!("{:.0} Go libres", free as f64 / 1e9));
-                });
-            }
-        });
         ui.style_mut().spacing.scroll.fade.strength = 0.0; // no light band at the edge of the list
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             let (open, header) = self.section(ui, "Favoris");
@@ -2955,6 +3219,7 @@ impl eframe::App for FinderApp {
             accent_custom: self.accent_custom,
             show_hidden: self.show_hidden,
             blue_folders: self.blue_folders,
+            watch_sheet: self.watch_sheet,
             dock: self.dock.as_ref().and_then(|d| serde_json::to_string(d).ok()),
             open_folders: self.open_folders.iter().cloned().collect(),
             closed_sections: self.closed_sections.iter().cloned().collect(),
@@ -2981,6 +3246,7 @@ impl eframe::App for FinderApp {
             let ctx = ui.ctx().clone();
             self.apply_theme(&ctx);
         }
+        self.reload_sheet_if_changed(ui.ctx());
         if std::env::var_os("FINDER_TAB2").is_some() && ui.ctx().cumulative_frame_nr() == 20 {
             self.open_in_new_tab(self.folder().to_path_buf()); // for the checks with two tabs of folder
         }
@@ -3001,115 +3267,67 @@ impl eframe::App for FinderApp {
         pyegui_core::native_dnd::set_window(&*frame);
         #[cfg(target_os = "macos")]
         pyegui_core::window::mark_window(&*frame);
-        // the window buttons centered in the top band
+        // the buttons of the system as they are before the shell moves them (`shell.controls.*`)
         #[cfg(target_os = "macos")]
-        pyegui_core::window::place_window_buttons(&*frame, 20.0, TOP_H as f64 / 2.0, 20.0);
+        if !BUTTONS_READ.load(std::sync::atomic::Ordering::Relaxed) {
+            let plausible = |b: &pyegui_core::shell::Buttons| b.left > 0.0 && b.top > 0.0 && b.top < 80.0 && b.spacing > b.size * 0.5 && b.size > 4.0;
+            if let Some(buttons) = pyegui_core::window::window_buttons(&*frame).filter(plausible) {
+                pyegui_core::shell::set_system_buttons(buttons);
+                BUTTONS_READ.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
         if self.custom_titlebar && !self.corners_applied {
             self.corners_applied = true;
             let _ = pyegui_core::window::set_rounded_corners(&*frame);
         }
-        let dark = ui.visuals().dark_mode as usize;
-        let background = self.look_shown(dark == 1).background;
-        if background == Background::Glass && !self.backdrop_applied {
-            self.backdrop_applied = true;
-            if let Some(name) = backdrop_name() {
-                if let Err(err) = pyegui_core::window::apply_backdrop(&*frame, name) {
-                    self.notice = Some(format!("Verre : {err}"));
-                }
-            }
-        }
-        // the blur of the glass: the one of the window server
+        // the native backdrop, its blur and the shadow the shell asked for
+        pyegui_core::shell::apply_pending(&*frame);
+        self.draw(ui);
+        // the window buttons of the system where the shell wants them (AppKit puts them back when it lays the title
+        // bar out: at every frame), and back where they were when it no longer asks
         #[cfg(target_os = "macos")]
         {
-            let filter = if background == Background::Glass { self.glass_filter(ui.ctx(), dark == 1) } else { [0, 100, 100] };
-            if filter != self.applied_filter {
-                self.applied_filter = filter;
-                let _ = pyegui_core::window::set_window_filter(&*frame, filter[0], filter[1] as f32 / 100.0, filter[2] as f32 / 100.0);
+            use std::sync::atomic::Ordering;
+            let place = |b: pyegui_core::shell::Buttons| pyegui_core::window::place_window_buttons(&*frame, b.left as f64, b.top as f64, b.spacing as f64);
+            match pyegui_core::shell::buttons_wanted() {
+                Some(buttons) => {
+                    place(buttons);
+                    BUTTONS_MOVED.store(true, Ordering::Relaxed);
+                }
+                None if BUTTONS_MOVED.swap(false, Ordering::Relaxed) => place(pyegui_core::shell::system_buttons()),
+                None => {}
             }
         }
-        self.draw(ui);
         self.other_windows(ui.ctx());
     }
 }
 
+/// the buttons of the system were read, and moved by the shell
+#[cfg(target_os = "macos")]
+static BUTTONS_READ: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(target_os = "macos")]
+static BUTTONS_MOVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 impl FinderApp {
-    /// The look of the window for a theme: the choices of the user, with the background that the style sheet gives
-    /// (`app.background`: "backdrop", "image" or "color", with `background_color` and `background_image`)
-    fn look_shown(&self, dark: bool) -> Look {
-        let mut look = self.looks[dark as usize].clone();
-        match crate::sheets::text("background", dark).as_deref() {
-            Some("backdrop") | Some("glass") => look.background = Background::Glass,
-            Some("image") => look.background = Background::Image,
-            Some("color") => look.background = Background::Color,
-            _ => {}
-        }
-        if let Some(color) = crate::sheets::color("background_color", dark) {
-            look.color = Some([color.r(), color.g(), color.b()]);
-        }
-        if let Some(path) = crate::sheets::text("background_image", dark) {
-            look.image = Some(PathBuf::from(path));
-        }
-        look
-    }
-
-    /// Under everything: a plain color or the blurred picture (nothing for the glass of the system)
-    fn paint_background(&mut self, ctx: &egui::Context, dark: bool) {
-        let look = self.look_shown(dark);
-        let screen = ctx.content_rect();
-        let painter = ctx.layer_painter(egui::LayerId::background());
-        match look.background {
-            Background::Glass => {}
-            Background::Color => {
-                let default = if dark { egui::Color32::from_rgb(22, 24, 30) } else { egui::Color32::from_rgb(235, 235, 240) };
-                let color = look.color.map(|[r, g, b]| egui::Color32::from_rgb(r, g, b)).unwrap_or(default);
-                painter.rect_filled(screen, 0.0, color);
-            }
-            Background::Image => {
-                let Some(path) = look.image.clone() else {
-                    painter.rect_filled(screen, 0.0, if dark { egui::Color32::from_rgb(22, 24, 30) } else { egui::Color32::from_rgb(235, 235, 240) });
-                    return;
-                };
-                let filter = self.settled_blur(ctx)[usize::from(dark)];
-                if self.bg_texture.as_ref().is_none_or(|(p, f, _)| *p != path || *f != filter) {
-                    self.bg_texture = blurred_texture(ctx, &path, filter).map(|t| (path.clone(), filter, t));
-                }
-                match &self.bg_texture {
-                    Some((_, _, texture)) => {
-                        // the picture covers the window
-                        let size = texture.size_vec2();
-                        let scale = (screen.width() / size.x).max(screen.height() / size.y);
-                        let shown = size * scale;
-                        let uv = egui::Rect::from_min_max(
-                            egui::pos2((1.0 - screen.width() / shown.x) / 2.0, (1.0 - screen.height() / shown.y) / 2.0),
-                            egui::pos2((1.0 + screen.width() / shown.x) / 2.0, (1.0 + screen.height() / shown.y) / 2.0),
-                        );
-                        painter.image(texture.id(), screen, uv, egui::Color32::WHITE)
-;                     }
-                    None => { painter.rect_filled(screen, 0.0, egui::Color32::from_gray(if dark { 22 } else { 235 })); }
-                }
-            }
-        }
-    }
-
-    /// The native glass of a second window: found among the windows of the app (its viewport gives no handle),
-    /// then the blur like the first window
+    /// The native glass of a second window: found among the windows of the app (its viewport gives no handle), given
+    /// the backdrop of the shell and its blur like the first window
     #[cfg(target_os = "macos")]
-    fn native_backdrop(&mut self, ctx: &egui::Context, glass: bool, dark: bool) {
-        if self.native.is_none() && glass && ctx.cumulative_frame_nr() > 2 {
+    fn native_backdrop(&mut self, ctx: &egui::Context, shell: &pyegui_core::shell::Shell) {
+        let backdrop = match &shell.background {
+            pyegui_core::shell::Background::Backdrop(name) => Some(name.clone()),
+            _ => None,
+        };
+        if self.native.is_none() && backdrop.is_some() && ctx.cumulative_frame_nr() > 2 {
             if let Some(native) = pyegui_core::window::claim_new_window() {
-                if let Some(name) = backdrop_name() {
-                    let _ = pyegui_core::window::apply_backdrop(&native, name);
-                }
+                let _ = pyegui_core::window::apply_backdrop(&native, backdrop.as_deref().unwrap_or("none"));
                 self.native = Some(native);
             }
         }
-        if self.native.is_some() {
-            let filter = if glass { self.glass_filter(ctx, dark) } else { [0, 100, 100] };
-            if filter != self.applied_filter {
-                self.applied_filter = filter;
-                if let Some(native) = &self.native {
-                    let _ = pyegui_core::window::set_window_filter(native, filter[0], filter[1] as f32 / 100.0, filter[2] as f32 / 100.0);
-                }
+        if let Some(native) = &self.native {
+            let filter = if backdrop.is_some() { (shell.blur.round() as u32, shell.contrast, shell.saturation) } else { (0, 1.0, 1.0) };
+            if self.native_filter != Some(filter) {
+                self.native_filter = Some(filter);
+                let _ = pyegui_core::window::set_window_filter(native, filter.0, filter.1, filter.2);
             }
         }
     }
@@ -3140,9 +3358,10 @@ impl FinderApp {
                     // no native backdrop here (no handle of the window): the layers keep their own opacity over a
                     // light base, not over an opaque fill that hides them. A color or a picture is painted by `draw`
                     let dark = ui.visuals().dark_mode;
-                    let glass = window.look_shown(dark).background == Background::Glass;
+                    let shell = pyegui_core::shell::effective(dark);
+                    let glass = matches!(shell.background, pyegui_core::shell::Background::Backdrop(_));
                     #[cfg(target_os = "macos")]
-                    window.native_backdrop(ui.ctx(), glass, dark);
+                    window.native_backdrop(ui.ctx(), &shell);
                     // the native backdrop exists on macOS only
                     #[cfg(target_os = "macos")]
                     let has_native = window.native.is_some();
@@ -3169,6 +3388,19 @@ impl FinderApp {
         self.windows = open;
     }
 
+    /// The body of the window: the dock of the panes around the central pane (no title)
+    fn body(&mut self, ui: &mut egui::Ui) {
+        self.hide_new_properties();
+        if let Some(mut tree) = self.dock.take() {
+            if let Some(pane) = self.pending_pane.take() {
+                dock::reveal(&mut tree, pane);
+                self.show_dock = true;
+            }
+            dock::show(self, &mut tree, ui);
+            self.dock = Some(tree);
+        }
+    }
+
     /// The window: its panels and its views
     fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
@@ -3176,7 +3408,6 @@ impl FinderApp {
             // a field of search that still has the focus would keep the arrows from the view
             ctx.memory_mut(|m| m.surrender_focus(egui::Id::unique("search-field")));
         }
-        self.paint_background(&ctx, ui.visuals().dark_mode);
         let prof = std::env::var_os("FINDER_PROF").is_some();
         let t0 = std::time::Instant::now();
         self.poll_transfer();
@@ -3192,32 +3423,33 @@ impl FinderApp {
         if self.custom_titlebar {
             pyegui_core::titlebar::edge_resize(&ctx);
         }
-        if self.show_sidebar {
-            // no top margin: the top band of the sidebar is as high as the toolbar
-            let dark = ui.visuals().dark_mode;
-            let fill = glass_alpha(region_fill(style::Layer::Sidebar, "sidebar", ui.visuals()), "glass_sidebar", "sidebar", dark);
-            let frame = egui::Frame::side_top_panel(ui.style()).fill(fill).stroke(egui::Stroke::NONE).inner_margin(egui::Margin { left: 8, right: 8, top: 0, bottom: 0 });
-            let has_resize = pyegui_core::sheet::resize_strokes("sidebar", dark).is_some();
-            let panel = egui::Panel::left("sidebar").show_separator_line(false).default_size(170.0).min_size(130.0).frame(frame);
-            let shown = pyegui_core::sheet::show_panel(ui, panel, "sidebar", |ui| self.sidebar(ui));
-            // the line between the sidebar and the body: `layout.sidebar.outline`, else `app.line` (the resize strokes draw it when the sheet has them)
-            if !has_resize {
-                let stroke = pyegui_core::sheet::layout_outline("sidebar", dark).unwrap_or_else(|| {
-                    let (w, c) = crate::sheets::stroke("line", dark);
-                    egui::Stroke::new(w, c)
-                });
-                if stroke.width > 0.0 && stroke.color != Color32::TRANSPARENT {
-                    let r = shown.response.rect;
-                    ui.painter().vline(r.right(), r.y_range(), stroke);
-                }
+        // the window: a sidebar as tall as the window with its bars, the body column with its bars and the dock, laid
+        // out by the shell of the core (the same as macshell of examples/finder.py: `shell.*` and `layout.*` tokens)
+        let dark = ui.visuals().dark_mode;
+        pyegui_core::layout::begin_frame();
+        pyegui_core::layout::set_region_theme(dark);
+        pyegui_core::layout::set_fullsize_content(MAC_TITLEBAR || self.custom_titlebar);
+        // between the boxes the window is seen (its background), not the panel color of the theme
+        pyegui_core::layout::with_rules(|rules| {
+            rules.active = true;
+            rules.background.get_or_insert(Color32::TRANSPARENT);
+        });
+        pyegui_core::shell::reset_buttons_wanted();
+        let call = pyegui_core::shell::ShellTokens::default();
+        let (light, dark_shell) = (pyegui_core::shell::resolve(&call, false), pyegui_core::shell::resolve(&call, true));
+        let shell = if dark { dark_shell.clone() } else { light.clone() };
+        // the background (native glass or picture), its effects, the shadow and the tint
+        pyegui_core::shell::prepare(ui, &light, &dark_shell);
+        pyegui_core::backdrop_image::paint(&ctx, ui.max_rect());
+        let controls = if MAC_TITLEBAR {
+            if shell.controls_moved {
+                pyegui_core::shell::set_buttons_wanted(pyegui_core::shell::system_buttons().moved(shell.controls_offset, shell.controls_gap_given));
             }
-        }
-        // the top and bottom bands: no vertical margin, so what they hold is centered in their height
-        // a bar is a box only if the sheet gives `layout.<region>.sheet`; else the glass, no box, no outline (finder.py)
-        let band = |ui: &egui::Ui, region: &str| {
-            let dark = ui.visuals().dark_mode;
-            let glass = glass_alpha(style::layer_fill(style::Layer::Inactive, ui.visuals()), "glass_bars", region, dark);
-            pyegui_core::sheet::bar_frame(region, dark, glass, 8)
+            pyegui_core::shell::Controls::System
+        } else if self.custom_titlebar {
+            pyegui_core::shell::Controls::Drawn
+        } else {
+            pyegui_core::shell::Controls::None
         };
         if let Some(folder) = self.new_tab.take() {
             self.make_new_tab(folder);
@@ -3230,30 +3462,44 @@ impl FinderApp {
         if let Some(n) = shown {
             self.swap_tab(n);
         }
-        let top = egui::Panel::top("toolbar").show_separator_line(false).exact_size(TOP_H).frame(band(ui, "topbar"));
-        pyegui_core::sheet::show_panel(ui, top, "topbar", |ui| self.toolbar(ui));
-        let bottom = egui::Panel::bottom("status").show_separator_line(false).exact_size(BOTTOM_H).frame(band(ui, "bottombar"));
-        pyegui_core::sheet::show_panel(ui, bottom, "bottombar", |ui| self.bottom_bar(ui));
+        let before = self.show_sidebar;
+        let mut sidebar_shown = before;
+        {
+            // the slots all draw with the app: one after the other, never at the same time
+            let this = std::cell::RefCell::new(&mut *self);
+            let mut sidetop = |ui: &mut egui::Ui| this.borrow_mut().sidebar_top(ui);
+            let mut sidebody = |ui: &mut egui::Ui| this.borrow_mut().sidebar(ui);
+            let mut sidebottom = |ui: &mut egui::Ui| this.borrow_mut().sidebar_bottom(ui);
+            let mut toolbar = |ui: &mut egui::Ui| this.borrow_mut().toolbar(ui);
+            let mut status = |ui: &mut egui::Ui| this.borrow_mut().bottom_bar(ui);
+            let mut body = |ui: &mut egui::Ui| {
+                // the dock lays the sheets of its panes itself: no fill under it
+                let frame = pyegui_core::layout::central_frame(ui.style()).unwrap_or(egui::Frame::NONE).fill(Color32::TRANSPARENT);
+                egui::CentralPanel::default().frame(frame).show(ui, |ui| this.borrow_mut().body(ui));
+            };
+            let content = pyegui_core::shell::ShellContent {
+                sidebar_shown: Some(&mut sidebar_shown),
+                sidebar_width: 240.0,
+                sidebar_min: 200.0,
+                sidetopbar: Some(pyegui_core::shell::BarContent::Function(&mut sidetop)),
+                sidebody: Some(&mut sidebody),
+                sidebottombar: Some(pyegui_core::shell::BarContent::Function(&mut sidebottom)),
+                bodytopbar: Some(pyegui_core::shell::BarContent::Function(&mut toolbar)),
+                bodybottombar: Some(pyegui_core::shell::BarContent::Function(&mut status)),
+                body: Some(&mut body),
+                ..Default::default()
+            };
+            pyegui_core::shell::show(ui, &shell, controls, content);
+        }
+        if sidebar_shown != before {
+            self.show_sidebar = sidebar_shown;
+        }
         if self.show_terminal {
             let folder = self.folder().to_path_buf();
             self.terminals.follow(&folder);
         }
         let t_panels = t0.elapsed();
-        // content_body: the dock of the panes around the central pane (no title)
-        let mut central = egui::Frame::central_panel(ui.style()).inner_margin(0);
-        central = central.fill(egui::Color32::TRANSPARENT); // the dock lays the glass of the bands itself
-        egui::CentralPanel::default().frame(central).show(ui, |ui| {
-            self.hide_new_properties();
-            if let Some(mut tree) = self.dock.take() {
-                if let Some(pane) = self.pending_pane.take() {
-                    dock::reveal(&mut tree, pane);
-                    self.show_dock = true;
-                }
-                dock::show(self, &mut tree, ui);
-                self.dock = Some(tree);
-            }
-        });
-        let t_central = t0.elapsed();
+        let t_central = t_panels;
         self.drops(&ctx);
         self.keyboard(&ctx);
         self.modals(&ctx);
@@ -3364,18 +3610,6 @@ pub fn region_fill(layer: style::Layer, region: &str, visuals: &egui::Visuals) -
     crate::sheets::layout_sheet(region, visuals.dark_mode).unwrap_or_else(|| style::layer_fill(layer, visuals))
 }
 
-/// The glass of the sidebar or of the bars when the sheet gives its opacity (`app.<name>`, 0 for no fill): the alpha of
-/// `fill` is replaced, unless the region has its own `layout.<region>.sheet`. Without a value, `fill` is unchanged.
-fn glass_alpha(fill: Color32, name: &str, region: &str, dark: bool) -> Color32 {
-    match crate::sheets::try_number(name, dark) {
-        Some(opacity) if crate::sheets::layout_sheet(region, dark).is_none() => {
-            let [r, g, b, _] = fill.to_srgba_unmultiplied();
-            Color32::from_rgba_unmultiplied(r, g, b, (opacity.clamp(0.0, 1.0) * 255.0).round() as u8)
-        }
-        _ => fill,
-    }
-}
-
 /// the bottom bands are as high as the top ones
 const BOTTOM_H: f32 = TOP_H;
 /// What the "…" button that ends the path takes, with its spacing
@@ -3387,17 +3621,6 @@ const SEARCH_WIDTH: f32 = 240.0;
 const SEARCH_MIN: f32 = 90.0;
 
 pub const MAC_TITLEBAR: bool = cfg!(target_os = "macos");
-
-/// A strip of the window that moves it when it is dragged (double click: maximize)
-fn drag_window(ui: &mut egui::Ui, rect: egui::Rect) {
-    let response = ui.interact(rect, ui.scope_id().with("drag-window"), egui::Sense::click_and_drag());
-    if response.double_clicked() {
-        let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
-        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
-    } else if response.drag_started() {
-        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
-    }
-}
 
 /// The `file://` uri of a path, as the image loaders of egui want it (`file:///C:/dir/a.png` on Windows,
 /// where `file://C:\dir` would be read as a network path)
@@ -3483,25 +3706,3 @@ fn screenshot_for_checks(ctx: &egui::Context) {
     }
 }
 
-/// The picture, made smaller, blurred (a radius in points of the window) and with its contrast and its
-/// saturation changed (percent), as a texture. `filter` is [blur, contrast, saturation]
-fn blurred_texture(ctx: &egui::Context, path: &Path, filter: [u32; 3]) -> Option<egui::TextureHandle> {
-    let [blur, contrast, saturation] = filter;
-    let img = image::open(path).ok()?;
-    let img = img.thumbnail(1280, 1280).to_rgba8();
-    let mut img = if blur > 0 { image::imageops::blur(&img, blur as f32 / 2.0) } else { img };
-    if contrast != 100 || saturation != 100 {
-        let (c, s) = (contrast as f32 / 100.0, saturation as f32 / 100.0);
-        for px in img.pixels_mut() {
-            let [r, g, b] = [px[0] as f32, px[1] as f32, px[2] as f32];
-            let luma = 0.299 * r + 0.587 * g + 0.114 * b;
-            for (k, v) in [r, g, b].into_iter().enumerate() {
-                let v = luma + (v - luma) * s;
-                px[k] = ((v - 127.5) * c + 127.5).round().clamp(0.0, 255.0) as u8;
-            }
-        }
-    }
-    let size = [img.width() as usize, img.height() as usize];
-    let color = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
-    Some(ctx.load_texture("finder-background", color, egui::TextureOptions::LINEAR))
-}

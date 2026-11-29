@@ -401,6 +401,27 @@ Sets the minimum height of the current ui
 Sets the maximum height of the current ui
 
 
+## `set_text_scale(factor)`
+
+Scales the size of every text style (body, button, heading, small, monospace) of the current ui and of the ui
+it opens, so that a panel can be written smaller than the rest of the window. Call it first in the function
+of a child ui (`vertical`, `scope`, `window`): the style comes back with the parent.
+
+**Args**
+
+- `factor` (float): 1.0 changes nothing, 0.85 shrinks the text by 15%
+
+**Example:**
+
+```python
+def settings():
+    set_text_scale(0.85)
+    label("Smaller than the rest")
+
+window("Settings", settings)
+```
+
+
 ## `available_width()`
 
 Width left for the next widgets, in points.

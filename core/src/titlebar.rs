@@ -18,6 +18,18 @@ pub fn toggle_maximized(ctx: &egui::Context) {
     ctx.send_viewport_cmd(ViewportCommand::Maximized(!now));
 }
 
+/// What a double click on a title bar does: on macOS what the user chose in the settings of the system (the
+/// `AppleActionOnDoubleClick` default: zoom, minimize or nothing), elsewhere maximize or restore
+pub fn title_bar_double_click(ctx: &egui::Context) {
+    #[cfg(target_os = "macos")]
+    match crate::window::double_click_action() {
+        crate::window::DoubleClick::Minimize => return ctx.send_viewport_cmd(ViewportCommand::Minimized(true)),
+        crate::window::DoubleClick::Nothing => return,
+        crate::window::DoubleClick::Zoom => {}
+    }
+    toggle_maximized(ctx);
+}
+
 /// Resize of the window by its edges: the cursor and `BeginResize`, to call once per frame for a window
 /// without a title bar of the system. Does nothing when the window is maximized.
 pub fn edge_resize(ctx: &egui::Context) {

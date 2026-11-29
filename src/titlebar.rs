@@ -9,7 +9,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use eframe::egui::{self, Sense, ViewportCommand};
-use pyegui_core::titlebar::toggle_maximized;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -19,6 +18,11 @@ static CUSTOM: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn set_custom(custom: bool) {
     CUSTOM.store(custom, Ordering::Relaxed);
+}
+
+/// The window has no title bar of the system (custom_titlebar=True, chrome="custom")
+pub(crate) fn is_custom() -> bool {
+    CUSTOM.load(Ordering::Relaxed)
 }
 
 /// Resize of the window by its edges: the cursor and `BeginResize` once per frame, after the update
@@ -84,7 +88,8 @@ fn window_controls(kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<bool> {
 ///         of a sidebar, a toolbar) move the window. Default is False
 ///
 /// The double click maximizes the window, and restores the size and the position it had before when
-/// it is maximized (the system remembers them).
+/// it is maximized (the system remembers them). On macOS it does what the settings of the system say
+/// (zoom, minimize or nothing).
 ///
 /// Example::
 ///
@@ -116,7 +121,7 @@ fn window_drag_area(kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<()> {
     }
     let ctx = ui.ctx().clone();
     if response.double_clicked() {
-        toggle_maximized(&ctx);
+        pyegui_core::titlebar::title_bar_double_click(&ctx);
     } else if response.drag_started_by(egui::PointerButton::Primary) {
         ctx.send_viewport_cmd(ViewportCommand::StartDrag);
     }

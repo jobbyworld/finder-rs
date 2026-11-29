@@ -987,7 +987,7 @@ pub fn paint_list_row(
         // the separator at the left of the column, inside its zone
         let zone = zones.zone_rect(rect, placed.zone);
         if cell.left() > zone.left() + 0.5 && cell.left() < zone.right() {
-            let line = Stroke::new(1.0, row_ui.visuals().widgets.noninteractive.bg_stroke.color.gamma_multiply(0.6));
+            let line = crate::grid_style::look(row_ui.visuals()).column_line;
             row_ui.painter().with_clip_rect(zone).vline(cell.left(), rect.y_range(), line);
         }
         // a column pinned or scrolling is cut by its zone
@@ -1982,14 +1982,16 @@ pub fn draw_tree(
     ui.set_clip_rect(full_clip);
     // the separators of the columns, one line over all the rows (not one piece per row)
     if let Some(l) = layout.as_ref().filter(|l| l.finite) {
-        let line = Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color.gamma_multiply(0.6));
+        let line = crate::grid_style::look(ui.visuals()).column_line;
         let clip = Rect::from_min_max(pos2(full_clip.left(), rows_top), full_clip.max);
         let painter = ui.painter().with_clip_rect(clip);
         let row = Rect::from_min_size(pos2(origin_x, tree_top.y), vec2(l.width, tree_response.rect.bottom() - tree_top.y));
         for placed in l.zones.placed.iter().filter(|p| p.index > 0) {
             let zone = l.zones.zone_rect(row, placed.zone);
             let x = l.zones.cell_rect(row, placed, l.scroll).left();
-            if x > zone.left() + 0.5 && x < zone.right() {
+            // the first column of a zone starts at the edge of its zone (the name of a tree is pinned at the left, the next
+            // column opens the zone that scrolls): its separator is there, unless it is the edge of the view
+            if x > row.left() + 0.5 && x >= zone.left() - 0.5 && x < zone.right() {
                 painter.vline(x, row.y_range(), line);
             }
         }

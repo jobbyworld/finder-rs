@@ -54,9 +54,10 @@ pub fn names() -> Vec<String> {
     }
 }
 
+static CACHE: OnceLock<Mutex<HashMap<String, Option<Arc<StyleSheet>>>>> = OnceLock::new();
+
 /// A sheet by its name (read once), None when it is missing or not valid
 fn load(name: &str) -> Option<Arc<StyleSheet>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<Arc<StyleSheet>>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
     let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
     cache
@@ -78,11 +79,23 @@ fn load(name: &str) -> Option<Arc<StyleSheet>> {
         .clone()
 }
 
+/// Forgets what was read of a sheet, so that it is read again (after the app wrote it)
+pub fn forget(name: &str) {
+    if let Some(cache) = CACHE.get() {
+        cache.lock().unwrap_or_else(|e| e.into_inner()).remove(name);
+    }
+}
+
 static CURRENT: Mutex<Option<Arc<StyleSheet>>> = Mutex::new(None);
 
 /// The sheet the app is drawn with: "" is none
 pub fn set_current(name: &str) {
     *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = if name.is_empty() { None } else { load(name) };
+}
+
+/// When the file of a sheet was last written (None: no such file, e.g. an embedded sheet)
+pub fn modified(name: &str) -> Option<std::time::SystemTime> {
+    std::fs::metadata(folder()?.join(format!("{name}.json"))).and_then(|m| m.modified()).ok()
 }
 
 pub fn current() -> Option<Arc<StyleSheet>> {
@@ -122,10 +135,6 @@ pub fn try_number(name: &str, dark: bool) -> Option<f32> {
     value(name, dark).and_then(|v| v.as_f64()).map(|v| v as f32)
 }
 
-/// A text of the look of the app: a mode, a path (None when the sheet has none)
-pub fn text(name: &str, dark: bool) -> Option<String> {
-    value(name, dark).and_then(|v| v.as_str().map(str::to_string))
-}
 
 /// A number of the look of the app, 0 when the sheet has none
 pub fn number(name: &str, dark: bool) -> f32 {
@@ -149,5 +158,6 @@ pub fn terminal(dark: bool) -> Option<Value> {
 
 /// The fill a region of the window takes from the sheet (`layout.<region>.sheet`, then `layout.sheet`)
 pub fn layout_sheet(region: &str, dark: bool) -> Option<Color32> {
-    sheet::layout_sheet(region, dark)
+    // the rules of the region (what the user chose in the Appearance panel) come before the tokens of the sheet
+    pyegui_core::layout::resolve_for(region, Some(dark)).sheet_set(dark)
 }

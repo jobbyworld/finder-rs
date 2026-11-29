@@ -158,20 +158,42 @@ fn rest_tint(visuals: &egui::Visuals) -> egui::Color32 {
 
 
 
-/// The corners of the outline of the panes (`dock_rounding` of the sheet, like finder.py)
-fn pane_radius(dark: bool) -> f32 {
-    crate::sheets::number("dock_rounding", dark)
+/// The corners of the outline of the panes: the rules of the dock (`layout.dock.rounding`; without it `dock_rounding`
+/// of the sheet, see `apply_dock_defaults`)
+fn pane_radius(_dark: bool) -> f32 {
+    pyegui_core::layout::dock_rules().map_or(0.0, |rules| rules.rounding)
 }
-/// Space between the outline of a pane and its contents (`pane_margin`)
+/// Space between the outline of a pane and its contents (`layout.dock.inner_margin`, else `pane_margin`)
 fn pane_margin(dark: bool) -> i8 {
-    crate::sheets::number("pane_margin", dark).round().clamp(0.0, 127.0) as i8
+    pyegui_core::layout::dock_inner_margin().unwrap_or_else(|| crate::sheets::number("pane_margin", dark)).round().clamp(0.0, 127.0) as i8
 }
-/// Gap around the dock and between its panes (`unified_gap`)
+/// Gap between the panes of the dock (`layout.dock.gap`, else `unified_gap`)
 fn unified_gap(dark: bool) -> f32 {
-    crate::sheets::number("unified_gap", dark)
+    pyegui_core::layout::dock_gap().unwrap_or_else(|| crate::sheets::number("unified_gap", dark))
 }
 
-
+/// What the style sheet gives to the dock as values of the look of the app (`unified_gap`, `pane_margin`,
+/// `dock_rounding`) becomes the tokens `layout.dock.gap`, `layout.dock.margin`, `layout.dock.inner_margin` and
+/// `layout.dock.rounding`, unless the sheet gives the token itself: the same as `apply_layout_tokens` of finder.py.
+/// Call it after the sheet is applied.
+pub fn apply_dock_defaults() {
+    use pyegui_core::sheet;
+    for dark in [false, true] {
+        let gap = crate::sheets::number("unified_gap", dark);
+        if sheet::layout_spacing("dock", dark, true).is_none() {
+            sheet::set_layout_spacing(dark, Some("dock"), true, Some(gap));
+        }
+        if sheet::layout_spacing("dock", dark, false).is_none() {
+            sheet::set_layout_spacing(dark, Some("dock"), false, Some(crate::sheets::number("pane_margin", dark)));
+        }
+        if sheet::layout_margin("dock", dark).is_none() {
+            sheet::set_layout_margin(dark, Some("dock"), Some(egui::Margin::same(gap.round().clamp(0.0, 127.0) as i8)));
+        }
+        if sheet::layout_rounding("dock", dark).is_none() {
+            sheet::set_layout_rounding(dark, Some("dock"), Some(crate::sheets::number("dock_rounding", dark)));
+        }
+    }
+}
 
 struct Behavior<'a> {
     app: &'a mut FinderApp,
@@ -485,7 +507,14 @@ impl Behavior<'_> {
 pub fn show(app: &mut FinderApp, tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
     // the glass of the bands is laid down once the sheets are known: it is not under them, so the
     // active glass does not depend on the inactive one
-    let dock_rect = snap(ui, ui.max_rect());
+    // the margin of the dock (`layout.dock.margin`) replaces the one of the central area around it: the dock is drawn in
+    // a rectangle that grows or shrinks by the difference
+    let area = ui.max_rect();
+    let area = match pyegui_core::layout::dock_growth() {
+        Some([l, r, t, b]) => egui::Rect::from_min_max(area.min - egui::vec2(l, t), area.max + egui::vec2(r, b)),
+        None => area,
+    };
+    let dock_rect = snap(ui, area);
     let slot = ui.painter().add(egui::Shape::Noop);
     if tree.root().is_none() {
         ui.painter().set(slot, egui::Shape::rect_filled(dock_rect, 0.0, rest_tint(ui.visuals())));
@@ -521,9 +550,10 @@ pub fn show(app: &mut FinderApp, tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
         _ => None,
     }).flatten().collect();
     let mut behavior = Behavior { app, hidden_bars, titled, sheets: Vec::new(), corners: Vec::new(), fills: Vec::new(), active_tabs: Default::default(), panes: Vec::new(), barred };
-    // the unified gap all around the dock, like the outer margin of finder.py
-    let gap = unified_gap(ui.visuals().dark_mode);
-    ui.scope_builder(egui::UiBuilder::new().max_rect(dock_rect.shrink(gap)), |ui| tree.ui(&mut behavior, ui));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(dock_rect), |ui| {
+        ui.set_clip_rect(dock_rect);
+        tree.ui(&mut behavior, ui)
+    });
     let tint = rest_tint(ui.visuals());
     let mut rest = vec![dock_rect];
     for hole in &behavior.sheets {

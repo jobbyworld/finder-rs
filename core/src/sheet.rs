@@ -5,9 +5,11 @@
 //! `Context.set_style_tokens` in Python, which calls [`apply_tokens`] too: `colors.*`, `widgets.<state>.<field>`,
 //! `window.*`, `fonts.*`, `tabs.*`, `pill_tabs.*`, `grid.*`, `popups.*`, `spacing.*`,
 //! `<context>.<state>.<field>`, `<context>.button_padding[_radius]`, `layout.sheet`, `layout.<region>.sheet`,
-//! `layout.outline`, `layout.<region>.outline`, `layout.rounding`, `layout.<region>.rounding`,
-//! `layout.[<region>.]resize_stroke`, `layout.[<region>.]resize_hover_stroke`, `layout.[<region>.]resize_active_stroke`
-//! and `section.*`.
+//! `layout.outline`, `layout.<region>.outline` and its parts `outline_width`, `outline_color`, `outline_shown`,
+//! `layout.margin`, `layout.<region>.margin`, `layout.rounding`, `layout.<region>.rounding`,
+//! `layout.gap`, `layout.<region>.gap`, `layout.inner_margin`, `layout.<region>.inner_margin`,
+//! `layout.[<region>.]resize_stroke`, `layout.[<region>.]resize_hover_stroke`, `layout.[<region>.]resize_active_stroke`,
+//! `section.*` and `shell.*` (see [`crate::shell`]).
 //!
 //! A color is `"#rrggbb[aa]"` or `[r, g, b(, a)]`, a stroke `[width, color]`, a shadow
 //! `[offset_x, offset_y, blur, spread, color]`, a rounding or a size a number, a pair `[x, y]`, a font a size
@@ -116,10 +118,13 @@ pub fn reset_tokens() {
     popup_style::reset_tokens();
     reset_layout_sheets();
     reset_layout_outlines();
+    reset_layout_margins();
     reset_layout_roundings();
+    reset_layout_spacings();
     reset_layout_resize_strokes();
     context_style::reset_tokens();
     section::reset_tokens();
+    crate::shell::reset_tokens();
 }
 
 /// Applies a sheet to both themes: the token stores are forgotten first ([`reset_tokens`]), then the tokens of
@@ -238,6 +243,9 @@ fn apply_one(style: &mut egui::Style, theme: Theme, path: &str, value: &Value) -
             "code_bg" => v.code_bg_color = color(value)?,
             "text" => v.widgets.noninteractive.fg_stroke.color = color(value)?,
             "hyperlink" => v.hyperlink_color = color(value)?,
+            // egui reads its strong text from the active widgets, and its weak text from its own field
+            "strong_text" => v.widgets.active.fg_stroke.color = color(value)?,
+            "weak_text" => v.weak_text_color = Some(color(value)?),
             "selection_bg" => v.selection.bg_fill = color(value)?,
             "selection_stroke" => v.selection.stroke.color = color(value)?,
             "warn" => v.warn_fg_color = color(value)?,
@@ -366,11 +374,23 @@ fn apply_one(style: &mut egui::Style, theme: Theme, path: &str, value: &Value) -
             let state = ResizeState::parse(kind).unwrap_or(ResizeState::Idle);
             return Ok(set_layout_resize_stroke(dark, Some(region), state, outline(value).map_err(|_| resize_error(value))?));
         }
+        ["layout", field @ ("outline_width" | "outline_color" | "outline_shown" | "margin")] => {
+            set_layout_part(dark, None, field, value)?;
+        }
+        ["layout", region, field @ ("outline_width" | "outline_color" | "outline_shown" | "margin")] => {
+            return set_layout_part(dark, Some(region), field, value)
+        }
         ["layout", "rounding"] => {
             set_layout_rounding(dark, None, if value.is_null() { None } else { Some(number(value)?) });
         }
         ["layout", region, "rounding"] => {
             return Ok(set_layout_rounding(dark, Some(region), if value.is_null() { None } else { Some(number(value)?) }))
+        }
+        ["layout", field @ ("gap" | "inner_margin")] => {
+            set_layout_spacing(dark, None, field == &"gap", if value.is_null() { None } else { Some(number(value)?) });
+        }
+        ["layout", region, field @ ("gap" | "inner_margin")] => {
+            return Ok(set_layout_spacing(dark, Some(region), field == &"gap", if value.is_null() { None } else { Some(number(value)?) }))
         }
         ["section", field] => {
             let mut known = true;
@@ -395,6 +415,7 @@ fn apply_one(style: &mut egui::Style, theme: Theme, path: &str, value: &Value) -
             }
             return Ok(known);
         }
+        ["shell", ..] => return crate::shell::set_token(dark, &path["shell.".len()..], value),
         ["popups", field] => {
             let c = color(value).ok();
             let mut known = true;
@@ -419,6 +440,35 @@ fn apply_one(style: &mut egui::Style, theme: Theme, path: &str, value: &Value) -
             "icon_width" => style.spacing.icon_width = number(value)?,
             _ => return Ok(false),
         },
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// One of the tokens `layout.[<region>.]outline_width` (a number, null forgets it), `outline_color` (a color),
+/// `outline_shown` (a bool) or `margin` (see [`margin_value`]). Ok(false) when the region is not known.
+fn set_layout_part(dark: bool, region: Option<&str>, field: &str, value: &Value) -> Result<bool, String> {
+    if region_index(region).is_none() {
+        return Ok(false);
+    }
+    match field {
+        "margin" => return Ok(set_layout_margin(dark, region, margin_value(value)?)),
+        "outline_width" => {
+            let width = if value.is_null() { None } else { Some(number(value)?) };
+            set_layout_outline_parts(dark, region, |p| p.width = width);
+        }
+        "outline_color" => {
+            let c = if value.is_null() { None } else { Some(color(value)?) };
+            set_layout_outline_parts(dark, region, |p| p.color = c);
+        }
+        "outline_shown" => {
+            let shown = match value {
+                Value::Null => None,
+                Value::Bool(b) => Some(*b),
+                _ => return Err(format!("outline_shown is true or false, got {value}")),
+            };
+            set_layout_outline_parts(dark, region, |p| p.shown = shown);
+        }
         _ => return Ok(false),
     }
     Ok(true)
@@ -459,10 +509,80 @@ pub fn reset_layout_sheets() {
     *LAYOUT_SHEETS.lock().unwrap_or_else(|e| e.into_inner()) = [[None; REGIONS.len() + 1]; 2];
 }
 
-// ---- the outline of the boxes of the regions (`layout.outline`, `layout.<region>.outline`)
+// ---- the outline of the boxes of the regions (`layout.outline`, `layout.<region>.outline` and its parts
+// `outline_width`, `outline_color`, `outline_shown`)
+
+/// The index of a region in the stores of the tokens (`REGIONS.len()` for the whole window, region None); None
+/// when the region is not known
+fn region_index(region: Option<&str>) -> Option<usize> {
+    match region {
+        None => Some(REGIONS.len()),
+        Some(name) => REGIONS.iter().position(|r| *r == name),
+    }
+}
+
+/// The outline of a box by parts, each one given alone or left out (None: not given at this level, the next level
+/// gives it). A stroke `(width, color)` gives the width and the color and shows the line; `"none"` hides it
+/// (`shown = false`) and keeps the width and the color given elsewhere, so that a switch can show it again.
+///
+/// The layout rules of Python (`set_layout(outline=..., outline_width=..., outline_color=..., outline_shown=...)`)
+/// and the style tokens (`layout.<region>.outline`, `layout.<region>.outline_width`...) are made of these parts;
+/// a level is completed by the next one with [`OutlineParts::or`], then [`OutlineParts::resolve`] gives the stroke.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct OutlineParts {
+    /// the width of the line; 0 draws nothing
+    pub width: Option<f32>,
+    /// the color of the line
+    pub color: Option<Color32>,
+    /// false: no line, whatever the width and the color
+    pub shown: Option<bool>,
+}
+
+impl OutlineParts {
+    /// A whole stroke: its width, its color, shown (a stroke of width 0, like `Stroke::NONE`, is hidden)
+    pub fn stroke(stroke: Stroke) -> OutlineParts {
+        if stroke.width <= 0.0 {
+            return OutlineParts::hidden();
+        }
+        OutlineParts { width: Some(stroke.width), color: Some(stroke.color), shown: Some(true) }
+    }
+
+    /// No line (`"none"`): the width and the color are left to the other levels
+    pub fn hidden() -> OutlineParts {
+        OutlineParts { shown: Some(false), ..Default::default() }
+    }
+
+    /// What is given here, completed by what is given in `other`
+    pub fn or(self, other: OutlineParts) -> OutlineParts {
+        OutlineParts { width: self.width.or(other.width), color: self.color.or(other.color), shown: self.shown.or(other.shown) }
+    }
+
+    /// Some part is given
+    pub fn is_set(&self) -> bool {
+        self.width.is_some() || self.color.is_some() || self.shown.is_some()
+    }
+
+    /// The stroke: `Stroke::NONE` when hidden, else the width and the color given, `default` for the others
+    pub fn resolve(self, default: Stroke) -> Stroke {
+        if self.shown == Some(false) {
+            return Stroke::NONE;
+        }
+        let width = self.width.unwrap_or(default.width).max(0.0);
+        if width == 0.0 {
+            return Stroke::NONE;
+        }
+        Stroke::new(width, self.color.unwrap_or(default.color))
+    }
+}
+
+/// The outline of the boxes when nothing gives one: a thin translucent grey
+pub fn default_outline() -> Stroke {
+    Stroke::new(1.0, Color32::from_rgba_unmultiplied(127, 127, 127, 60))
+}
 
 /// The outlines given by the tokens, per theme and per region (the last one is for the whole window)
-static LAYOUT_OUTLINES: Mutex<[[Option<Stroke>; REGIONS.len() + 1]; 2]> = Mutex::new([[None; REGIONS.len() + 1]; 2]);
+static LAYOUT_OUTLINES: Mutex<[[OutlineParts; REGIONS.len() + 1]; 2]> =
+    Mutex::new([[OutlineParts { width: None, color: None, shown: None }; REGIONS.len() + 1]; 2]);
 
 /// An outline token: a stroke (width, color), or `"none"`, `false` or `0` for no line (a stroke of width 0); null
 /// forgets the token
@@ -476,22 +596,39 @@ fn outline(value: &Value) -> Result<Option<Stroke>, String> {
     }
 }
 
-/// Sets the token `layout.outline` (region None) or `layout.<region>.outline`; None forgets it. Returns false
-/// if the region is unknown.
+/// The value of an `outline` (a stroke, `"none"`, `false` or `0`, `true` to show the line) as parts; null is None
+/// (forget). The same parser serves the style tokens and the keyword args of Python.
+pub fn outline_parts_value(value: &Value) -> Result<Option<OutlineParts>, String> {
+    match value {
+        Value::Bool(true) => Ok(Some(OutlineParts { shown: Some(true), ..Default::default() })),
+        _ => Ok(outline(value)?.map(OutlineParts::stroke)),
+    }
+}
+
+/// Sets the token `layout.outline` (region None) or `layout.<region>.outline`, the whole outline (its three parts);
+/// None forgets it. A stroke of width 0 hides the line. Returns false if the region is unknown.
 pub fn set_layout_outline(dark: bool, region: Option<&str>, stroke: Option<Stroke>) -> bool {
-    let index = match region {
-        None => REGIONS.len(),
-        Some(name) => match REGIONS.iter().position(|r| *r == name) {
-            Some(i) => i,
-            None => return false,
-        },
-    };
-    LAYOUT_OUTLINES.lock().unwrap_or_else(|e| e.into_inner())[usize::from(dark)][index] = stroke;
+    set_layout_outline_parts(dark, region, |parts| *parts = stroke.map(OutlineParts::stroke).unwrap_or_default())
+}
+
+/// Changes the parts of the token of the outline of a region (`layout.<region>.outline_width`, `outline_color`,
+/// `outline_shown`), or of the whole window (region None). Returns false if the region is unknown.
+pub fn set_layout_outline_parts(dark: bool, region: Option<&str>, change: impl FnOnce(&mut OutlineParts)) -> bool {
+    let Some(index) = region_index(region) else { return false };
+    change(&mut LAYOUT_OUTLINES.lock().unwrap_or_else(|e| e.into_inner())[usize::from(dark)][index]);
     true
 }
 
-/// The outline the tokens give to the box of a region: `layout.<region>.outline`, then `layout.outline`. A stroke
-/// of width 0 means no line; None means not given (the rules of the layout, then the default).
+/// The parts of the outline the tokens give to the box of a region: `layout.<region>.*`, completed by `layout.*`
+pub fn layout_outline_parts(region: &str, dark: bool) -> OutlineParts {
+    let tokens = LAYOUT_OUTLINES.lock().unwrap_or_else(|e| e.into_inner())[usize::from(dark)];
+    let own = region_index(Some(region)).map(|i| tokens[i]).unwrap_or_default();
+    own.or(tokens[REGIONS.len()])
+}
+
+/// The outline the tokens give to the box of a region: `layout.<region>.outline` and its parts, then
+/// `layout.outline` and its parts, the parts not given being the ones of [`default_outline`]. A stroke of width 0
+/// means no line; None means no token gives a part (the rules of the layout, then the default).
 ///
 /// Who reads it: the boxes of `sidebar_panel`, `topbar_panel` and `bottombar_panel` (after the call and the rules of
 /// the layout), the line between a classic panel and the rest of the window when the call gives no
@@ -499,15 +636,79 @@ pub fn set_layout_outline(dark: bool, region: Option<&str>, stroke: Option<Strok
 /// `right_panel` the region `sidebar`), and the bands of finder-rs ([`bar_frame`]). The outline of the bars is
 /// thus given by the style sheet, the same in both Finders.
 pub fn layout_outline(region: &str, dark: bool) -> Option<Stroke> {
-    let tokens = LAYOUT_OUTLINES.lock().unwrap_or_else(|e| e.into_inner())[usize::from(dark)];
-    let own = REGIONS.iter().position(|r| *r == region).and_then(|i| tokens[i]);
+    let parts = layout_outline_parts(region, dark);
+    parts.is_set().then(|| parts.resolve(default_outline()))
+}
+
+/// Forgets the tokens `layout.*.outline` and their parts
+pub fn reset_layout_outlines() {
+    *LAYOUT_OUTLINES.lock().unwrap_or_else(|e| e.into_inner()) = [[OutlineParts::default(); REGIONS.len() + 1]; 2];
+}
+
+// ---- the outer margin of the boxes (`layout.margin`, `layout.<region>.margin`)
+
+/// The margins given by the tokens, per theme and per region (the last one is for the whole window)
+static LAYOUT_MARGINS: Mutex<[[Option<egui::Margin>; REGIONS.len() + 1]; 2]> = Mutex::new([[None; REGIONS.len() + 1]; 2]);
+
+/// A margin: a number (the four sides), `[x, y]` (left and right, top and bottom) or `[left, right, top, bottom]`;
+/// null is None (forget). Each side is rounded to a whole point, 0 to 127.
+pub fn margin_value(value: &Value) -> Result<Option<egui::Margin>, String> {
+    let side = |v: &Value| number(v).map(|n| n.round().clamp(0.0, 127.0) as i8);
+    let err = || "a margin is a number, (x, y) or (left, right, top, bottom)".to_string();
+    match value {
+        Value::Null => Ok(None),
+        Value::Number(_) => Ok(Some(egui::Margin::same(side(value)?))),
+        Value::Array(items) => match items.as_slice() {
+            [x, y] => Ok(Some(egui::Margin::symmetric(side(x).map_err(|_| err())?, side(y).map_err(|_| err())?))),
+            [l, r, t, b] => Ok(Some(egui::Margin {
+                left: side(l).map_err(|_| err())?,
+                right: side(r).map_err(|_| err())?,
+                top: side(t).map_err(|_| err())?,
+                bottom: side(b).map_err(|_| err())?,
+            })),
+            _ => Err(err()),
+        },
+        _ => Err(err()),
+    }
+}
+
+/// Sets the token `layout.margin` (region None) or `layout.<region>.margin`: the space between the outline of the
+/// box and the edge of the window or of the box next to it, instead of the one the gap gives. None forgets it.
+/// Returns false if the region is unknown.
+pub fn set_layout_margin(dark: bool, region: Option<&str>, margin: Option<egui::Margin>) -> bool {
+    let Some(index) = region_index(region) else { return false };
+    LAYOUT_MARGINS.lock().unwrap_or_else(|e| e.into_inner())[usize::from(dark)][index] = margin;
+    true
+}
+
+/// The margin the tokens give to the box of a region: `layout.<region>.margin`, then `layout.margin`
+pub fn layout_margin(region: &str, dark: bool) -> Option<egui::Margin> {
+    let tokens = LAYOUT_MARGINS.lock().unwrap_or_else(|e| e.into_inner())[usize::from(dark)];
+    let own = region_index(Some(region)).and_then(|i| tokens[i]);
     own.or(tokens[REGIONS.len()])
 }
 
-/// Forgets the tokens `layout.*.outline`
-pub fn reset_layout_outlines() {
-    *LAYOUT_OUTLINES.lock().unwrap_or_else(|e| e.into_inner()) = [[None; REGIONS.len() + 1]; 2];
+/// Forgets the tokens `layout.*.margin`
+pub fn reset_layout_margins() {
+    *LAYOUT_MARGINS.lock().unwrap_or_else(|e| e.into_inner()) = [[None; REGIONS.len() + 1]; 2];
 }
+
+/// The outer margin of a box laid out by the gap: a side that faces the window gets the whole gap, a side that
+/// faces another box half of it (the other box gives the other half). `placed` are the sides where a box was placed
+/// before (bits [`SIDE_LEFT`], [`SIDE_RIGHT`], [`SIDE_TOP`], [`SIDE_BOTTOM`]); `facing_center` is the side of the box
+/// that faces the central area, always shared since the central area comes last (None for the central area).
+pub fn gap_margin(placed: u8, facing_center: u8, gap: f32) -> egui::Margin {
+    let whole = gap.round().clamp(0.0, 127.0) as i8;
+    let half = (gap / 2.0).round().clamp(0.0, 127.0) as i8;
+    let pick = |flag: u8| if facing_center & flag != 0 || placed & flag != 0 { half } else { whole };
+    egui::Margin { left: pick(SIDE_LEFT), right: pick(SIDE_RIGHT), top: pick(SIDE_TOP), bottom: pick(SIDE_BOTTOM) }
+}
+
+/// The bits of the sides of [`gap_margin`]
+pub const SIDE_LEFT: u8 = 1;
+pub const SIDE_RIGHT: u8 = 2;
+pub const SIDE_TOP: u8 = 4;
+pub const SIDE_BOTTOM: u8 = 8;
 
 /// The roundings given by the tokens, per theme and per region (the last one is for the whole window)
 static LAYOUT_ROUNDINGS: Mutex<[[Option<f32>; REGIONS.len() + 1]; 2]> = Mutex::new([[None; REGIONS.len() + 1]; 2]);
@@ -536,6 +737,31 @@ pub fn layout_rounding(region: &str, dark: bool) -> Option<f32> {
 /// Forgets the tokens `layout.*.rounding`
 pub fn reset_layout_roundings() {
     *LAYOUT_ROUNDINGS.lock().unwrap_or_else(|e| e.into_inner()) = [[None; REGIONS.len() + 1]; 2];
+}
+
+// ---- the gap and the inner margin (`layout.gap`, `layout.<region>.gap`, `layout.inner_margin`, `layout.<region>.inner_margin`)
+
+/// The gaps and the inner margins given by the tokens, per theme and per region (the last one is for all the regions)
+static LAYOUT_SPACINGS: Mutex<[[[Option<f32>; REGIONS.len() + 1]; 2]; 2]> = Mutex::new([[[None; REGIONS.len() + 1]; 2]; 2]);
+
+/// Sets the token `layout.gap` / `layout.inner_margin` (region None) or `layout.<region>.gap` / `.inner_margin`
+/// (`gap` true for the gap); None forgets it. Returns false if the region is unknown.
+pub fn set_layout_spacing(dark: bool, region: Option<&str>, gap: bool, value: Option<f32>) -> bool {
+    let Some(index) = region_index(region) else { return false };
+    LAYOUT_SPACINGS.lock().unwrap_or_else(|e| e.into_inner())[usize::from(gap)][usize::from(dark)][index] = value.map(|v| v.max(0.0));
+    true
+}
+
+/// The gap (`gap` true) or the inner margin the tokens give to a region: `layout.<region>.gap`, then `layout.gap`
+pub fn layout_spacing(region: &str, dark: bool, gap: bool) -> Option<f32> {
+    let tokens = LAYOUT_SPACINGS.lock().unwrap_or_else(|e| e.into_inner())[usize::from(gap)][usize::from(dark)];
+    let own = region_index(Some(region)).and_then(|i| tokens[i]);
+    own.or(tokens[REGIONS.len()])
+}
+
+/// Forgets the tokens `layout.*.gap` and `layout.*.inner_margin`
+pub fn reset_layout_spacings() {
+    *LAYOUT_SPACINGS.lock().unwrap_or_else(|e| e.into_inner()) = [[[None; REGIONS.len() + 1]; 2]; 2];
 }
 
 // ---- the resize handle of the panels (`layout.[<region>.]resize_stroke`, `resize_hover_stroke`, `resize_active_stroke`)
@@ -807,6 +1033,97 @@ mod tests {
         reset_tokens();
         assert_eq!(layout_outline("topbar", true), None);
         assert_eq!(section::tokens(true).gap, None);
+    }
+
+    #[test]
+    fn outline_parts_and_margins_by_region_then_global() {
+        let _guard = crate::TOKENS_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let ctx = egui::Context::default();
+        reset_tokens();
+        assert_eq!(layout_outline("sidebar", true), None);
+        assert_eq!(layout_margin("sidebar", true), None);
+        let unknown = apply_tokens(
+            &ctx,
+            Theme::Dark,
+            &tokens(json!({
+                "layout.outline": [2.0, "#ff0000ff"],
+                "layout.sidebar.outline_color": "#00ff00ff",
+                "layout.topbar.outline_width": 3,
+                "layout.bottombar.outline_shown": false,
+                "layout.margin": 4,
+                "layout.sidebar.margin": [1, 2, 3, 5],
+                "layout.topbar.margin": [6, 0],
+                "layout.nowhere.margin": 1,
+            })),
+        );
+        assert_eq!(unknown, vec!["layout.nowhere.margin".to_string()]);
+        // a part given alone, the others from the whole window
+        assert_eq!(layout_outline("sidebar", true), Some(Stroke::new(2.0, Color32::GREEN)));
+        assert_eq!(layout_outline("topbar", true), Some(Stroke::new(3.0, Color32::RED)));
+        assert_eq!(layout_outline("bottombar", true), Some(Stroke::NONE));
+        assert_eq!(layout_outline("dock", true), Some(Stroke::new(2.0, Color32::RED)));
+        assert_eq!(layout_outline("dock", false), None);
+        assert_eq!(layout_margin("sidebar", true), Some(egui::Margin { left: 1, right: 2, top: 3, bottom: 5 }));
+        assert_eq!(layout_margin("topbar", true), Some(egui::Margin::symmetric(6, 0)));
+        assert_eq!(layout_margin("central", true), Some(egui::Margin::same(4)));
+
+        // "none" hides the line and keeps the parts, a switch shows it again
+        apply_tokens(&ctx, Theme::Dark, &tokens(json!({"layout.sidebar.outline": "none"})));
+        assert_eq!(layout_outline("sidebar", true), Some(Stroke::NONE));
+        apply_tokens(&ctx, Theme::Dark, &tokens(json!({"layout.sidebar.outline_shown": true})));
+        assert_eq!(layout_outline("sidebar", true), Some(Stroke::new(2.0, Color32::RED)));
+        // a width of 0 draws nothing; null forgets a part
+        apply_tokens(&ctx, Theme::Dark, &tokens(json!({"layout.topbar.outline_width": 0})));
+        assert_eq!(layout_outline("topbar", true), Some(Stroke::NONE));
+        apply_tokens(&ctx, Theme::Dark, &tokens(json!({"layout.topbar.outline_width": null, "layout.topbar.margin": null})));
+        assert_eq!(layout_outline("topbar", true), Some(Stroke::new(2.0, Color32::RED)));
+        assert_eq!(layout_margin("topbar", true), Some(egui::Margin::same(4)));
+        // bad values are told
+        assert!(try_apply_tokens(&ctx, Theme::Dark, &tokens(json!({"layout.sidebar.margin": [1, 2, 3]}))).is_err());
+        assert!(try_apply_tokens(&ctx, Theme::Dark, &tokens(json!({"layout.sidebar.outline_shown": 1}))).is_err());
+        assert!(try_apply_tokens(&ctx, Theme::Dark, &tokens(json!({"layout.outline_color": "red"}))).is_err());
+        reset_tokens();
+        assert_eq!(layout_outline("sidebar", true), None);
+        assert_eq!(layout_margin("sidebar", true), None);
+    }
+
+    #[test]
+    fn gap_and_inner_margin_tokens_by_region_then_global() {
+        reset_layout_spacings();
+        assert_eq!(layout_spacing("dock", true, true), None);
+        assert_eq!(layout_spacing("dock", true, false), None);
+        set_layout_spacing(true, None, true, Some(5.0));
+        set_layout_spacing(true, Some("dock"), true, Some(9.0));
+        set_layout_spacing(true, Some("dock"), false, Some(11.0));
+        assert!(!set_layout_spacing(true, Some("nowhere"), true, Some(1.0)));
+        assert_eq!(layout_spacing("dock", true, true), Some(9.0));
+        assert_eq!(layout_spacing("sidebar", true, true), Some(5.0));
+        assert_eq!(layout_spacing("dock", true, false), Some(11.0));
+        assert_eq!(layout_spacing("sidebar", true, false), None);
+        assert_eq!(layout_spacing("dock", false, true), None);
+        set_layout_spacing(true, Some("dock"), true, None);
+        assert_eq!(layout_spacing("dock", true, true), Some(5.0));
+        reset_layout_spacings();
+        assert_eq!(layout_spacing("dock", true, true), None);
+    }
+
+    #[test]
+    fn outline_parts_resolve_and_gap_margin() {
+        let red = OutlineParts::stroke(Stroke::new(2.0, Color32::RED));
+        assert_eq!(red.resolve(default_outline()), Stroke::new(2.0, Color32::RED));
+        let width = OutlineParts { width: Some(4.0), ..Default::default() };
+        assert_eq!(width.or(red).resolve(default_outline()), Stroke::new(4.0, Color32::RED));
+        assert_eq!(width.resolve(default_outline()), Stroke::new(4.0, default_outline().color));
+        assert_eq!(OutlineParts::hidden().or(red).resolve(default_outline()), Stroke::NONE);
+        assert_eq!(OutlineParts::stroke(Stroke::NONE), OutlineParts::hidden());
+        assert!(!OutlineParts::default().is_set());
+        assert_eq!(outline_parts_value(&json!(true)).unwrap().unwrap().shown, Some(true));
+        assert_eq!(outline_parts_value(&json!(null)).unwrap(), None);
+        assert_eq!(margin_value(&json!(3.4)).unwrap(), Some(egui::Margin::same(3)));
+        assert!(margin_value(&json!("x")).is_err());
+        // the gap: whole against the window, half against a box placed before or the central area
+        let m = gap_margin(SIDE_TOP, SIDE_RIGHT, 8.0);
+        assert_eq!(m, egui::Margin { left: 8, right: 4, top: 4, bottom: 8 });
     }
 
     #[test]

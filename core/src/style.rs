@@ -560,3 +560,12 @@ pub fn fit_radius(visuals: &egui::Visuals, base: f32) -> f32 {
         base
     }
 }
+
+/// Scales the size of every text style of a ui (and of the ones it opens): a panel written smaller than the rest
+/// of the window. The factor is kept between 0.3 and 4.
+pub fn scale_text(ui: &mut egui::Ui, factor: f32) {
+    let factor = factor.clamp(0.3, 4.0);
+    for font in ui.style_mut().text_styles.values_mut() {
+        font.size *= factor;
+    }
+}

@@ -291,6 +291,27 @@ unsafe fn set_min_height(height: f32) -> PyResult<()> {
     Ok(())
 }
 
+/// Scales the size of every text style (body, button, heading, small, monospace) of the current ui and of the ui
+/// it opens, so that a panel can be written smaller than the rest of the window. Call it first in the function
+/// of a child ui (`vertical`, `scope`, `window`): the style comes back with the parent.
+///
+/// Args:
+///     factor (float): 1.0 changes nothing, 0.85 shrinks the text by 15%
+///
+/// Example::
+///
+///     def settings():
+///         set_text_scale(0.85)
+///         label("Smaller than the rest")
+///
+///     window("Settings", settings)
+#[pyfunction]
+unsafe fn set_text_scale(factor: f32) -> PyResult<()> {
+    let ui = current_ui(&UI)?;
+    pyegui_core::style::scale_text(ui, factor);
+    Ok(())
+}
+
 /// Sets the maximum height of the current ui
 #[pyfunction]
 unsafe fn set_max_height(height: f32) -> PyResult<()> {
@@ -1163,6 +1184,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(set_height, m)?)?;
     m.add_function(wrap_pyfunction!(set_min_height, m)?)?;
     m.add_function(wrap_pyfunction!(set_max_height, m)?)?;
+    m.add_function(wrap_pyfunction!(set_text_scale, m)?)?;
     m.add_function(wrap_pyfunction!(scroll_to_cursor, m)?)?;
     m.add_function(wrap_pyfunction!(is_enabled, m)?)?;
     m.add_function(wrap_pyfunction!(is_visible, m)?)?;
