@@ -41,7 +41,7 @@ THEMES = [
      "clicked, the other widgets write into the holder they were given.",
      ["button_clicked", "small_button_clicked", "checkbox", "radio_clicked", "radio_value",
       "selectable_label_clicked", "selectable_label_response", "selectable_value",
-      "toggle_value", "switch", "segmented_control", "segmented_buttons", "combo_box", "slider_int", "slider_float", "drag_int",
+      "toggle_value", "switch", "segmented_control", "segmented_buttons", "combo_box", "slider_int", "slider_float", "range_int", "range_float", "drag_int",
       "drag_float", "drag_angle", "text_edit_singleline", "text_edit_multiline", "code_editor",
       "date_picker_button", "DateRange", "date_range_picker", "parse_date", "parse_date_range", "human_day", "color_edit_button_rgb", "color_edit_button_rgba", "progress",
       "spinner", "Tags", "tags_edit", "TagTreeView", "tag_tree_view",
@@ -50,7 +50,7 @@ THEMES = [
      "Update functions can be nested: a function given to `horizontal`, `group`, `frame`... "
      "draws in a child ui with its own layout and style. Panels must be added before any other "
      "widget, see [panels.md](panels.md).",
-     ["bar", "horizontal", "horizontal_centered", "horizontal_top", "horizontal_wrapped", "vertical",
+     ["bar", "horizontal", "horizontal_centered", "horizontal_top", "horizontal_wrapped", "aligned", "vertical",
       "vertical_centered", "vertical_centered_justified", "centered_and_justified", "columns",
       "grid", "end_row", "group", "Group", "indent", "scope", "Scope", "Layout", "LayoutType",
       "frame", "collapsing", "add_space", "separator", "set_width", "set_min_width",

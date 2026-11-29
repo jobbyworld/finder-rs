@@ -142,12 +142,18 @@ selectable_label_response, interactive and text_edit_singleline
 
 - `Response.changed` (attribute): the value of the widget was changed during this frame
 - `Response.clicked` (attribute): clicked with the primary button
+- `Response.container_clicked` (attribute): a primary click landed on this widget or a widget within this container
+- `Response.container_hovered` (attribute): the pointer is inside the widget or a widget within this container
+- `Response.container_secondary_clicked` (attribute): a secondary click landed on this widget or a widget within this container
+- `Response.contains_pointer` (attribute): the pointer is inside the widget and no other widget covers it
 - `Response.double_clicked` (attribute): double clicked with the primary button
 - `Response.drag_started` (attribute): the drag started during this frame
 - `Response.drag_stopped` (attribute): the drag ended during this frame
 - `Response.dragged` (attribute): the widget is being dragged with the primary button
+- `Response.enabled` (attribute): the widget is enabled
 - `Response.has_focus` (attribute): the widget has the keyboard focus
 - `Response.hovered` (attribute): the mouse is over the widget
 - `Response.lost_focus` (attribute): a text field lost the keyboard focus during this frame (Enter, Tab or a click elsewhere): what was typed is final
 - `Response.rect` (attribute): where the widget is on the window, as (left, top, right, bottom) in points
 - `Response.secondary_clicked` (attribute): clicked with the secondary button, usually the right one
+- `Response.visible` (attribute): the widget is part of the accessibility tree
