@@ -128,9 +128,11 @@ fn sheet(visuals: &egui::Visuals) -> egui::Color32 {
         .unwrap_or_else(|| crate::app::region_fill(pyegui_core::style::Layer::Active, "dock", visuals))
 }
 
-/// The sheet of a pane of the files (the central area): `layout.central.sheet`, else the glass level of the central
-/// area, else the sheet of the dock
+/// With layout rules, the central pane follows the Python dock's sheet; otherwise use the central sheet or glass.
 fn central_sheet(visuals: &egui::Visuals) -> egui::Color32 {
+    if let Some(rules) = pyegui_core::layout::dock_rules() {
+        return rules.sheet_fill(visuals);
+    }
     crate::sheets::layout_sheet("central", visuals.dark_mode)
         .or_else(|| pyegui_core::style::surface_fill(visuals, pyegui_core::style::Surface::Central))
         .unwrap_or_else(|| sheet(visuals))
@@ -770,5 +772,36 @@ pub fn add_central(tree: &mut Tree<Pane>, new: u64, after: u64) {
                 None => tree.root = Some(tabs),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn central_pane_uses_dock_sheet_when_layout_rules_are_active() {
+        let previous_rules = pyegui_core::layout::with_rules(|rules| {
+            std::mem::replace(rules, pyegui_core::layout::Rules::default())
+        });
+        let expected = egui::Color32::from_rgb(12, 34, 56);
+        let regions = [
+            (
+                "central".to_owned(),
+                pyegui_core::layout::Tokens { sheet: Some(egui::Color32::TRANSPARENT), ..Default::default() },
+            ),
+            ("dock".to_owned(), pyegui_core::layout::Tokens { sheet: Some(expected), ..Default::default() }),
+        ]
+        .into();
+        pyegui_core::layout::set_rules(
+            pyegui_core::layout::Tokens::default(),
+            regions,
+            None,
+        );
+
+        let actual = central_sheet(&egui::Visuals::dark());
+
+        pyegui_core::layout::with_rules(|rules| *rules = previous_rules);
+        assert_eq!(actual, expected);
     }
 }

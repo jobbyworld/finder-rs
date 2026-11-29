@@ -2721,7 +2721,7 @@ impl FinderApp {
                         }
                     }
                     None => {
-                        let label = ui.add(egui::Label::new(RichText::new(&tag.name).strong()).sense(egui::Sense::click()));
+                        let label = pyegui_core::tags::tag_badge(ui, &tag.name, tagsui::parse_color(&tag.color), true, false);
                         if label.on_hover_text("Cliquer pour renommer").on_hover_cursor(egui::CursorIcon::Text).clicked() {
                             title = Some((id, tag.name.clone()));
                         }

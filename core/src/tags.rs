@@ -149,13 +149,163 @@ fn chip_style(small: bool) -> TextStyle {
     }
 }
 
+/// The room of a chip that fills the height of its cell: the cell as far as it is visible, so that the outline is
+/// never cut by the clip of the row
+pub fn cell_rect(ui: &egui::Ui) -> Rect {
+    let rect = ui.max_rect();
+    let visible = rect.intersect(ui.clip_rect());
+    if visible.is_positive() { visible } else { rect }
+}
+
+/// The narrowest list of tags of a cell: the hint of its field fits
+const MIN_LIST_WIDTH: f32 = 240.0;
+
+/// The largest font size of a chip, whatever the size of the text styles of the app
+pub const CHIP_MAX_FONT: f32 = 11.0;
+
+/// The font of the chips: the text style, never larger than `CHIP_MAX_FONT`
+fn chip_font(ui: &egui::Ui, small: bool) -> egui::FontId {
+    let mut font = chip_style(small).resolve(ui.style());
+    font.size = font.size.min(CHIP_MAX_FONT);
+    font
+}
+
+fn chip_height(ui: &egui::Ui, small: bool, fill_height: bool) -> f32 {
+    let text_height = ui.painter().layout_no_wrap("Ag".to_owned(), chip_font(ui, small), Color32::WHITE).size().y;
+    let padded = text_height + if small { 2.0 } else { 6.0 };
+    if fill_height {
+        (cell_rect(ui).height() - 6.0).max(padded)
+    } else {
+        padded
+    }
+}
+
 /// The background of the chips, of the empty tag and of the list: the one of a window pulled a
 /// little toward the text, a grey that is not as black as the window in the dark theme
 pub fn soft_fill(ui: &egui::Ui) -> Color32 {
     let visuals = ui.visuals();
     // lighter in the light theme, where the same amount of text color would look dirty
     let amount = if visuals.dark_mode { 0.14 } else { 0.03 };
-    visuals.window_fill.to_opaque().lerp_to_gamma(visuals.text_color(), amount)
+    let surface = if visuals.dark_mode {
+        visuals.window_fill
+    } else {
+        visuals.panel_fill
+    };
+    surface
+        .to_opaque()
+        .lerp_to_gamma(visuals.text_color(), amount)
+}
+
+/// The three colors of a chip, derived from the base color of the tag in HSL: the outline and the
+/// dot keep the hue with a lightness kept in a range that reads on the theme, the fill is the same
+/// color with an alpha (so it follows the surface behind the chip), the text is the same hue pulled
+/// to a dark (light theme) or a pale (dark theme) lightness.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChipColors {
+    pub edge: Color32,
+    pub fill: Color32,
+    pub text: Color32,
+}
+
+fn to_hsl(c: Color32) -> (f32, f32, f32) {
+    let (r, g, b) = (c.r() as f32 / 255.0, c.g() as f32 / 255.0, c.b() as f32 / 255.0);
+    let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (mx + mn) / 2.0;
+    if (mx - mn).abs() < f32::EPSILON {
+        return (0.0, 0.0, l);
+    }
+    let d = mx - mn;
+    let s = if l > 0.5 { d / (2.0 - mx - mn) } else { d / (mx + mn) };
+    let h = if mx == r {
+        (g - b) / d + if g < b { 6.0 } else { 0.0 }
+    } else if mx == g {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    };
+    (h * 60.0, s, l)
+}
+
+fn from_hsl(h: f32, s: f32, l: f32, alpha: f32) -> Color32 {
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
+    let m = l - c / 2.0;
+    let (r, g, b) = match (h / 60.0) as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let byte = |v: f32| ((v + m).clamp(0.0, 1.0) * 255.0).round() as u8;
+    Color32::from_rgba_unmultiplied(byte(r), byte(g), byte(b), (alpha.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+pub fn chip_colors(color: Color32, dark: bool, hovered: bool) -> ChipColors {
+    let (h, s, l) = to_hsl(color);
+    let hover = if hovered { 0.07 } else { 0.0 };
+    if dark {
+        let edge_l = l.clamp(0.58, 0.72);
+        ChipColors {
+            edge: from_hsl(h, s, edge_l, 1.0),
+            fill: from_hsl(h, s, edge_l, 0.22 + hover),
+            text: from_hsl(h, s * 0.8, 0.84, 1.0),
+        }
+    } else {
+        let edge_l = l.clamp(0.36, 0.50);
+        ChipColors {
+            edge: from_hsl(h, s, edge_l, 1.0),
+            fill: from_hsl(h, s, edge_l, 0.13 + hover),
+            text: from_hsl(h, s * 0.9, 0.24, 1.0),
+        }
+    }
+}
+
+/// The outline of a pill as a closed path, to draw it dashed
+fn pill_path(rect: Rect, radius: f32) -> Vec<egui::Pos2> {
+    let r = radius.min(rect.height() / 2.0).min(rect.width() / 2.0);
+    let steps = 8;
+    let mut points = Vec::new();
+    // corners in order: top-left, top-right, bottom-right, bottom-left
+    let corners = [
+        (egui::pos2(rect.left() + r, rect.top() + r), 180.0_f32),
+        (egui::pos2(rect.right() - r, rect.top() + r), 270.0),
+        (egui::pos2(rect.right() - r, rect.bottom() - r), 0.0),
+        (egui::pos2(rect.left() + r, rect.bottom() - r), 90.0),
+    ];
+    for (center, start) in corners {
+        for i in 0..=steps {
+            let a = (start + 90.0 * i as f32 / steps as f32).to_radians();
+            points.push(center + vec2(a.cos(), a.sin()) * r);
+        }
+    }
+    points.push(points[0]);
+    points
+}
+
+/// A chip that only shows a name (no cross, no menu): the title of a tag page. `icon` puts the tag icon in place of
+/// the dot; the response senses clicks so the title can be renamed.
+pub fn tag_badge(ui: &mut egui::Ui, text: &str, color: Color32, icon: bool, small: bool) -> egui::Response {
+    let colors = chip_colors(color, ui.visuals().dark_mode, false);
+    let font = chip_font(ui, small);
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font, colors.text);
+    let height = chip_height(ui, small, false);
+    let (pad, dot) = chip_dot(small, icon);
+    let (rect, response) = ui.allocate_exact_size(vec2(pad + dot + 6.0 + galley.size().x + pad, height), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let colors = chip_colors(color, ui.visuals().dark_mode, response.hovered());
+        let painter = ui.painter();
+        painter.rect(rect, height / 2.0, colors.fill, Stroke::new(1.2, colors.edge), StrokeKind::Inside);
+        let dot_center = egui::pos2(rect.left() + pad + dot / 2.0, rect.center().y);
+        if icon {
+            paint_tag_icon(ui, dot_center, dot, colors.edge);
+        } else {
+            painter.circle_filled(dot_center, dot / 2.0, colors.edge);
+        }
+        painter.galley(egui::pos2(dot_center.x + dot / 2.0 + 6.0, rect.center().y - galley.size().y / 2.0), galley, colors.text);
+    }
+    response
 }
 
 /// What can be done to a tag from its chip
@@ -186,10 +336,22 @@ pub fn paint_tag_icon(ui: &egui::Ui, center: egui::Pos2, size: f32, color: Color
 }
 
 /// The width of the chip of a tag, with the room of its cross when it can be removed
-fn chip_width(ui: &egui::Ui, tag: &str, removable: bool, small: bool, icon: bool) -> f32 {
-    let font = chip_style(small).resolve(ui.style());
-    let galley = ui.painter().layout_no_wrap(last_level(tag).to_owned(), font, Color32::WHITE);
-    let height = galley.size().y + if small { 2.0 } else { 6.0 };
+fn chip_width(
+    ui: &egui::Ui,
+    tag: &str,
+    removable: bool,
+    small: bool,
+    icon: bool,
+    fill_height: bool,
+    dim: bool,
+) -> f32 {
+    let font = chip_font(ui, small);
+    let mut format = egui::TextFormat::simple(font, Color32::WHITE);
+    format.italics = dim;
+    let galley = ui
+        .painter()
+        .layout_job(egui::text::LayoutJob::single_section(last_level(tag).to_owned(), format));
+    let height = chip_height(ui, small, fill_height);
     let (pad, dot) = chip_dot(small, icon);
     let cross = if removable { height.min(14.0) } else { 0.0 };
     pad + dot + 6.0 + galley.size().x + cross + pad
@@ -203,19 +365,24 @@ fn chip(
     tag: &str,
     editable: bool,
     small: bool,
+    fill_height: bool,
     dim: bool,
     icon: bool,
     id: Id,
 ) -> Option<ChipAction> {
-    // faded: less color, and the color pulled toward the background of the chips
-    let color = if dim { muted(tags.color_of(tag)).lerp_to_gamma(soft_fill(ui), 0.4) } else { tags.color_of(tag) };
-    let font = chip_style(small).resolve(ui.style());
-    // the text and the cross in the color of the outline
-    // the text and the cross: the color pulled toward the text of the theme, so it reads on the
-    // tint of the chip in the light and in the dark theme; the outline keeps the color
-    let edge = color.lerp_to_gamma(ui.visuals().strong_text_color(), 0.45);
-    let galley = ui.painter().layout_no_wrap(last_level(tag).to_owned(), font, edge);
-    let height = galley.size().y + if small { 2.0 } else { 6.0 };
+    let tag_color = tags.color_of(tag);
+    let dark = ui.visuals().dark_mode;
+    let font = chip_font(ui, small);
+    let own = chip_colors(tag_color, dark, false);
+    // inherited (dim): no fill, the text in the color of the theme and in italics
+    let color = if dim { own.edge.gamma_multiply(0.55) } else { own.edge };
+    let edge = if dim { ui.visuals().text_color() } else { own.text };
+    let mut format = egui::TextFormat::simple(font, edge);
+    format.italics = dim;
+    let galley = ui
+        .painter()
+        .layout_job(egui::text::LayoutJob::single_section(last_level(tag).to_owned(), format));
+    let height = chip_height(ui, small, fill_height);
     let (pad, dot) = chip_dot(small, icon);
     let cross = if editable { height.min(14.0) } else { 0.0 };
     let width = pad + dot + 6.0 + galley.size().x + cross + pad;
@@ -227,25 +394,30 @@ fn chip(
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         let hovered = response.hovered();
-        // opaque: the tint of the color over the background of the window, so a chip stays readable
-        // over a selected row
-        let base = soft_fill(ui);
-        let fill = base.lerp_to_gamma(color, if hovered { 0.28 } else { 0.18 });
-        painter.rect(rect, height / 2.0, fill, Stroke::new(1.2, color), StrokeKind::Inside);
+        let colors = chip_colors(tag_color, dark, hovered);
+        if dim {
+            // inherited: no fill, a dashed outline, a hollow dot
+            let path = pill_path(rect.shrink(0.6), height / 2.0);
+            painter.extend(egui::Shape::dashed_line(&path, Stroke::new(1.2, color), 3.0, 2.5));
+        } else {
+            painter.rect(rect, height / 2.0, colors.fill, Stroke::new(1.2, colors.edge), StrokeKind::Inside);
+        }
         let dot_center = egui::pos2(rect.left() + pad + dot / 2.0, rect.center().y);
         if icon {
-            paint_tag_icon(ui, dot_center, dot, color);
+            paint_tag_icon(ui, dot_center, dot, colors.edge);
+        } else if dim {
+            painter.circle_stroke(dot_center, dot / 2.0 - 0.6, Stroke::new(1.2, colors.edge));
         } else {
-            painter.circle_filled(dot_center, dot / 2.0, color);
+            painter.circle_filled(dot_center, dot / 2.0, colors.edge);
         }
         let text_pos = egui::pos2(dot_center.x + dot / 2.0 + 6.0, rect.center().y - galley.size().y / 2.0);
         painter.galley(text_pos, galley, edge);
         if let Some(cross) = &cross_response {
             let c = cross_rect.center();
             let r = 3.5;
-            let stroke_color = if cross.hovered() { color } else { edge };
+            let stroke_color = if cross.hovered() { own.edge } else { edge };
             if cross.hovered() {
-                painter.circle_filled(c, 7.0, color.gamma_multiply(0.35));
+                painter.circle_filled(c, 7.0, own.edge.gamma_multiply(0.35));
             }
             let stroke = Stroke::new(1.4, stroke_color);
             painter.line_segment([c + vec2(-r, -r), c + vec2(r, r)], stroke);
@@ -278,10 +450,18 @@ fn chip(
 
 /// The badge of the tags that are not shown, "+5": the mouse over it lists them with their full
 /// paths, a click shows them all. With expanded, a "−" that shows the first ones again.
-fn more_badge(ui: &mut egui::Ui, tags: &Tags, hidden: &[String], expanded: bool, small: bool, id: Id) {
+fn more_badge(
+    ui: &mut egui::Ui,
+    tags: &Tags,
+    hidden: &[String],
+    expanded: bool,
+    small: bool,
+    fill_height: bool,
+    id: Id,
+) {
     let text = if expanded { "−".to_owned() } else { format!("+{}", hidden.len()) };
-    let font = chip_style(small).resolve(ui.style());
-    let height = ui.text_style_height(&chip_style(small)) + if small { 2.0 } else { 6.0 };
+    let font = chip_font(ui, small);
+    let height = chip_height(ui, small, fill_height);
     let weak = ui.visuals().weak_text_color();
     let galley = ui.painter().layout_no_wrap(text, font, weak);
     let size = vec2((galley.size().x + 16.0).max(height), height);
@@ -319,6 +499,8 @@ pub struct TagsOptions {
     pub id: Id,
     pub max_visible: Option<usize>,
     pub small: bool,
+    /// makes chips fill the available cell height, leaving one point above and below
+    pub fill_height: bool,
     pub muted: HashSet<String>,
     pub on_hover: bool,
     pub dropdown: bool,
@@ -347,6 +529,7 @@ impl TagsOptions {
             id,
             max_visible: None,
             small: false,
+            fill_height: false,
             muted: HashSet::new(),
             on_hover: false,
             dropdown: false,
@@ -374,6 +557,7 @@ pub fn tags_edit(ui: &mut egui::Ui, tags: &mut Tags, o: &TagsOptions) -> bool {
     let field_width = o.field_width;
     let id = o.id;
     let small = o.small;
+    let fill_height = o.fill_height;
     let muted_tags: HashSet<String> = o.muted.iter().map(|t| normalize(t)).collect();
     let on_hover = o.on_hover;
     let dropdown = o.dropdown;
@@ -396,7 +580,7 @@ pub fn tags_edit(ui: &mut egui::Ui, tags: &mut Tags, o: &TagsOptions) -> bool {
         let room = (ui.available_width() - reserved).max(0.0);
         let (mut used, mut fitting) = (0.0, 0);
         for (i, tag) in state.tags.iter().enumerate() {
-            let width = chip_width(ui, tag, editable, small, o.icon) + 6.0;
+            let width = chip_width(ui, tag, editable, small, o.icon, fill_height, muted_tags.contains(tag)) + 6.0;
             let badge = if i + 1 < count { 40.0 } else { 0.0 };
             if used + width + badge > room {
                 break;
@@ -430,7 +614,7 @@ pub fn tags_edit(ui: &mut egui::Ui, tags: &mut Tags, o: &TagsOptions) -> bool {
                 response.on_hover_ui(|ui| path_ui(ui, state, tag));
             }
             if with_badge {
-                more_badge(ui, state, &state.tags[shown..], expanded, true, id);
+                more_badge(ui, state, &state.tags[shown..], expanded, true, fill_height, id);
             }
         });
         return false;
@@ -452,12 +636,22 @@ pub fn tags_edit(ui: &mut egui::Ui, tags: &mut Tags, o: &TagsOptions) -> bool {
         let actions: Vec<(String, ChipAction)> = state.tags[..shown]
             .iter()
             .filter_map(|tag| {
-                chip(ui, &state, tag, editing && !muted_tags.contains(tag), small, muted_tags.contains(tag), o.icon, id.with(tag))
+                chip(
+                    ui,
+                    &state,
+                    tag,
+                    editing && !muted_tags.contains(tag),
+                    small,
+                    fill_height,
+                    muted_tags.contains(tag),
+                    o.icon,
+                    id.with(tag),
+                )
                     .map(|action| (tag.clone(), action))
             })
             .collect();
         if with_badge {
-            more_badge(ui, &state, &state.tags[shown..], expanded, small, id);
+            more_badge(ui, &state, &state.tags[shown..], expanded, small, fill_height, id);
         }
         for (tag, action) in actions {
             match action {
@@ -501,7 +695,7 @@ pub fn tags_edit(ui: &mut egui::Ui, tags: &mut Tags, o: &TagsOptions) -> bool {
         let field = if on_hover {
             // the empty tag: a pill like the chips, with the field in it and a chevron that opens
             // the list
-            let height = ui.text_style_height(&chip_style(small)) + if small { 2.0 } else { 6.0 };
+            let height = chip_height(ui, small, fill_height);
             let chevron = 16.0;
             let (rect, _) = ui.allocate_exact_size(vec2(field_width + chevron, height), Sense::hover());
             let weak = ui.visuals().weak_text_color();
@@ -525,7 +719,7 @@ pub fn tags_edit(ui: &mut egui::Ui, tags: &mut Tags, o: &TagsOptions) -> bool {
                                 .frame(egui::Frame::NONE)
                                 .margin(vec2(0.0, 0.0))
                                 .desired_width(inner.width())
-                                .font(chip_style(small)),
+                                .font(chip_font(ui, small)),
                         )
                     },
                 )
@@ -551,7 +745,7 @@ pub fn tags_edit(ui: &mut egui::Ui, tags: &mut Tags, o: &TagsOptions) -> bool {
                 .id(field_id)
                 .hint_text(hint)
                 .desired_width(field_width)
-                .font(chip_style(small));
+                .font(chip_font(ui, small));
             if small {
                 field = field.margin(vec2(4.0, 1.0)); // as high as the small chips
             }
@@ -729,8 +923,11 @@ pub fn tags_edit(ui: &mut egui::Ui, tags: &mut Tags, o: &TagsOptions) -> bool {
 pub fn tags_pick(ui: &mut egui::Ui, tags: &mut Tags, o: &TagsOptions) -> bool {
     let id = o.id;
     let muted: HashSet<String> = o.muted.iter().map(|t| normalize(t)).collect();
-    let height = ui.text_style_height(&chip_style(true)) + 8.0;
-    let rect = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width().max(60.0), height.max(ui.text_style_height(&TextStyle::Body) + 6.0)));
+    let default_height =
+        (ui.painter().layout_no_wrap("Ag".to_owned(), chip_font(ui, true), Color32::WHITE).size().y + 8.0).max(ui.text_style_height(&TextStyle::Body) + 6.0);
+    let height = if o.fill_height { cell_rect(ui).height() } else { default_height };
+    let min = if o.fill_height { cell_rect(ui).min } else { ui.cursor().min };
+    let rect = Rect::from_min_size(min, vec2(ui.available_width().max(60.0), height));
     ui.allocate_rect(rect, Sense::hover());
     let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
     inner.shrink_clip_rect(rect);
@@ -739,7 +936,8 @@ pub fn tags_pick(ui: &mut egui::Ui, tags: &mut Tags, o: &TagsOptions) -> bool {
     } else {
         let mut shown = TagsOptions::new(id.with("chips"));
         shown.editable = false;
-        shown.small = true;
+        shown.small = if o.fill_height { o.small } else { true };
+        shown.fill_height = o.fill_height;
         shown.icon = o.icon;
         shown.fit = true;
         shown.muted = o.muted.clone();
@@ -763,8 +961,27 @@ pub fn tags_pick(ui: &mut egui::Ui, tags: &mut Tags, o: &TagsOptions) -> bool {
     }
     let mut changed = false;
     egui::Popup::menu(&response).style(crate::style::menu_style()).id(popup_id).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-        ui.set_min_width(240.0);
         let mut input: String = ui.ctx().data(|d| d.get_temp(input_id)).unwrap_or_default();
+        // the width of the list follows its widest row (box, icon, name, with the indent of the level), between
+        // a minimum width (the hint of the field must fit) and a width that stays on the screen
+        {
+            let pre = normalize(&input).to_lowercase();
+            let body = TextStyle::Body.resolve(ui.style());
+            let widest = o
+                .suggestions
+                .iter()
+                .map(|s| normalize(s))
+                .filter(|s| pre.is_empty() || s.to_lowercase().contains(&pre))
+                .map(|path| {
+                    let depth = if pre.is_empty() { path.matches('/').count() } else { 0 };
+                    let name = if pre.is_empty() { last_level(&path).to_owned() } else { path.clone() };
+                    let text = ui.painter().layout_no_wrap(name, body.clone(), Color32::WHITE).size().x;
+                    43.0 + depth as f32 * 16.0 + text + 12.0
+                })
+                .fold(0.0_f32, f32::max);
+            let screen = ui.ctx().content_rect().width();
+            ui.set_width(widest.clamp(MIN_LIST_WIDTH, (screen - 40.0).max(MIN_LIST_WIDTH)));
+        }
         let field = ui.add(egui::TextEdit::singleline(&mut input).hint_text(&o.hint_text).desired_width(f32::INFINITY));
         if !ui.ctx().data(|d| d.get_temp::<bool>(focus_id)).unwrap_or(false) {
             field.request_focus();
@@ -782,7 +999,7 @@ pub fn tags_pick(ui: &mut egui::Ui, tags: &mut Tags, o: &TagsOptions) -> bool {
                 let depth = if filter.is_empty() { path.matches('/').count() } else { 0 };
                 let on = tags.tags.contains(&path);
                 let inherited = on && muted.contains(&path);
-                let (row, row_response) = ui.allocate_exact_size(vec2(ui.available_width().max(220.0), 24.0), Sense::click());
+                let (row, row_response) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
                 let ink = ui.visuals().text_color();
                 if row_response.hovered() && !inherited {
                     ui.painter().rect_filled(row, crate::style::fit_radius(ui.visuals(), 5.0), ui.visuals().widgets.hovered.weak_bg_fill);
@@ -833,4 +1050,44 @@ pub fn tags_pick(ui: &mut egui::Ui, tags: &mut Tags, o: &TagsOptions) -> bool {
         ui.ctx().data_mut(|d| d.insert_temp(input_id, input));
     });
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chip_colors_follow_the_theme() {
+        let tag = Color32::from_rgb(59, 130, 246);
+        let light = chip_colors(tag, false, false);
+        let dark = chip_colors(tag, true, false);
+        let (_, _, l_edge_light) = to_hsl(light.edge);
+        let (_, _, l_edge_dark) = to_hsl(dark.edge);
+        let (_, _, l_text_light) = to_hsl(light.text);
+        let (_, _, l_text_dark) = to_hsl(dark.text);
+        // outline: darker in the light theme, paler in the dark one
+        assert!(l_edge_light <= 0.51 && l_edge_dark >= 0.57);
+        // text: dark on the light theme, pale on the dark one
+        assert!(l_text_light < 0.3 && l_text_dark > 0.8);
+        // fill: the color of the outline, translucent, a little stronger in the dark theme
+        let [fr, fg, fb, _] = light.fill.to_srgba_unmultiplied();
+        // premultiplied storage at a low alpha loses a few levels
+        assert!((fr as i32 - light.edge.r() as i32).abs() <= 12);
+        assert!((fg as i32 - light.edge.g() as i32).abs() <= 12);
+        assert!((fb as i32 - light.edge.b() as i32).abs() <= 12);
+        assert!(light.fill.a() > 25 && light.fill.a() < 45);
+        assert!(dark.fill.a() > light.fill.a());
+        assert!(chip_colors(tag, false, true).fill.a() > light.fill.a());
+    }
+
+    #[test]
+    fn hsl_round_trip_keeps_the_color() {
+        for c in [Color32::from_rgb(239, 68, 68), Color32::from_rgb(34, 197, 94), Color32::from_rgb(120, 120, 120)] {
+            let (h, s, l) = to_hsl(c);
+            let back = from_hsl(h, s, l, 1.0);
+            assert!((back.r() as i32 - c.r() as i32).abs() <= 1);
+            assert!((back.g() as i32 - c.g() as i32).abs() <= 1);
+            assert!((back.b() as i32 - c.b() as i32).abs() <= 1);
+        }
+    }
 }

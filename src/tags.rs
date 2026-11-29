@@ -210,6 +210,9 @@ impl Tags {
 ///
 ///     small (bool): smaller chips, with the small text, e.g. in a row of a list or of a tree
 ///
+///     fill_height (bool): makes the chips fill the available cell height, leaving one point above
+///         and below; use with small=True in a row or table cell. False by default
+///
 ///     fit (bool): shows as many tags as the room of the ui allows and the others in the "+5"
 ///         badge, e.g. in a cell of a table; the room of the crosses and of the field is kept
 ///         even when they do not show. Replaces max_visible. False by default
@@ -246,6 +249,7 @@ unsafe fn tags_edit(tags: &Bound<'_, Tags>, kwargs: Option<&Bound<'_, PyDict>>) 
     o.field_width = kwarg::<f32>(kwargs, "field_width")?.unwrap_or(120.0);
     o.max_visible = kwarg::<usize>(kwargs, "max_visible")?;
     o.small = kwarg::<bool>(kwargs, "small")?.unwrap_or(false);
+    o.fill_height = kwarg::<bool>(kwargs, "fill_height")?.unwrap_or(false);
     o.muted = kwarg::<Vec<String>>(kwargs, "muted")?.unwrap_or_default().into_iter().collect();
     o.on_hover = kwarg::<bool>(kwargs, "on_hover")?.unwrap_or(false);
     o.dropdown = kwarg::<bool>(kwargs, "dropdown")?.unwrap_or(false);

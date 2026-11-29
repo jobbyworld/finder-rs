@@ -86,7 +86,8 @@ pub fn cell(ui: &mut egui::Ui, app: &FinderApp, path: &std::path::Path) {
     let mut tags = Tags::new(row.paths.clone(), library.colors.clone());
     let before: Vec<String> = tags.tags.clone();
     let mut options = TagsOptions::new(egui::Id::unique(("finder-tags", path)));
-    options.small = true;
+    options.small = false;
+    options.fill_height = true;
     options.icon = true;
     options.tree = true;
     options.fit = true;

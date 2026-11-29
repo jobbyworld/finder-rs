@@ -588,33 +588,14 @@ pub fn choice_combo(ui: &mut Ui, spec: &ChoiceSpec<'_>, new_option: &mut String)
     // the list stays open for a click inside (a check box, the field of a new value) until a click outside (or Escape);
     // the choice of a list of one value closes it by itself
     let behavior = egui::PopupCloseBehavior::CloseOnClickOutside;
-    if spec.flat {
-        ui.add_enabled_ui(spec.editable, |ui| flat_choice(ui, spec, new_option, behavior, &mut change));
-        return change;
-    }
-    let (options, selected) = (spec.options, spec.selected);
-    let shown = if selected.is_empty() {
-        match spec.note {
-            None => RichText::new("—").weak(),
-            Some(note) => weak_note(ui, note),
-        }
-    } else {
-        let labels: Vec<&str> = selected.iter().filter_map(|id| options.iter().find(|o| &o.id == id)).map(|o| o.label.as_str()).collect();
-        RichText::new(labels.join(", "))
-    };
-    ui.add_enabled_ui(spec.editable, |ui| {
-        egui::ComboBox::from_id_salt(spec.salt)
-            .popup_style(crate::popup_style::modifier(crate::popup_style::Kind::Dropdown))
-            .selected_text(shown)
-            .width((spec.width - 4.0).max(40.0))
-            .close_behavior(behavior)
-            .show_ui(ui, |ui| choice_rows(ui, spec, new_option, &mut change));
-    });
+    // the values are chips (a dot and the label in the color of the option), in a cell or in a framed field
+    ui.add_enabled_ui(spec.editable, |ui| flat_choice(ui, spec, new_option, behavior, &mut change));
     change
 }
 
-/// The flat editor of a cell: the values chosen as tags (a chip in the color of the option), no outline, no fill, an
-/// arrow while the mouse is over it; a click opens the list of the options
+/// The editor of a list as chips (a dot and the label in the color of the option). In a cell (`flat`) it has no outline,
+/// no fill and an arrow only while the mouse is over it; in the properties pane it is a framed field with its arrow.
+/// A click opens the list of the options
 fn flat_choice(ui: &mut Ui, spec: &ChoiceSpec<'_>, new_option: &mut String, behavior: egui::PopupCloseBehavior, change: &mut Option<ChoiceChange>) {
     use crate::tags::{tags_edit, Tags, TagsOptions};
     let neutral = egui::Color32::from_rgb(100, 116, 139);
@@ -627,11 +608,22 @@ fn flat_choice(ui: &mut Ui, spec: &ChoiceSpec<'_>, new_option: &mut String, beha
             tags.insert(&label);
         }
     }
-    let height = ui.text_style_height(&egui::TextStyle::Body) + 6.0;
-    let rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(spec.width.max(40.0), height));
+    // a framed field (the properties pane) has an outline, a fill and its arrow; a cell has none of them
+    let framed = !spec.flat;
+    // the chips and the frame fill the visible height of their cell (a row of a view, a row of the properties pane): a
+    // fixed height taller than the row would be cut by its clip
+    let cell = crate::tags::cell_rect(ui);
+    let (min, height) = (cell.min, cell.height());
+    let rect = egui::Rect::from_min_size(min, egui::vec2(spec.width.max(40.0), height));
     ui.allocate_rect(rect, Sense::hover());
-    let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
-    inner.shrink_clip_rect(rect);
+    if framed {
+        let visuals = ui.visuals();
+        let state = if ui.rect_contains_pointer(rect) { &visuals.widgets.hovered } else { &visuals.widgets.inactive };
+        ui.painter().rect(rect, crate::style::fit_radius(visuals, 4.0), state.weak_bg_fill, state.bg_stroke, egui::StrokeKind::Inside);
+    }
+    let content = if framed { egui::Rect::from_min_max(rect.min + egui::vec2(4.0, 0.0), rect.max - egui::vec2(18.0, 0.0)) } else { rect };
+    let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(content).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    inner.shrink_clip_rect(content);
     if tags.tags.is_empty() {
         match spec.note {
             None => inner.weak("—"),
@@ -640,7 +632,9 @@ fn flat_choice(ui: &mut Ui, spec: &ChoiceSpec<'_>, new_option: &mut String, beha
     } else {
         let mut options = TagsOptions::new(spec.salt.with("chips"));
         options.editable = false;
-        options.small = true;
+        // the same chips as the tags of a cell: Body text, as high as the row (the framed field keeps a fixed height)
+        options.small = false;
+        options.fill_height = true;
         options.fit = true;
         if spec.muted {
             options.muted = tags.tags.iter().cloned().collect();
@@ -649,7 +643,7 @@ fn flat_choice(ui: &mut Ui, spec: &ChoiceSpec<'_>, new_option: &mut String, beha
     }
     // after the chips, so that it is above them and gets the click
     let response = ui.interact(rect, spec.salt.with("button"), Sense::click());
-    if response.hovered() || egui::Popup::is_id_open(ui.ctx(), spec.salt.with("popup")) {
+    if framed || response.hovered() || egui::Popup::is_id_open(ui.ctx(), spec.salt.with("popup")) {
         let c = egui::pos2(rect.right() - 10.0, rect.center().y);
         let points = vec![c + egui::vec2(-4.0, -2.0), c + egui::vec2(4.0, -2.0), c + egui::vec2(0.0, 3.0)];
         ui.painter().add(egui::Shape::convex_polygon(points, ui.visuals().widgets.inactive.fg_stroke.color, egui::Stroke::NONE));

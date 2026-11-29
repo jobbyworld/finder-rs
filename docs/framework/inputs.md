@@ -610,6 +610,7 @@ removes the last tag.
 - `tree` (bool): a flat cell: the tags as chips with no field and no outline, an arrow while the mouse is over it; a click opens the tree of `suggestions` (the paths of all the tags, in the order of the tree), an indented row per level with a check box. A field filters them and Enter puts the typed tag on (created when new). The `muted` tags are shown but not changed. False by default
 - `muted` (list[str]): tags drawn with their colors desaturated, e.g. those an item inherits
 - `small` (bool): smaller chips, with the small text, e.g. in a row of a list or of a tree
+- `fill_height` (bool): makes the chips fill the available cell height, leaving one point above and below; use with small=True in a row or table cell. False by default
 - `fit` (bool): shows as many tags as the room of the ui allows and the others in the "+5" badge, e.g. in a cell of a table; the room of the crosses and of the field is kept even when they do not show. Replaces max_visible. False by default
 - `max_visible` (int): with more tags, only the first ones are shown and then "+5": the mouse over it lists the others, a click shows them all (and "−" shows the first ones again)
 - `id` (str): to tell apart two widgets of the same Tags
