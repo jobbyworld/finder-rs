@@ -2117,6 +2117,16 @@ SHELL_KEYS = ("background", "window_shadow", "tint", "opacity", "blur", "luminan
 REGION_KEYS = ("margin", "outline_shown", "outline_width", "outline_color", "rounding", "sheet", "gap", "inner_margin")
 EFFECTS = ("opacity", "blur", "luminance", "contrast", "saturation", "transparency")
 BACKDROP_MODES = (("liquid_glass", "Glass"), ("liquid_glass_clear", "Glass clear"), ("vibrancy", "Vibrancy"))
+WINDOWS_BACKDROP_MODES = (
+    ("mica", "Mica"),
+    ("mica_light", "Mica clair"),
+    ("mica_dark", "Mica sombre"),
+    ("tabbed", "Tabbed"),
+    ("tabbed_light", "Tabbed clair"),
+    ("tabbed_dark", "Tabbed sombre"),
+    ("acrylic", "Acrylique"),
+    ("blur", "Flou"),
+)
 
 
 def unit(color):
@@ -3063,7 +3073,8 @@ def look_properties():
     current = v["background"] if kind == "backdrop" else kind  # a backdrop name, "image" or "none"
     if look.image_wanted and kind != "image":
         current, kind = "image", "image"  # chosen, but there is no picture yet: the field of its path is shown
-    modes = [dict(id=name, label=label) for name, label in BACKDROP_MODES if MACOS or name == current]
+    backdrop_modes = BACKDROP_MODES if MACOS else WINDOWS_BACKDROP_MODES if sys.platform == "win32" else ()
+    modes = [dict(id=name, label=label) for name, label in backdrop_modes]
     modes += [dict(id="image", label="Image"), dict(id="none", label="Aucun")]
     add("shell.background", "Fond", back, "choice", current, "shell.background : la vitre du système, une image ou rien", options=modes)
     if kind == "image":
@@ -3147,7 +3158,7 @@ def apply_look_change(change):
         look.image_wanted = value == "image"
         if value == "image":
             path = look.shell.get("background", "")
-            if path in [m for m, _ in BACKDROP_MODES] + ["none", ""]:
+            if path in [m for m, _ in BACKDROP_MODES + WINDOWS_BACKDROP_MODES] + ["none", ""]:
                 path = chosen_image(look)
             if path:
                 set_user_shell(background=path)

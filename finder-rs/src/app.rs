@@ -23,6 +23,22 @@ use crate::viewer::{self, Viewer};
 use crate::views::{self, Views};
 
 const STATE_KEY: &str = "finder-state";
+const MACOS_BACKDROP_MODES: &[(&str, &str)] = &[
+    ("liquid_glass", "Glass"),
+    ("liquid_glass_clear", "Glass clear"),
+    ("vibrancy", "Vibrancy"),
+];
+const WINDOWS_BACKDROP_MODES: &[(&str, &str)] = &[
+    ("mica", "Mica"),
+    ("mica_light", "Mica clair"),
+    ("mica_dark", "Mica sombre"),
+    ("tabbed", "Tabbed"),
+    ("tabbed_light", "Tabbed clair"),
+    ("tabbed_dark", "Tabbed sombre"),
+    ("acrylic", "Acrylique"),
+    ("blur", "Flou"),
+];
+
 pub const ACCENTS: [(&str, Color32); 4] = [
     ("Bleu", Color32::from_rgb(59, 130, 246)),
     ("Violet", Color32::from_rgb(139, 92, 246)),
@@ -2267,9 +2283,15 @@ impl FinderApp {
             pyegui_core::shell::Background::None => ("none", "none".to_owned()),
         };
         let (kind, current) = if look.image_wanted && kind != "image" { ("image", "image".to_owned()) } else { (kind, current) };
-        let mut modes: Vec<PropOption> = [("liquid_glass", "Glass"), ("liquid_glass_clear", "Glass clear"), ("vibrancy", "Vibrancy")]
+        let backdrop_modes = if cfg!(target_os = "macos") {
+            MACOS_BACKDROP_MODES
+        } else if cfg!(target_os = "windows") {
+            WINDOWS_BACKDROP_MODES
+        } else {
+            &[]
+        };
+        let mut modes: Vec<PropOption> = backdrop_modes
             .iter()
-            .filter(|(id, _)| cfg!(target_os = "macos") || *id == current)
             .map(|(id, label)| PropOption { id: (*id).into(), label: (*label).into(), color: None })
             .collect();
         modes.push(PropOption { id: "image".into(), label: "Image".into(), color: None });
@@ -2561,8 +2583,12 @@ impl FinderApp {
                 look.image_wanted = value == "image";
                 if value == "image" {
                     let current = look.shell.get("background").and_then(|v| v.as_str()).unwrap_or("").to_owned();
-                    let known = ["liquid_glass", "liquid_glass_clear", "vibrancy", "none", ""];
-                    let path = if known.contains(&current.as_str()) { self.selected.iter().next().filter(|p| is_image(p)).map(|p| p.display().to_string()).unwrap_or_default() } else { current };
+                    let is_backdrop = pyegui_core::shell::BACKDROPS.contains(&current.as_str());
+                    let path = if is_backdrop || current == "none" || current.is_empty() {
+                        self.selected.iter().next().filter(|p| is_image(p)).map(|p| p.display().to_string()).unwrap_or_default()
+                    } else {
+                        current
+                    };
                     look.shell.insert("background".into(), serde_json::json!(if path.is_empty() { "none".to_owned() } else { path }));
                 } else {
                     look.shell.insert("background".into(), serde_json::json!(value));
