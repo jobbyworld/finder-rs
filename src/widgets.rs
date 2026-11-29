@@ -175,6 +175,9 @@ unsafe fn dnd_drag_source(
 /// Draws update_func in a frame that lights up when something is dragged over it.
 /// Returns the payload of the dnd_drag_source dropped on it this frame, or None.
 ///
+/// Keyword args:
+///     frame (bool): draw the group's frame around the drop zone. Default is True
+///
 /// Example::
 ///
 ///     basket = []
@@ -185,9 +188,18 @@ unsafe fn dnd_drag_source(
 ///         if dropped is not None:
 ///             basket.append(dropped)
 #[pyfunction]
-unsafe fn dnd_drop_zone(py: Python<'_>, update_fun: Bound<'_, PyAny>) -> PyResult<Option<Py<PyAny>>> {
+#[pyo3(signature = (update_fun, frame=true))]
+unsafe fn dnd_drop_zone(
+    py: Python<'_>,
+    update_fun: Bound<'_, PyAny>,
+    frame: bool,
+) -> PyResult<Option<Py<PyAny>>> {
     let ui = current_ui(&UI)?;
-    let frame = egui::Frame::group(ui.style());
+    let frame = if frame {
+        egui::Frame::group(ui.style())
+    } else {
+        egui::Frame::NONE
+    };
     let (response, payload) =
         ui.dnd_drop_zone::<DndPayload, _>(frame, |ui| run_nested_update_func(ui, update_fun));
     response.inner?;

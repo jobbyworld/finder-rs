@@ -172,10 +172,14 @@ for i, fruit in enumerate(fruits):
 ```
 
 
-## `dnd_drop_zone(update_fun)`
+## `dnd_drop_zone(update_fun, frame=True)`
 
 Draws update_func in a frame that lights up when something is dragged over it.
 Returns the payload of the dnd_drag_source dropped on it this frame, or None.
+
+**Keyword args**
+
+- `frame` (bool): draw the group's frame around the drop zone. Default is True
 
 **Example:**
 

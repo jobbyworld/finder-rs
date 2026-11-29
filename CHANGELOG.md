@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `dnd_drop_zone(..., frame=False)` draws a drop target without a group outline.
 - egui 0.37: new `range_float(...)` / `range_int(...)` two-handle sliders and `aligned(...)` nine-point corner/content alignment. `Response` now exposes `container_hovered`, `container_clicked`, `container_secondary_clicked`, `contains_pointer`, `enabled` and `visible`.
 - finder-rs: the option "Recharger si la feuille change" (Appearance panel, group "Feuille de style", kept between runs) reads the current style sheet again when its file is written (looked at twice a second, main window only), to edit a sheet by hand and see it at once. The columns separators of `FileListView` and `FileTreeView` now come from the token `grid.column_line` (they were drawn from the stroke of the widgets).
 - finder-rs: the dock follows the tokens `layout.dock.margin`, `gap`, `inner_margin` and `rounding` (what the sheet does not give comes from `pane_margin` and `unified_gap` of its "app" section), and the Appearance panel saves the shown values to a style sheet (rows `Nom de la feuille` and `Enregistrer`), like `finder.py`. The Appearance panel also has the outline (color and width) of the active and of the inactive tabs of the dock (`tabs.active_stroke`, `tabs.inactive_stroke`, saved to the sheet), and the color chosen for the dock sheet is used when drawing.
