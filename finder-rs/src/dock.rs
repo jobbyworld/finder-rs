@@ -367,28 +367,16 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
         // the gap between two panes (and around the dock) is the unified gap: the sheet fills its tile
         let area = full_area;
         // the sheet is laid down under what is drawn, once the header of the columns (if any) is known.
-        // A folder with its title shown: the active tab, the header and the view are one sheet. Without
-        // a title the header is transparent (the tint of the bands) until the rows scroll under it: then
-        // it takes the sheet, which hides them
+        // The column header stays on the pane sheet; only the tag header is left clear.
         let slot = ui.painter().add(egui::Shape::Noop);
-        let band_key = egui::Id::unique(pyegui_core::columns::HEADER_BAND);
-        let scrolled_key = egui::Id::unique(pyegui_core::columns::HEADER_SCROLLED);
         ui.ctx().data_mut(|d| {
-            d.remove::<egui::Rect>(band_key);
             d.remove::<egui::Rect>(egui::Id::unique(crate::app::TAG_BAND));
-            d.remove::<bool>(scrolled_key);
         });
         let result = self.pane_content(ui, pane);
-        let band = ui.ctx().data(|d| d.get_temp::<egui::Rect>(band_key)).filter(|_| matches!(*pane, Pane::Central(_)));
-        let scrolled = ui.ctx().data(|d| d.get_temp::<bool>(scrolled_key)).unwrap_or(false);
         let titled = self.titled.contains(&tile);
         // the header of a tag, above the header of the columns, is left clear with it
         let tag_band = ui.ctx().data(|d| d.get_temp::<egui::Rect>(egui::Id::unique(crate::app::TAG_BAND))).filter(|_| matches!(*pane, Pane::Central(_)) && !titled);
-        let cleared = band.filter(|_| !titled && !scrolled);
-        let cleared = match (cleared, tag_band) {
-            (Some(b), Some(t)) => Some(b.union(t)),
-            (b, t) => b.or(t),
-        };
+        let cleared = tag_band;
         let rects: Vec<egui::Rect> = match cleared {
             Some(b) => {
                 let k = ui.ctx().pixels_per_point();
