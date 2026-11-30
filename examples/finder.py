@@ -189,6 +189,7 @@ from pyegui import (
     set_min_width,
     set_width,
     slider_int,
+    scope,
     sidebar_section,
     small,
     small_button_clicked,
@@ -1987,6 +1988,7 @@ EMOJIS = {
 KINDS = {
     ".py": "Python script",
     ".rs": "Rust source",
+    ".pq": "Power Query source",
     ".md": "Markdown",
     ".txt": "Plain text",
     ".rst": "reStructuredText",
@@ -2129,9 +2131,20 @@ blue_folders = Bool(not MACOS)  # Windows: the folders in the blue of the Finder
 BACKGROUND_TYPES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
 LAYOUT_REGIONS = ("sidebar", "topbar", "bottombar", "dock")  # the regions of the layout that the panel changes
 SHELL_KEYS = ("background", "window_shadow", "tint", "opacity", "blur", "luminance", "contrast", "saturation", "transparency", "controls_offset")
-REGION_KEYS = ("margin", "outline_shown", "outline_width", "outline_color", "rounding", "sheet", "gap", "inner_margin")
+TAB_REGION_KEYS = ("tab_radius", "tab_outline")
+REGION_KEYS = ("margin", "outline_shown", "outline_width", "outline_color", "rounding", "sheet", "gap", "inner_margin") + TAB_REGION_KEYS
 EFFECTS = ("opacity", "blur", "luminance", "contrast", "saturation", "transparency")
 BACKDROP_MODES = (("liquid_glass", "Glass"), ("liquid_glass_clear", "Glass clear"), ("vibrancy", "Vibrancy"))
+WINDOWS_BACKDROP_MODES = (
+    ("mica", "Mica"),
+    ("mica_light", "Mica clair"),
+    ("mica_dark", "Mica sombre"),
+    ("tabbed", "Tabbed"),
+    ("tabbed_light", "Tabbed clair"),
+    ("tabbed_dark", "Tabbed sombre"),
+    ("acrylic", "Acrylique"),
+    ("blur", "Flou"),
+)
 
 
 def unit(color):
@@ -2200,6 +2213,13 @@ class Look:
             for r in LAYOUT_REGIONS:
                 if isinstance(saved["regions"].get(r), dict):
                     self.regions[r] = {k: v for k, v in saved["regions"][r].items() if k in REGION_KEYS}
+        dock_values = self.regions["dock"]
+        if "tab_radius" in dock_values and (
+            isinstance(dock_values["tab_radius"], bool) or not isinstance(dock_values["tab_radius"], (int, float))
+        ):
+            dock_values.pop("tab_radius")
+        if dock_values.get("tab_outline") not in ("separate", "joined"):
+            dock_values.pop("tab_outline", None)
         for i, value in enumerate(saved.get("outline") or []):
             if i < 2 and numbers(value, 4):
                 r, g, b, a = value
@@ -2215,7 +2235,20 @@ class Look:
 
 looks = [Look(False), Look(True)]
 font_choice = {"ui": Int(0), "terminal": Int(0)}  # the index in installed_fonts(), 0 for the default font
-font_sizes = {"ui": Float(14.0), "terminal": Float(13.0)}
+font_sizes = {
+    "ui": Float(14.0),
+    "terminal": Float(13.0),
+    "files": Float(14.0),
+    "tabs": Float(14.0),
+    "section": Float(13.0),
+    "breadcrumb": Float(14.0),
+    "info": Float(12.0),
+}
+list_icon_size = Float(16.0)  # the side of the icons of the list view
+tree_icon_size = Float(16.0)
+icon_view_size = Float(56.0)
+list_icon_set = Bool(False)  # the user chose it, else the style sheet decides
+font_overrides = {which: Bool(False) for which in ("files", "tabs", "section", "breadcrumb", "info")}
 accent_custom = Bool(False)  # the accent is the color of the picker, not one of ACCENTS
 accent_rgb = RGB(*unit((0x3B, 0x82, 0xF6)))
 term_opacity = Float(0.2)  # how opaque the background of the terminals is, 1 is opaque
@@ -2845,6 +2878,23 @@ def apply_style():
     else:
         ctx.set_accent(accent)
     apply_style_sheet(ctx)
+    # Independent overrides are optional: with no override, leave the style sheet's token unchanged.
+    for theme_name in ("light", "dark"):
+        tokens = {}
+        if font_overrides["files"].value:
+            tokens["files.name_size"] = font_sizes["files"].value
+        if font_overrides["tabs"].value:
+            tokens["tabs.font_size"] = font_sizes["tabs"].value
+            tokens["pill_tabs.font_size"] = font_sizes["tabs"].value
+        if font_overrides["section"].value:
+            tokens["section.font_size"] = font_sizes["section"].value
+        if font_overrides["breadcrumb"].value:
+            tokens["path.breadcrumb_size"] = font_sizes["breadcrumb"].value
+        if list_icon_set.value:
+            tokens["files.list_icon_size"] = list_icon_size.value
+            tokens["files.tree_icon_size"] = tree_icon_size.value
+        if tokens:
+            ctx.set_style_tokens(theme_name, tokens)
     apply_layout_tokens(ctx)
     look = current_look()
     changes = {}
@@ -2876,7 +2926,12 @@ def apply_layout_tokens(ctx):
         theme_name = "dark" if dark else "light"
         tokens = (style_sheet(sheet_name.value) or {}).get(theme_name) or {}
         given = {}
-        for key, value in (("layout.dock.gap", app("unified_gap")), ("layout.dock.margin", app("unified_gap")), ("layout.dock.inner_margin", app("pane_margin"))):
+        for key, value in (
+            ("layout.dock.gap", app("unified_gap")),
+            ("layout.dock.margin", app("unified_gap")),
+            ("layout.dock.inner_margin", app("pane_margin")),
+            ("layout.dock.rounding", app("dock_rounding")),
+        ):
             if key not in tokens and "layout." + key.split(".")[2] not in tokens:
                 given[key] = value
         if given:
@@ -2891,9 +2946,21 @@ def apply_user_values(ctx):
     # between the boxes the window is seen (the background of macshell), not the panel color of the theme, which
     # would draw a rectangle around each box
     ctx.set_layout(merge=True, background=(0, 0, 0, 0), **{r: None for r in LAYOUT_REGIONS})
-    rules = {r: dict(v) for r, v in look.regions.items() if v}
+    rules = {
+        r: {k: v for k, v in values.items() if k not in TAB_REGION_KEYS}
+        for r, values in look.regions.items()
+        if any(k not in TAB_REGION_KEYS for k in values)
+    }
     if rules:
         ctx.set_layout(merge=True, **rules)
+    dock_values = look.regions["dock"]
+    tab_tokens = {}
+    if "tab_radius" in dock_values:
+        tab_tokens["tabs.radius"] = float(dock_values["tab_radius"])
+    if "tab_outline" in dock_values:
+        tab_tokens["tabs.outline"] = dock_values["tab_outline"]
+    if tab_tokens:
+        ctx.set_style_tokens("dark" if look.dark else "light", tab_tokens)
 
 
 def apply_dock_style():
@@ -2901,6 +2968,8 @@ def apply_dock_style():
     look = current_look()
     dock.reset_style()
     dock.set_style(
+        tab_bar_height=TOP_H,
+        tab_title_spacing=10,
         tab_style="pill" if pill_tabs.value else "classic",
         resize_stroke=(1, (0, 0, 0, 0)),
     )
@@ -2949,6 +3018,57 @@ def font_path(which):
     return fonts[index - 1][1] if 0 < index <= len(fonts) else None
 
 
+def effective_body_size():
+    """the effective size of TextStyle::Body after the theme and style sheet"""
+    theme_name = "dark" if current_look().dark else "light"
+    fonts = context[0].style_snapshot(theme_name).get("fonts", {})
+    body = fonts.get("Body")
+    if isinstance(body, (list, tuple)) and body:
+        if isinstance(body[0], (int, float)):
+            return float(body[0])
+    return font_sizes["ui"].value
+
+
+def snapshot_font_size(snapshot, font_name, fallback=("Body",)):
+    """a text-style size, with named fallbacks"""
+    fonts = snapshot.get("fonts", {})
+    for name in (font_name,) + fallback:
+        value = fonts.get(name)
+        if isinstance(value, (list, tuple)) and value:
+            if isinstance(value[0], (int, float)):
+                return float(value[0])
+    return font_sizes["ui"].value
+
+
+def effective_override_size(which):
+    """the currently effective size of an independent Finder text element"""
+    snapshot = context[0].style_snapshot("dark" if current_look().dark else "light")
+    if which == "files":
+        value = snapshot.get("files", {}).get("name_size")
+        if isinstance(value, (int, float)):
+            return float(value)
+        return snapshot_font_size(snapshot, "Body")
+    if which == "tabs":
+        group = snapshot.get("pill_tabs" if pill_tabs.value else "tabs", {})
+        value = group.get("font_size")
+        if isinstance(value, (int, float)):
+            return float(value)
+        return snapshot_font_size(snapshot, "Button")
+    if which == "section":
+        value = snapshot.get("section", {}).get("font_size")
+        if isinstance(value, (int, float)):
+            return float(value)
+        return snapshot_font_size(snapshot, "Small", ("Body",))
+    if which == "breadcrumb":
+        value = snapshot.get("path", {}).get("breadcrumb_size")
+        if isinstance(value, (int, float)):
+            return float(value)
+        return snapshot_font_size(snapshot, "Body")
+    if which == "info":
+        return effective_body_size()
+    return font_sizes["ui"].value
+
+
 def layer_fill(index):
     """the fill the user chose for the inactive tabs (the sheet of the bars), None while it has the one of the style"""
     sheet = current_look().regions["topbar"].get("sheet") if index == 1 else None
@@ -2963,7 +3083,15 @@ def rgba_of_hex(text):
 def apply_look():
     """the style and the shell follow the choices of the panel; run at every frame, it acts when one changed"""
     look = current_look()
-    fonts = (font_choice["ui"].value, font_choice["terminal"].value, round(font_sizes["ui"].value, 1), round(font_sizes["terminal"].value, 1))
+    fonts = (
+        font_choice["ui"].value,
+        font_choice["terminal"].value,
+        round(font_sizes["ui"].value, 1),
+        round(font_sizes["terminal"].value, 1),
+        *(font_overrides[which].value for which in ("files", "tabs", "section", "breadcrumb", "info")),
+        *(round(font_sizes[which].value, 1) for which in ("files", "tabs", "section", "breadcrumb", "info")),
+        list_icon_set.value, round(list_icon_size.value), round(tree_icon_size.value),
+    )
     wanted = (look.dark, theme.value, glass.value, accent_value(), pill_tabs.value, fonts, look.style_signature(), sheet_name.value)
     restyled = wanted != look_applied["style"]
     if restyled:
@@ -3031,17 +3159,25 @@ def save_to_sheet():
                 tokens[f"layout.{region}.outline_width"] = float(lv["outline_width"])
                 tokens[f"layout.{region}.outline_color"] = lv["outline_color"]
                 tokens[f"layout.{region}.outline_shown"] = bool(lv["outline_shown"])
-                tokens[f"layout.{region}.rounding"] = float(lv["rounding"])
             else:
                 tokens["layout.dock.gap"] = float(lv.get("gap", 4.0))
                 tokens["layout.dock.inner_margin"] = float(lv.get("inner_margin", 8.0))
+            tokens[f"layout.{region}.rounding"] = float(lv["rounding"])
             if lv.get("sheet"):
                 tokens[f"layout.{region}.sheet"] = lv["sheet"]
             else:
                 tokens.pop(f"layout.{region}.sheet", None)
+        tab_style = ctx.style_snapshot(side)["tabs"]
+        tokens["tabs.radius"] = float(tab_style["radius"])
+        tokens["tabs.outline"] = tab_style["outline"]
         other = data.setdefault("light" if side == "dark" else "dark", {})  # the shape of the boxes is the same in both
         for key, value in tokens.items():
-            if key == "shell.controls.offset" or key.startswith("layout.dock.") and key.endswith(("margin", "gap", "inner_margin")) or key.endswith((".margin", ".outline_width", ".outline_shown", ".rounding")):
+            if (
+                key == "shell.controls.offset"
+                or key.startswith("layout.dock.") and key.endswith(("margin", "gap", "inner_margin"))
+                or key.endswith((".margin", ".outline_width", ".outline_shown", ".rounding"))
+                or key in ("tabs.radius", "tabs.outline")
+            ):
                 other[key] = value
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -3054,6 +3190,9 @@ def save_to_sheet():
     look.shell.clear()
     for rules in look.regions.values():
         rules.clear()
+    other_look = looks[0 if look.dark else 1]
+    for key in ("rounding", "tab_radius", "tab_outline"):
+        other_look.regions["dock"].pop(key, None)
     sheet_name.value = name
     look_applied["style"] = None
     save_status.value = f"Feuille enregistrée: {name}"
@@ -3086,10 +3225,25 @@ def look_properties():
     if not MACOS:
         add("blue", "Dossiers bleus", general, "bool", blue_folders.value, "Les dossiers de Windows dans le bleu du Finder, pas dans le jaune de l'Explorateur")
     fonts_group = "Polices"
-    add("font.ui", "Police", fonts_group, "choice", str(font_choice["ui"].value), "La police de l'interface", options=font_options)
-    add("font.ui_size", "Taille", fonts_group, "range", str(round(font_sizes["ui"].value)), "La taille des textes de l'interface", min=9, max=24, integer=True, unit=" pt")
-    add("font.terminal", "Terminal", fonts_group, "choice", str(font_choice["terminal"].value), "La police des terminaux", options=font_options)
-    add("font.terminal_size", "Taille du terminal", fonts_group, "range", str(round(font_sizes["terminal"].value)), min=8, max=30, integer=True, unit=" pt")
+    add("font.ui", "Police de l’interface", fonts_group, "choice", str(font_choice["ui"].value), "La police globale de l'interface", options=font_options)
+    add("font.ui_size", "Taille de l’interface", fonts_group, "range", str(round(font_sizes["ui"].value)), "La taille globale des textes de l'interface", min=9, max=24, integer=True, unit=" pt")
+    add("font.terminal", "Police des terminaux", fonts_group, "choice", str(font_choice["terminal"].value), "La police du terminal et de Python", options=font_options)
+    add("text", f"Couleur du texte ({theme_name})", fonts_group, "color", hex_of(rgb_of(look.text)), "La couleur de tous les textes de l'interface dans ce thème")
+    add("font.terminal_size", "Taille du terminal", fonts_group, "range", str(round(font_sizes["terminal"].value)), "La taille des caractères dans les terminaux", min=8, max=30, integer=True, unit=" pt")
+    independent = {
+        "files": ("Taille des noms de fichiers", "Taille des noms de fichiers", 10, 24),
+        "tabs": ("Taille des titres d’onglets", "Taille des titres d’onglets", 9, 24),
+        "section": ("Taille des titres de section", "Taille des titres de section", 9, 24),
+        "breadcrumb": ("Taille du fil d’Ariane", "Taille du fil d’Ariane", 9, 24),
+        "info": ("Taille des informations", "Taille des informations des barres du bas", 9, 20),
+    }
+    for which, (override_name, size_name, minimum, maximum) in independent.items():
+        add(f"font.{which}_override", override_name, fonts_group, "bool", "1" if font_overrides[which].value else "0", "Personnaliser indépendamment; désactivé conserve la feuille de style")
+        if font_overrides[which].value:
+            add(f"font.{which}_size", size_name, fonts_group, "range", str(round(font_sizes[which].value)), "Dimension indépendante", min=minimum, max=maximum, integer=True, unit=" pt")
+    add("files.tree_icon_size", "Icônes de l’arbre", "Fichiers", "range", str(round(tree_icon_size.value)), "La taille des icônes de la vue en arbre", min=12, max=64, integer=True, unit=" px")
+    add("files.list_icon_size", "Icônes de la liste", "Fichiers", "range", str(round(list_icon_size.value)), "La taille des icônes de la vue en liste", min=12, max=64, integer=True, unit=" px")
+    add("files.icon_view_size", "Icônes de la vue en icônes", "Fichiers", "range", str(round(icon_view_size.value)), "La taille des icônes de la vue en icônes", min=16, max=256, integer=True, unit=" px")
     ctx = context[0]
     v = ctx.shell_values()
     back = f"Fond ({theme_name})"
@@ -3097,7 +3251,8 @@ def look_properties():
     current = v["background"] if kind == "backdrop" else kind  # a backdrop name, "image" or "none"
     if look.image_wanted and kind != "image":
         current, kind = "image", "image"  # chosen, but there is no picture yet: the field of its path is shown
-    modes = [dict(id=name, label=label) for name, label in BACKDROP_MODES if MACOS or name == current]
+    backdrop_modes = BACKDROP_MODES if MACOS else WINDOWS_BACKDROP_MODES if sys.platform == "win32" else ()
+    modes = [dict(id=name, label=label) for name, label in backdrop_modes]
     modes += [dict(id="image", label="Image"), dict(id="none", label="Aucun")]
     add("shell.background", "Fond", back, "choice", current, "shell.background : la vitre du système, une image ou rien", options=modes)
     if kind == "image":
@@ -3135,17 +3290,33 @@ def look_properties():
     dock_group = f"Dock ({theme_name})"
     dv = ctx.layout_values("dock")
     m = dv.get("margin")
+    dock_values = look.regions["dock"]
+    tab_style = ctx.style_snapshot("dark" if look.dark else "light")["tabs"]
     add("dock.margin", "Marge autour du dock", dock_group, "range", f"{float(max(m) if m else dv.get('gap', 8.0)):.0f}", "layout.dock.margin", min=0, max=40, integer=True, unit=" pt")
     add("dock.gap", "Écart entre les panes", dock_group, "range", f"{float(dv.get('gap', 4.0)):.0f}", "layout.dock.gap", min=0, max=20, integer=True, unit=" pt")
-    add("dock.inner_margin", "Trait du pane au contenu", dock_group, "range", f"{float(dv.get('inner_margin', 8.0)):.0f}", "layout.dock.inner_margin", min=0, max=30, integer=True, unit=" pt")
+    add("dock.rounding", "Rayon des panes du dock", dock_group, "range", f"{float(dv['rounding']):.0f}", "layout.dock.rounding : rayon commun des panes", min=0, max=40, integer=True, unit=" pt")
+    add("dock.inner_margin", "Marge intérieure du pane", dock_group, "range", f"{float(dv.get('inner_margin', 8.0)):.0f}", "layout.dock.inner_margin : espace entre le contour et le contenu (padding)", min=0, max=30, integer=True, unit=" pt")
+    tab_radius = dock_values.get("tab_radius", tab_style["radius"])
+    add("dock.tab_radius", "Rayon des onglets", dock_group, "range", f"{float(tab_radius):.0f}", "tabs.radius", min=0, max=40, integer=True, unit=" pt")
+    tab_outline = dock_values.get("tab_outline", tab_style["outline"])
+    add(
+        "dock.tab_outline",
+        "Contour des onglets",
+        dock_group,
+        "choice",
+        tab_outline,
+        "tabs.outline : contour droit séparé ou contour arrondi joint au pane",
+        options=[
+            dict(id="separate", label="Bord droit (séparé)"),
+            dict(id="joined", label="Bord arrondi (joint au pane)"),
+        ],
+    )
     add("sheet.dock", "Contenu du dock", dock_group, "color", dv.get("sheet") or "#00000000", "layout.dock.sheet", alpha=True)
     outlines = f"Contours ({theme_name})"
     for k, name in enumerate(("Contour actif", "Contour inactif")):
         add(f"outline.{k}", name, outlines, "color", hex_of(look.outline[k].to_tuple(), True), alpha=True)
         add(f"outline_width.{k}", "Épaisseur " + ("active" if k == 0 else "inactive"), outlines, "range", str(look.outline_width[k].value), min=0, max=6, unit=" pt")
-    text = f"Texte ({theme_name})"
-    add("text", "Texte", text, "color", hex_of(rgb_of(look.text)))
-    add("reset", "Par défaut", text, "action", "", "Remet le fond, les boîtes, les contours et le texte de ce thème", label="Rétablir ce thème")
+    add("reset", "Par défaut", outlines, "action", "", "Remet le fond, les boîtes, les contours et le texte de ce thème", label="Rétablir ce thème")
     saving = "Feuille de style"
     add("save.name", "Nom de la feuille", saving, "text", save_name.value or sheet_name.value, "Le fichier de examples/style_sheets (thème actuel seulement)", hint="Nom")
     add("save.go", "Enregistrer", saving, "action", "", "Écrit les valeurs montrées comme jetons de la feuille", label="Enregistrer dans la feuille")
@@ -3177,11 +3348,30 @@ def apply_look_change(change):
         font_choice[id.split(".")[1]].value = int(value)
     elif id in ("font.ui_size", "font.terminal_size"):
         font_sizes[id.split(".")[1].replace("_size", "")].value = float(value)
+    elif id == "files.tree_icon_size":
+        tree_icon_size.value = float(value)
+        list_icon_set.value = True
+    elif id == "files.icon_view_size":
+        icon_view_size.value = float(value)
+    elif id == "files.list_icon_size":
+        list_icon_size.value = float(value)
+        list_icon_set.value = True
+    elif id.endswith("_override") and id.startswith("font."):
+        which = id[len("font."):-len("_override")]
+        if which in font_overrides:
+            enabled = value == "1"
+            if enabled and not font_overrides[which].value:
+                font_sizes[which].value = effective_override_size(which)
+            font_overrides[which].value = enabled
+    elif id.startswith("font.") and id.endswith("_size"):
+        which = id[len("font."):-len("_size")]
+        if which in font_sizes:
+            font_sizes[which].value = float(value)
     elif id == "shell.background":
         look.image_wanted = value == "image"
         if value == "image":
             path = look.shell.get("background", "")
-            if path in [m for m, _ in BACKDROP_MODES] + ["none", ""]:
+            if path in [m for m, _ in BACKDROP_MODES + WINDOWS_BACKDROP_MODES] + ["none", ""]:
                 path = chosen_image(look)
             if path:
                 set_user_shell(background=path)
@@ -3216,6 +3406,13 @@ def apply_look_change(change):
                 look.regions[region].pop("sheet", None)
             else:
                 look.regions[region]["sheet"] = value if len(value) == 9 else value + "ff"
+    elif id in ("dock.rounding", "dock.tab_radius"):
+        key = "rounding" if id == "dock.rounding" else "tab_radius"
+        for theme_look in looks:
+            theme_look.regions["dock"][key] = float(value)
+    elif id == "dock.tab_outline":
+        for theme_look in looks:
+            theme_look.regions["dock"]["tab_outline"] = value
     elif id.startswith("dock."):
         look.regions["dock"][id[5:]] = float(value)
     elif id == "save.name":
@@ -3234,6 +3431,7 @@ def apply_look_change(change):
     elif id == "reset":
         look.reset()
         context[0].set_shell(reset=True)
+        look_applied["style"] = None
     elif id == "terminal.opacity":
         term_opacity.value = float(value) / 100
 
@@ -3292,7 +3490,25 @@ def snapshot():
         "meta_columns": list(meta_columns),
         "meta_seen": list(meta_seen),
         "looks": [look.to_dict() for look in looks],
-        "fonts": {"ui": font_choice["ui"].value and font_path("ui"), "terminal": font_choice["terminal"].value and font_path("terminal"), "ui_size": font_sizes["ui"].value, "terminal_size": font_sizes["terminal"].value},
+        "fonts": {
+            "ui": font_choice["ui"].value and font_path("ui"),
+            "terminal": font_choice["terminal"].value and font_path("terminal"),
+            "ui_size": font_sizes["ui"].value,
+            "terminal_size": font_sizes["terminal"].value,
+            "files_size": font_sizes["files"].value,
+            "tabs_size": font_sizes["tabs"].value,
+            "section_size": font_sizes["section"].value,
+            "breadcrumb_size": font_sizes["breadcrumb"].value,
+            "info_size": font_sizes["info"].value,
+            "files_override": font_overrides["files"].value,
+            "tabs_override": font_overrides["tabs"].value,
+            "section_override": font_overrides["section"].value,
+            "breadcrumb_override": font_overrides["breadcrumb"].value,
+            "info_override": font_overrides["info"].value,
+            "list_icon_size": list_icon_size.value if list_icon_set.value else None,
+            "tree_icon_size": tree_icon_size.value,
+            "icon_view_size": icon_view_size.value,
+        },
         "accent_custom": "#%02x%02x%02x" % rgb_of(accent_rgb) if accent_custom.value else None,
         "terminal_opacity": term_opacity.value,
         "tag_tree_folded": tag_tree.folded,
@@ -3357,6 +3573,21 @@ def restore(saved):
             size = fonts.get(which + "_size")
             if isinstance(size, (int, float)):
                 font_sizes[which].value = float(size)
+        icon = fonts.get("list_icon_size")
+        if isinstance(icon, (int, float)):
+            list_icon_size.value = float(min(64, max(12, icon)))
+            list_icon_set.value = True
+        for holder, key, low, high in ((tree_icon_size, "tree_icon_size", 12, 64), (icon_view_size, "icon_view_size", 16, 256)):
+            value = fonts.get(key)
+            if isinstance(value, (int, float)):
+                holder.value = float(min(high, max(low, value)))
+        for which in ("files", "tabs", "section", "breadcrumb", "info"):
+            size = fonts.get(which + "_size")
+            if isinstance(size, (int, float)):
+                font_sizes[which].value = float(size)
+            override = fonts.get(which + "_override")
+            if isinstance(override, bool):
+                font_overrides[which].value = override
     custom = saved.get("accent_custom")
     if isinstance(custom, str) and len(custom) == 7 and custom.startswith("#"):
         try:
@@ -3590,17 +3821,13 @@ def create_tag_path(parts):
     return parent
 
 
-# the tags of the store as Tags objects of pyegui: tag_tree_view in the sidebar, tags_edit in the
-# preview. A tag is a path of names, "Work/Invoice"; the store keeps the ids, the colors and the items
+# the tags of the store as Tags objects of pyegui: tag_tree_view in the sidebar and tags_edit in the
+# Tags pane. A tag is a path of names, "Work/Invoice"; the store keeps the ids, the colors and the items
 
 library = Tags()  # every tag of the store, in its color
 library_state = {"version": -1, "ids": {}, "counts": {}}  # path -> id, path -> items tagged
 tags_pane_tree = TagTreeView()  # the tree of the tags pane: its own folded levels
 tag_tree = TagTreeView()  # the tags of the sidebar: the levels folded and the one selected
-item_tags = Tags()  # the own tags of the item of the preview
-item_tags_of = {"path": None, "version": -1}
-
-
 def sync_library():
     """library, the ids of its paths and the counts, read again when the store changed"""
     if library_state["version"] == tags.version:
@@ -3650,38 +3877,6 @@ def tags_tree():
         tag_filter.value = ids[clicked]
         deselect()
     store_colors(library)
-
-
-def edit_own_tags(path, **widget):
-    """the own tags of an item in a tags_edit: Enter adds one (made with its levels when new), the
-    cross removes it, the right click recolors a level; written to the store at once. The preview
-    and the Tags cell of the selected row of the tree share it"""
-    sync_library()
-    ids = library_state["ids"]
-    if item_tags_of["path"] != path or item_tags_of["version"] != tags.version:
-        own = tags.own(path)
-        item_tags.tags = [p for p, i in ids.items() if i in own]
-        item_tags.colors = library.colors
-        item_tags_of.update(path=path, version=tags.version)
-    before = set(item_tags.tags)
-    if tags_edit(item_tags, suggestions=list(ids), **widget):
-        now = set(item_tags.tags)
-        for added in now - before:
-            tags.tag(path, create_tag_path(split_tag_path(added)))
-        for removed in before - now:
-            if removed in ids:
-                tags.untag(path, ids[removed])
-        store_colors(item_tags)
-
-
-def item_tags_ui(path):
-    """the tags of the item of the preview: its own ones to edit, then those of its folders"""
-    edit_own_tags(path, hint_text="Ajouter un tag", field_width=140, id="preview")
-    inherited = ["/".join(tag_path(tag["id"])) for tag, how in tags_of(path) if how == "folder"]
-    if inherited:
-        add_space(4)
-        weak("Hérités des dossiers")
-        tags_edit(Tags(inherited, colors=library.colors), editable=False, max_visible=6, muted=inherited, id="inherited")
 
 
 TAGS_COLUMN = 200  # the width of the Tags column of the tree
@@ -4625,7 +4820,16 @@ def sidebar_bottom():
         image(svg("drive"), size=16, tint=icon_tint())
         weak(f"{usage.free / 1e9:.0f} Go libres")
 
-    horizontal_centered(row)
+    def draw():
+        horizontal_centered(row)
+
+    if font_overrides["info"].value:
+        def scaled():
+            set_text_scale(font_sizes["info"].value / effective_body_size())
+            draw()
+        scope(scaled)
+    else:
+        draw()
 
 
 def theme_control():
@@ -5108,7 +5312,7 @@ def is_pdf(path):
 
 # the source files shown by the viewer of the central view, with their colors (code_view)
 CODE_EXTENSIONS = {".py", ".pyw", ".js", ".mjs", ".cjs", ".ts", ".rs", ".ps1", ".psm1", ".sh", ".bash", ".zsh",
-                   ".sql", ".json", ".jsonc", ".toml", ".yaml", ".yml", ".ini", ".cfg", ".xml", ".html", ".htm",
+                   ".pq", ".sql", ".json", ".jsonc", ".toml", ".yaml", ".yml", ".ini", ".cfg", ".xml", ".html", ".htm",
                    ".css", ".scss", ".c", ".h", ".cpp", ".hpp", ".cc", ".cs", ".java", ".kt", ".go", ".rb", ".php",
                    ".swift", ".lua", ".r", ".bat", ".cmd", ".tsx", ".jsx", ".vue", ".rst", ".feature", ".txt", ".log", ".csv", ".env"}
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".ico", ".tif", ".tiff"}
@@ -5997,8 +6201,10 @@ def content():
             ]
             + meta_extra_columns(LIST_COLUMNS),
             context_menu=view_menu,
+            row_height=max(24, round(list_icon_size.value) + 8),
         )
     else:
+        files_icons.icon_size = icon_view_size.value
         file_icon_view(files_icons, badges=tag_badges, context_menu=view_menu)
     after_view(v)
     scroll_target.value = ""  # scrolled once, the user can scroll away
@@ -6044,10 +6250,6 @@ def preview():
             end_row()
 
     grid("info", rows, num_columns=2, spacing=(12, 6))
-    add_space(8)
-    small("Tags")
-    item_tags_ui(item["path"])
-    add_space(8)
 
     suffix = item["path"].suffix.lower()
     if suffix == ".pdf":
@@ -7749,7 +7951,13 @@ def path_bar():
     def right():
         # in reading order, placed against the right edge: the count, the theme, the dock toggle
         if with_text:
-            weak(text)
+            if font_overrides["info"].value:
+                def status_text():
+                    set_text_scale(font_sizes["info"].value / effective_body_size())
+                    weak(text)
+                scope(status_text)
+            else:
+                weak(text)
             add_space(4)
         # light, dark or the theme of the system
         theme_control()
@@ -8681,7 +8889,8 @@ def make_dock():
 def dock_options():
     return dict(
         tab_menu=tab_menu,
-        tab_bar_height=26,
+        tab_bar_height=TOP_H,
+        tab_title_spacing=10,
         pane_stroke=app("edge"),
         active_tab_stroke=app("edge"),
         inactive_tab_stroke=app("edge"),
@@ -8724,7 +8933,7 @@ PER_WINDOW = [
     "reading", "reading_cache", "zoom_pick", "image_state", "pdf_reader", "pdf_query", "pdf_searched",
     "pdf_password", "pdf_dark", "pdf_continuous", "pdf_grid", "pdf_tool", "pdf_thumb_size", "pdf_preview",
     "tree", "files_list", "files_icons", "tree_menu", "shell", "python", "follow_folder", "shell_folder",
-    "tag_tree", "item_tags", "item_tags_of", "pane_requests", "layout_requests", "transfer", "dock", "tab_state",
+    "tag_tree", "pane_requests", "layout_requests", "transfer", "dock", "tab_state",
 ]
 
 # What a tab of folder has of its own, inside a window: the folder and its history, the selection, the view, the
@@ -8779,7 +8988,7 @@ def make_window(folder):
             light=terminal_colors()[0], dark=terminal_colors()[1],
         ),
         "follow_folder": Bool(True), "shell_folder": {"path": folder},
-        "tag_tree": TagTreeView(), "item_tags": Tags(), "item_tags_of": {"path": None, "version": -1},
+        "tag_tree": TagTreeView(),
         "pane_requests": [], "layout_requests": [], "transfer": FileTransfer(), "dock": make_dock(),
         "tab_state": {"current": CENTRAL, "parked": {}},
     }

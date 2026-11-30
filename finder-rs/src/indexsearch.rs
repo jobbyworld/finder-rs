@@ -517,11 +517,16 @@ fn details(row: &Row) -> String {
 }
 
 fn tri_combo(ui: &mut egui::Ui, id: &str, value: &mut Tri) {
-    egui::ComboBox::from_id_salt(id).selected_text(value.label()).show_ui(ui, |ui| {
-        for t in [Tri::Any, Tri::Yes, Tri::No] {
-            ui.selectable_value(value, t, t.label());
-        }
-    });
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(value.label())
+        .popup_style(pyegui_core::popup_style::modifier(
+            pyegui_core::popup_style::Kind::Dropdown,
+        ))
+        .show_ui(ui, |ui| {
+            for t in [Tri::Any, Tri::Yes, Tri::No] {
+                ui.selectable_value(value, t, t.label());
+            }
+        });
 }
 
 pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
@@ -555,11 +560,16 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
         egui::CollapsingHeader::new("Critères").id_salt("index-general").default_open(false).show(ui, |ui| {
             egui::Grid::new("index-grid").num_columns(2).show(ui, |ui| {
                 ui.label("Type");
-                egui::ComboBox::from_id_salt("index-kind").selected_text(f.kind.label()).show_ui(ui, |ui| {
-                    for k in [Kind::All, Kind::Files, Kind::Folders, Kind::Pdf, Kind::Image] {
-                        ui.selectable_value(&mut f.kind, k, k.label());
-                    }
-                });
+                egui::ComboBox::from_id_salt("index-kind")
+                    .selected_text(f.kind.label())
+                    .popup_style(pyegui_core::popup_style::modifier(
+                        pyegui_core::popup_style::Kind::Dropdown,
+                    ))
+                    .show_ui(ui, |ui| {
+                        for k in [Kind::All, Kind::Files, Kind::Folders, Kind::Pdf, Kind::Image] {
+                            ui.selectable_value(&mut f.kind, k, k.label());
+                        }
+                    });
                 ui.end_row();
                 ui.label("Taille min (Mo)");
                 ui.add(egui::DragValue::new(&mut f.min_mb).range(0.0..=100_000.0).speed(0.1));
@@ -572,11 +582,16 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
                 ui.end_row();
                 ui.label("Trier par");
                 ui.horizontal(|ui| {
-                    egui::ComboBox::from_id_salt("index-sort").selected_text(f.sort.label()).show_ui(ui, |ui| {
-                        for s in [Sort::Name, Sort::Size, Sort::Modified, Sort::Pages] {
-                            ui.selectable_value(&mut f.sort, s, s.label());
-                        }
-                    });
+                    egui::ComboBox::from_id_salt("index-sort")
+                        .selected_text(f.sort.label())
+                        .popup_style(pyegui_core::popup_style::modifier(
+                            pyegui_core::popup_style::Kind::Dropdown,
+                        ))
+                        .show_ui(ui, |ui| {
+                            for s in [Sort::Name, Sort::Size, Sort::Modified, Sort::Pages] {
+                                ui.selectable_value(&mut f.sort, s, s.label());
+                            }
+                        });
                     ui.checkbox(&mut f.descending, "décroissant");
                 });
                 ui.end_row();
@@ -642,19 +657,29 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
                 };
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(&def.name).strong());
-                    egui::ComboBox::from_id_salt(("index-meta-op", i)).selected_text(c.op.label(c.ty)).show_ui(ui, |ui| {
-                        for op in MetaOp::for_type(c.ty) {
-                            ui.selectable_value(&mut c.op, *op, op.label(c.ty));
-                        }
-                    });
+                    egui::ComboBox::from_id_salt(("index-meta-op", i))
+                        .selected_text(c.op.label(c.ty))
+                        .popup_style(pyegui_core::popup_style::modifier(
+                            pyegui_core::popup_style::Kind::Dropdown,
+                        ))
+                        .show_ui(ui, |ui| {
+                            for op in MetaOp::for_type(c.ty) {
+                                ui.selectable_value(&mut c.op, *op, op.label(c.ty));
+                            }
+                        });
                     if c.op.needs_value() {
                         if c.ty == MetaType::Choice {
                             let shown = c.text.parse::<i64>().ok().and_then(|id| def.config.label_of(id)).unwrap_or("…").to_owned();
-                            egui::ComboBox::from_id_salt(("index-meta-option", i)).selected_text(shown).show_ui(ui, |ui| {
-                                for o in &def.config.options {
-                                    ui.selectable_value(&mut c.text, o.id.to_string(), &o.label);
-                                }
-                            });
+                            egui::ComboBox::from_id_salt(("index-meta-option", i))
+                                .selected_text(shown)
+                                .popup_style(pyegui_core::popup_style::modifier(
+                                    pyegui_core::popup_style::Kind::Dropdown,
+                                ))
+                                .show_ui(ui, |ui| {
+                                    for o in &def.config.options {
+                                        ui.selectable_value(&mut c.text, o.id.to_string(), &o.label);
+                                    }
+                                });
                         } else {
                             let hint = if c.ty == MetaType::Date { "15/03/2025, 3 derniers mois…" } else { "" };
                             let edit = ui.add(egui::TextEdit::singleline(&mut c.text).hint_text(hint).desired_width(140.0));
@@ -671,15 +696,17 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
             if let Some(i) = remove {
                 f.meta.remove(i);
             }
-            ui.menu_button("+ Ajouter un critère", |ui| {
-                for d in &searchable {
-                    if ui.button(&d.name).clicked() {
-                        let op = MetaOp::for_type(d.ty)[0];
-                        f.meta.push(MetaCriterion { def: d.id, ty: d.ty, op, text: String::new() });
-                        ui.close();
+            egui::containers::menu::MenuButton::new("+ Ajouter un critère")
+                .config(pyegui_core::style::menu_config())
+                .ui(ui, |ui| {
+                    for d in &searchable {
+                        if ui.button(&d.name).clicked() {
+                            let op = MetaOp::for_type(d.ty)[0];
+                            f.meta.push(MetaCriterion { def: d.id, ty: d.ty, op, text: String::new() });
+                            ui.close();
+                        }
                     }
-                }
-            });
+                });
         });
     }
     if go {

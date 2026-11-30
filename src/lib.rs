@@ -130,9 +130,10 @@ impl Context {
     /// The dict has the keys `theme`, `colors` (panel, window, text edit and code backgrounds, links, selection, ...),
     /// `widgets` (for `noninteractive`, `inactive`, `hovered`, `active` and `open`: `fill`, `weak_fill`, `stroke`,
     /// `fg_stroke` (the color of the text and icons), `rounding`, `expansion`), `window` (stroke, rounding, shadows),
-    /// `fonts` (the name of a text style to (size, family)) and `spacing`, `tabs` and `pill_tabs` (the look of the tabs
+    /// `fonts` (the name of a text style to (size, family)), `spacing`, `tabs` and `pill_tabs` (the look of the tabs
     /// of a `Dock` or a `tab_view`: fills, texts, strokes, sizes, `outline` ("separate" or "joined"), `radius`, `foot`,
-    /// `top_gap`, `icon_size`, `close_stroke`, `arrow_hovered_fill`, `arrow_active_fill`; None where the theme decides),
+    /// `top_gap`, `icon_size`, `font_size`, `close_stroke`, `arrow_hovered_fill`, `arrow_active_fill`; None where the theme decides),
+    /// `files.name_size` and `path.breadcrumb_size` (None when not set),
     /// `layout` (the regions whose resize handle has style tokens: `resize_stroke`, `resize_hover_stroke`,
     /// `resize_active_stroke`, None where not given).
     ///
@@ -150,6 +151,7 @@ impl Context {
         };
         let style = self.0.style_of(theme);
         let v = &style.visuals;
+        let dark = theme == egui::Theme::Dark;
         let hex = |c: egui::Color32| format!("#{:02x}{:02x}{:02x}{:02x}", c.r(), c.g(), c.b(), c.a());
         let stroke = |s: egui::Stroke| (s.width, hex(s.color));
         let shadow = |s: egui::Shadow| (s.offset[0], s.offset[1], s.blur, s.spread, hex(s.color));
@@ -241,6 +243,7 @@ impl Context {
             d.set_item("foot", l.foot)?;
             d.set_item("top_gap", l.top_gap)?;
             d.set_item("icon_size", l.icon_size)?;
+            d.set_item("font_size", l.font_size)?;
             // None: the stroke of the widgets of the theme
             d.set_item("close_stroke", l.close_stroke.map(stroke))?;
             // None: the fills of the buttons of the theme
@@ -261,6 +264,16 @@ impl Context {
         d.set_item("chevron_hover_color", hex(g.chevron_hover_color))?;
         d.set_item("chevron_size", g.chevron_size)?;
         out.set_item("grid", d)?;
+
+        let files = PyDict::new(py);
+        files.set_item("name_size", pyegui_core::files::name_size(dark))?;
+        files.set_item("list_icon_size", pyegui_core::files::list_icon_size(dark))?;
+        files.set_item("tree_icon_size", pyegui_core::files::tree_icon_size(dark))?;
+        out.set_item("files", files)?;
+
+        let path = PyDict::new(py);
+        path.set_item("breadcrumb_size", pyegui_core::path::breadcrumb_size(dark))?;
+        out.set_item("path", path)?;
 
         // the titles of the sections of a sidebar (`sidebar_section`)
         let l = pyegui_core::section::look(&style);
@@ -288,7 +301,6 @@ impl Context {
 
         // the tokens given to a context (only the ones that are set): contexts.<context>.<state>.<field>
         let contexts = PyDict::new(py);
-        let dark = theme == egui::Theme::Dark;
         for (name, context) in pyegui_core::context_style::CONTEXTS {
             let states = PyDict::new(py);
             for (index, state) in pyegui_core::context_style::STATES.iter().enumerate() {
@@ -328,7 +340,8 @@ impl Context {
 
     /// Changes any value of the style of a theme by its path, the same paths as the dict of `style_snapshot`
     /// (`colors.panel`, `widgets.hovered.weak_fill`, `widgets.active.stroke`, `window.rounding`, `fonts.Body`,
-    /// `spacing.item_spacing`, `tabs.active_fill`, `pill_tabs.spacing`, `grid.guide_line`, `grid.chevron`, `popups.dropdown_fill`...). The widgets of a context (`menu`, `dropdown`, `sidebar`, `topbar`, `bottombar`, `window`) have their own tokens `<context>.<state>.<field>`, e.g. `menu.hovered.weak_fill`, looked up before `widgets.<state>.<field>`; `<context>.button_padding` (x, y) and `<context>.button_padding_radius` give the padding of their buttons, `spacing.button_padding_radius` does it for the whole app: a factor of the rounding of the buttons that the padding at the left and at the right is at least (a round button needs room for its corners). The fill of the popups is an RGBA color whose alpha is the transparency: `popups.dropdown_fill` (the list of a combo box), `popups.menu_fill` (menus and context menus) `popups.tooltip_fill` (tooltips) and `popups.window_fill` (windows and modals, while `colors.window` is the fill under the whole window of the app), e.g. `{"popups.dropdown_fill": "#1e1e2e80"}` for a half transparent dropdown. The sheet of a region of the layout is a token too: `layout.sidebar.sheet` (also `topbar`, `bottombar`, `central`, `dock`) and `layout.sheet` for all of them, RGBA colors like `"#1e1e2ecc"`; the sheet of a call or of the rules of the region (`set_layout`) comes first. The outline, the rounding and the margin of a region are tokens too:
+    /// `spacing.item_spacing`, `tabs.active_fill`, `tabs.font_size`, `pill_tabs.spacing`, `grid.guide_line`,
+    /// `grid.chevron`, `files.name_size`, `path.breadcrumb_size`, `popups.dropdown_fill`...). The widgets of a context (`menu`, `dropdown`, `sidebar`, `topbar`, `bottombar`, `window`) have their own tokens `<context>.<state>.<field>`, e.g. `menu.hovered.weak_fill`, looked up before `widgets.<state>.<field>`; `<context>.button_padding` (x, y) and `<context>.button_padding_radius` give the padding of their buttons, `spacing.button_padding_radius` does it for the whole app: a factor of the rounding of the buttons that the padding at the left and at the right is at least (a round button needs room for its corners). The fill of the popups is an RGBA color whose alpha is the transparency: `popups.dropdown_fill` (the list of a combo box), `popups.menu_fill` (menus and context menus) `popups.tooltip_fill` (tooltips) and `popups.window_fill` (windows and modals, while `colors.window` is the fill under the whole window of the app), e.g. `{"popups.dropdown_fill": "#1e1e2e80"}` for a half transparent dropdown. The sheet of a region of the layout is a token too: `layout.sidebar.sheet` (also `topbar`, `bottombar`, `central`, `dock`) and `layout.sheet` for all of them, RGBA colors like `"#1e1e2ecc"`; the sheet of a call or of the rules of the region (`set_layout`) comes first. The outline, the rounding and the margin of a region are tokens too:
     /// `layout.<region>.outline` (a stroke, or "none"), its parts alone `layout.<region>.outline_width` (a number),
     /// `layout.<region>.outline_color` (a color) and `layout.<region>.outline_shown` (true or false: a switch that keeps
     /// the width and the color), `layout.<region>.rounding` and `layout.<region>.margin` (the space between the box and
@@ -344,7 +357,7 @@ impl Context {
     /// and `section.chevron_size`. The tabs of a `Dock` and of a `tab_view` read the
     /// `tabs.*` (classic tabs) and `pill_tabs.*` tokens: the fills, texts and strokes of the tabs (`active_fill`, `inactive_fill`,
     /// `hovered_fill`, `active_text`, `inactive_text`, `active_stroke`, `inactive_stroke`, `bar_fill`), their sizes (`spacing`,
-    /// `title_spacing`, `bar_height`, `radius` of the top corners, `top_gap` above the tabs, `icon_size`), `close_stroke` (the
+    /// `title_spacing`, `bar_height`, `radius` of the top corners, `top_gap` above the tabs, `icon_size`, `font_size`), `close_stroke` (the
     /// close cross when the mouse is not on it), `arrow_hovered_fill` and `arrow_active_fill` (the scroll arrows of a full bar),
     /// and `outline`: `"separate"` (the tab and its pane are two lines that meet at the bottom of the bar, the look of a
     /// `Dock`) or `"joined"` (one line around the active tab and its pane with concave feet of radius `foot`, the look of the
@@ -669,7 +682,7 @@ impl Context {
         layout::region_values(py, region, kwarg::<bool>(kwargs, "dark")?)
     }
 
-    /// Restores the default style of both themes, and forgets the tokens of the tabs (`tabs.*`, `pill_tabs.*`) of the grids (`grid.*`) of the popups (`popups.*`) and of the layout (`layout.*`).
+    /// Restores the default style of both themes, and forgets the tokens of the tabs (`tabs.*`, `pill_tabs.*`), files (`files.*`), paths (`path.*`), grids (`grid.*`), popups (`popups.*`) and layout (`layout.*`).
     fn reset_style(&self) {
         pyegui_core::sheet::reset_tokens();
         for theme in [egui::Theme::Light, egui::Theme::Dark] {
@@ -960,9 +973,9 @@ impl Context {
 
     /// Loads a style sheet (a JSON file, see `examples/style_sheets`) and applies the tokens of its "light" and
     /// "dark" sections to the two themes, the same as `set_style_tokens` for each (the lists of the JSON are the
-    /// tuples of Python: nothing to convert). The stores of the tokens (tabs, popups, layout sheets, sections,
-    /// `shell.*`...) are forgotten first, then the tokens are applied over the egui style of each theme as it is
-    /// now: call it after `reset_style`, the accent and the glass, on the first frame and when the user changes the
+    /// tuples of Python: nothing to convert). The stores of the tokens (`tabs.*`, `popups.*`, layout sheets,
+    /// sections, `shell.*`, `files.*` and `path.*`) are forgotten first. The tokens are applied over the egui style
+    /// of each theme as it is now: call it after `reset_style`, the accent and the glass, on the first frame and when the user changes the
     /// theme or the sheet. A value that is not valid is skipped (`set_style_tokens` raises for it). The "app"
     /// section is not read: it is the look of the app, read it from the JSON yourself.
     ///
@@ -2750,6 +2763,54 @@ unsafe fn vertical_centered_justified(update_fun: Bound<'_, PyAny>) -> PyResult<
         .inner
 }
 
+/// Align content within all the space available in the current layout.
+///
+/// Aligned remembers its content size between passes, then places it at one of egui's
+/// nine alignments. This is useful for bottom-right or other corner content in panels.
+///
+/// Args:
+///     update_func: the function that draws the aligned content.
+///     align: `"left_top"`, `"center_top"`, `"right_top"`, `"left_center"`,
+///         `"center"`, `"right_center"`, `"left_bottom"`, `"center_bottom"` or
+///         `"right_bottom"`. The default is `"center"`.
+///     id: optional unique salt when more than one aligned container is in the same layout.
+///
+/// Example::
+///
+///     aligned(lambda: button_clicked("Bottom"), align="right_bottom")
+#[pyfunction]
+#[pyo3(signature = (update_fun, align="center", id=None))]
+unsafe fn aligned(
+    update_fun: Bound<'_, PyAny>,
+    align: &str,
+    id: Option<&str>,
+) -> PyResult<()> {
+    let align2 = match align {
+        "left_top" => egui::Align2::LEFT_TOP,
+        "center_top" => egui::Align2::CENTER_TOP,
+        "right_top" => egui::Align2::RIGHT_TOP,
+        "left_center" => egui::Align2::LEFT_CENTER,
+        "center" | "center_center" => egui::Align2::CENTER_CENTER,
+        "right_center" => egui::Align2::RIGHT_CENTER,
+        "left_bottom" => egui::Align2::LEFT_BOTTOM,
+        "center_bottom" => egui::Align2::CENTER_BOTTOM,
+        "right_bottom" => egui::Align2::RIGHT_BOTTOM,
+        _ => {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "align must be one of left_top, center_top, right_top, left_center, center, right_center, left_bottom, center_bottom, right_bottom",
+            ));
+        }
+    };
+
+    let ui = current_ui(&UI)?;
+    let mut container = egui::Aligned::new(align2);
+    if let Some(id) = id {
+        container = container.id_salt(id);
+    }
+    container.show(ui, |ui| run_nested_update_func(ui, update_fun));
+    Ok(())
+}
+
 /// This will make the next added widget centered and justified in the available space.
 ///
 /// Only one widget may be added inside update_func!
@@ -2958,6 +3019,93 @@ unsafe fn slider_int(value: &mut Int, min: i32, max: i32, text: &str) -> PyResul
             .integer(),
     );
     Ok(())
+}
+
+/// Control a float range with two handles.
+///
+/// Args:
+///     low: a Float holder for the lower bound.
+///     high: a Float holder for the upper bound.
+///     min: the minimum selectable value.
+///     max: the maximum selectable value.
+///     text: optional text shown beside the slider.
+///     min_separation: the smallest allowed difference between the handles.
+///     show_value: show editable values beside the handles.
+///     vertical: draw the range slider vertically.
+///
+/// Returns:
+///     True if the range changed this frame.
+///
+/// Example::
+///
+///     low = Float(20)
+///     high = Float(80)
+///     range_float(low, high, 0, 100, "Range")
+#[pyfunction]
+#[pyo3(signature = (low, high, min, max, text="", min_separation=0.0, show_value=true, vertical=false))]
+unsafe fn range_float(
+    low: &mut Float,
+    high: &mut Float,
+    min: f32,
+    max: f32,
+    text: &str,
+    min_separation: f32,
+    show_value: bool,
+    vertical: bool,
+) -> PyResult<bool> {
+    let ui = current_ui(&UI)?;
+    let mut slider = egui::RangeSlider::new(&mut low.value, &mut high.value, min..=max)
+        .text(text)
+        .min_separation(min_separation)
+        .show_value(show_value);
+    if vertical {
+        slider = slider.vertical();
+    }
+    Ok(ui.add(slider).changed())
+}
+
+/// Control an integer range with two handles.
+///
+/// Args:
+///     low: an Int holder for the lower bound.
+///     high: an Int holder for the upper bound.
+///     min: the minimum selectable value.
+///     max: the maximum selectable value.
+///     text: optional text shown beside the slider.
+///     min_separation: the smallest allowed difference between the handles.
+///     show_value: show editable values beside the handles.
+///     vertical: draw the range slider vertically.
+///
+/// Returns:
+///     True if the range changed this frame.
+///
+/// Example::
+///
+///     low = Int(20)
+///     high = Int(80)
+///     range_int(low, high, 0, 100, "Range")
+#[pyfunction]
+#[pyo3(signature = (low, high, min, max, text="", min_separation=0, show_value=true, vertical=false))]
+unsafe fn range_int(
+    low: &mut Int,
+    high: &mut Int,
+    min: i32,
+    max: i32,
+    text: &str,
+    min_separation: i32,
+    show_value: bool,
+    vertical: bool,
+) -> PyResult<bool> {
+    let ui = current_ui(&UI)?;
+    let mut slider = egui::RangeSlider::new(&mut low.value, &mut high.value, min..=max)
+        .integer()
+        .text(text)
+        .min_separation(min_separation)
+        .show_value(show_value);
+    if vertical {
+        slider = slider.vertical();
+    }
+    Ok(ui.add(slider).changed())
 }
 
 /// Control float by dragging the number.
@@ -3519,6 +3667,7 @@ fn pyegui(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(horizontal_centered, m)?)?;
     m.add_function(wrap_pyfunction!(horizontal_top, m)?)?;
     m.add_function(wrap_pyfunction!(horizontal_wrapped, m)?)?;
+    m.add_function(wrap_pyfunction!(aligned, m)?)?;
     m.add_function(wrap_pyfunction!(vertical, m)?)?;
     m.add_function(wrap_pyfunction!(vertical_centered, m)?)?;
     m.add_function(wrap_pyfunction!(vertical_centered_justified, m)?)?;
@@ -3532,6 +3681,8 @@ fn pyegui(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(scope, m)?)?;
     m.add_function(wrap_pyfunction!(slider_float, m)?)?;
     m.add_function(wrap_pyfunction!(slider_int, m)?)?;
+    m.add_function(wrap_pyfunction!(range_float, m)?)?;
+    m.add_function(wrap_pyfunction!(range_int, m)?)?;
     m.add_function(wrap_pyfunction!(drag_int, m)?)?;
     m.add_function(wrap_pyfunction!(drag_float, m)?)?;
     m.add_function(wrap_pyfunction!(hyperlink, m)?)?;

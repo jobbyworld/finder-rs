@@ -343,13 +343,13 @@ pub fn show(app: &mut FinderApp, ui: &mut egui::Ui) {
         let mut view = if icons { app.views.icons.take() } else { app.views.list.take() }.expect("view in use");
         feed_folder(&mut view, app, &paths);
         let shape = if icons {
-            Shape::Icons { icon: ICON_SIZE, tile: Vec2Size { w: 1.0, h: 1.0 }, per_row: 1 }
+            Shape::Icons { icon: app.icon_view_size.unwrap_or(ICON_SIZE), tile: Vec2Size { w: 1.0, h: 1.0 }, per_row: 1 }
         } else {
             use SortBy::*;
             let mut columns: Vec<(Column, f32)> = [Name, Modified, Size, Kind].into_iter().map(|s| (Column::Sort(s), 0.0)).collect();
             let extra_count = 2 + app.meta_defs().len();
             columns.extend((0..extra_count).map(|i| (Column::Extra(i), 0.0)));
-            Shape::List { columns, headers: headers(), date_format: DATE_FORMAT.into(), row_height: ROW_HEIGHT }
+            Shape::List { columns, headers: headers(), date_format: DATE_FORMAT.into(), row_height: pyegui_core::files::list_row_height(ROW_HEIGHT, pyegui_core::files::list_icon_size(ui.visuals().dark_mode)) }
         };
         let menus = {
             let hooks = hooks(app);

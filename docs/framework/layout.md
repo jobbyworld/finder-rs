@@ -76,6 +76,26 @@ Start a ui with horizontal layout that wraps to a new row when it reaches the ri
 Elements will be centered on the Y axis, i.e. adjusted up and down to lie in the center of the horizontal layout. The initial height is style.spacing.interact_size.y. Centering is almost always what you want if you are planning to mix widgets or use different types of text.
 
 
+## `aligned(update_fun, align='center', id=None)`
+
+Align content within all the space available in the current layout.
+
+Aligned remembers its content size between passes, then places it at one of egui's
+nine alignments. This is useful for bottom-right or other corner content in panels.
+
+**Args**
+
+- `update_func`: the function that draws the aligned content.
+- `align`: `"left_top"`, `"center_top"`, `"right_top"`, `"left_center"`, `"center"`, `"right_center"`, `"left_bottom"`, `"center_bottom"` or `"right_bottom"`. The default is `"center"`.
+- `id`: optional unique salt when more than one aligned container is in the same layout.
+
+**Example:**
+
+```python
+aligned(lambda: button_clicked("Bottom"), align="right_bottom")
+```
+
+
 ## `vertical(update_fun)`
 
 Start a ui with vertical layout. Widgets will be left-justified.

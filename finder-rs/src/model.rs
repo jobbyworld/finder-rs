@@ -140,7 +140,7 @@ pub fn kind_of(e: &Entry) -> String {
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "svg" | "heic" | "tiff" => "image",
         "md" | "txt" | "rst" | "log" => "text",
         "pdf" => "document",
-        "py" | "rs" | "js" | "ts" | "c" | "h" | "cpp" | "java" | "go" | "sh" | "toml" | "json" | "yaml" | "yml" => "source",
+        "py" | "rs" | "js" | "ts" | "c" | "h" | "cpp" | "java" | "go" | "sh" | "toml" | "json" | "yaml" | "yml" | "pq" => "source",
         "zip" | "gz" | "tar" | "7z" | "rar" | "dmg" => "archive",
         "mp3" | "wav" | "flac" | "m4a" => "audio",
         "mp4" | "mov" | "mkv" | "avi" => "video",
@@ -158,7 +158,7 @@ pub fn is_text(path: &Path) -> bool {
     let ext = path.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
     matches!(
         ext.as_str(),
-        "md" | "txt" | "rst" | "log" | "py" | "rs" | "js" | "ts" | "c" | "h" | "cpp" | "java" | "go" | "sh" | "toml" | "json" | "yaml" | "yml" | "css" | "html" | "xml" | "csv" | "ini" | "cfg" | "feature"
+        "md" | "txt" | "rst" | "log" | "py" | "rs" | "js" | "ts" | "c" | "h" | "cpp" | "java" | "go" | "sh" | "toml" | "json" | "yaml" | "yml" | "css" | "html" | "xml" | "csv" | "ini" | "cfg" | "feature" | "pq"
     )
 }
 
@@ -281,5 +281,11 @@ mod tests {
     fn sizes_are_human() {
         assert_eq!(human_size(999), "999 B");
         assert_eq!(human_size(1500), "1.5 KB");
+    }
+
+    #[test]
+    fn power_query_files_are_code_text() {
+        assert!(is_text(Path::new("query.pq")));
+        assert!(is_text(Path::new("QUERY.PQ")));
     }
 }

@@ -232,7 +232,7 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
             Pane::Central(n) => self.app.tab_title(*n),
             _ => pane.title().to_string(),
         };
-        RichText::new(title).small().strong().into()
+        RichText::new(title).strong().into()
     }
 
     fn is_tab_bar_visible(&self, tile_id: TileId, _tabs: &egui_tiles::Tabs) -> bool {
@@ -297,9 +297,12 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
         use egui::Sense;
         use pyegui_core::tab_paint;
         let text = self.tab_title_for_tile(tiles, tile_id);
-        let font_id = egui::TextStyle::Button.resolve(ui.style());
-        let galley = text.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, font_id);
         let look = self.tab_look(ui.visuals(), tiles, tile_id, state);
+        let mut font_id = egui::TextStyle::Small.resolve(ui.style());
+        if let Some(size) = look.font_size {
+            font_id.size = size;
+        }
+        let galley = text.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, font_id);
         let x_margin = tab_paint::x_margin(&look, ui.available_height(), 0.0);
         let icon = match tiles.get(tile_id) {
             Some(Tile::Pane(p)) => Some(p.icon(self.app)),
@@ -367,28 +370,16 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
         // the gap between two panes (and around the dock) is the unified gap: the sheet fills its tile
         let area = full_area;
         // the sheet is laid down under what is drawn, once the header of the columns (if any) is known.
-        // A folder with its title shown: the active tab, the header and the view are one sheet. Without
-        // a title the header is transparent (the tint of the bands) until the rows scroll under it: then
-        // it takes the sheet, which hides them
+        // The column header stays on the pane sheet; only the tag header is left clear.
         let slot = ui.painter().add(egui::Shape::Noop);
-        let band_key = egui::Id::unique(pyegui_core::columns::HEADER_BAND);
-        let scrolled_key = egui::Id::unique(pyegui_core::columns::HEADER_SCROLLED);
         ui.ctx().data_mut(|d| {
-            d.remove::<egui::Rect>(band_key);
             d.remove::<egui::Rect>(egui::Id::unique(crate::app::TAG_BAND));
-            d.remove::<bool>(scrolled_key);
         });
         let result = self.pane_content(ui, pane);
-        let band = ui.ctx().data(|d| d.get_temp::<egui::Rect>(band_key)).filter(|_| matches!(*pane, Pane::Central(_)));
-        let scrolled = ui.ctx().data(|d| d.get_temp::<bool>(scrolled_key)).unwrap_or(false);
         let titled = self.titled.contains(&tile);
         // the header of a tag, above the header of the columns, is left clear with it
         let tag_band = ui.ctx().data(|d| d.get_temp::<egui::Rect>(egui::Id::unique(crate::app::TAG_BAND))).filter(|_| matches!(*pane, Pane::Central(_)) && !titled);
-        let cleared = band.filter(|_| !titled && !scrolled);
-        let cleared = match (cleared, tag_band) {
-            (Some(b), Some(t)) => Some(b.union(t)),
-            (b, t) => b.or(t),
-        };
+        let cleared = tag_band;
         let rects: Vec<egui::Rect> = match cleared {
             Some(b) => {
                 let k = ui.ctx().pixels_per_point();
@@ -453,11 +444,12 @@ impl Behavior<'_> {
     /// the outlines and the spacings of the app. The rest (the hover, the inactive tabs, the texts, the radius, the
     /// gap above the tabs, the icon) comes from the tokens of the sheet, else from the defaults of `Joined`.
     fn tab_set(&self, visuals: &egui::Visuals) -> pyegui_core::tabs::TabSet {
+        let tokens = tab_tokens(visuals);
         let (active_width, active_color) = self.app.outline(visuals, true);
         let (width, color) = self.app.outline(visuals, false);
         pyegui_core::tabs::TabSet {
-            outline: Some(pyegui_core::tabs::TabOutline::Joined),
-            active_fill: Some(tab_tokens(visuals).active_fill.unwrap_or_else(|| sheet(visuals))),
+            outline: Some(tokens.outline.unwrap_or(pyegui_core::tabs::TabOutline::Joined)),
+            active_fill: Some(tokens.active_fill.unwrap_or_else(|| sheet(visuals))),
             active_stroke: Some(egui::Stroke::new(active_width, active_color)),
             inactive_stroke: Some(egui::Stroke::new(width, color)),
             title_spacing: Some(egui_tiles::Behavior::tab_title_spacing(self, visuals)),
@@ -480,7 +472,15 @@ impl Behavior<'_> {
             // the header of the columns is the first thing in the pane, at the top, like the tab bars
             let m = pane_margin(ui.visuals().dark_mode);
             let margin = egui::Margin { left: m, right: m, top: 0, bottom: m };
-            egui::Frame::NONE.inner_margin(margin).show(ui, |ui| self.app.central_pane(ui));
+            let rounding =
+                crate::sheets::try_number("pane_rounding", ui.visuals().dark_mode).unwrap_or(6.0);
+            // Match finder.py's rounded central zone and keep its headers clear of the pane corners.
+            egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
+                egui::Frame::new()
+                    .corner_radius(rounding)
+                    .inner_margin(8.0)
+                    .show(ui, |ui| self.app.central_pane(ui));
+            });
             return UiResponse::None;
         }
         if matches!(pane, Pane::Shell | Pane::Python) {

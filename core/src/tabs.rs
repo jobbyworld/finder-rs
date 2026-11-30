@@ -40,6 +40,8 @@ pub struct TabSet {
     pub top_gap: Option<f32>,
     /// size of the icon before the title
     pub icon_size: Option<f32>,
+    /// font size of the title
+    pub font_size: Option<f32>,
     /// the cross of a closable tab when the mouse is not on it
     pub close_stroke: Option<Stroke>,
     /// fill of the scroll arrows of a bar too narrow for its tabs, under the mouse and pressed
@@ -99,6 +101,7 @@ impl TabSet {
             foot: None,
             top_gap: None,
             icon_size: None,
+            font_size: None,
             close_stroke: None,
             arrow_hovered_fill: None,
             arrow_active_fill: None,
@@ -124,6 +127,7 @@ impl TabSet {
             foot: self.foot.or(fallback.foot),
             top_gap: self.top_gap.or(fallback.top_gap),
             icon_size: self.icon_size.or(fallback.icon_size),
+            font_size: self.font_size.or(fallback.font_size),
             close_stroke: self.close_stroke.or(fallback.close_stroke),
             arrow_hovered_fill: self.arrow_hovered_fill.or(fallback.arrow_hovered_fill),
             arrow_active_fill: self.arrow_active_fill.or(fallback.arrow_active_fill),
@@ -195,6 +199,8 @@ pub struct TabLook {
     pub foot: Option<f32>,
     pub top_gap: f32,
     pub icon_size: f32,
+    /// none: the caller's default text style
+    pub font_size: Option<f32>,
     /// none: the stroke of the widgets of the theme for the state of the cross
     pub close_stroke: Option<Stroke>,
     /// none: the fills of the buttons of the theme
@@ -267,6 +273,7 @@ pub fn look(visuals: &egui::Visuals, pill: bool, given: TabSet) -> TabLook {
         foot: set.foot,
         top_gap: set.top_gap.unwrap_or(if joined { crate::columns::TAB_TOP_GAP } else { 0.0 }),
         icon_size: set.icon_size.unwrap_or(14.0),
+        font_size: set.font_size,
         close_stroke: set.close_stroke,
         arrow_hovered_fill: set.arrow_hovered_fill.or(joined.then(|| Color32::from_white_alpha(20))),
         arrow_active_fill: set.arrow_active_fill.or(joined.then(|| Color32::from_white_alpha(32))),
@@ -308,7 +315,10 @@ pub fn tab_view(ui: &mut Ui, titles: &[String], active: usize, opts: &TabViewOpt
     if look.bar_fill.a() > 0 {
         painter.rect_filled(bar, 0.0, look.bar_fill);
     }
-    let font = TextStyle::Button.resolve(ui.style());
+    let mut font = TextStyle::Button.resolve(ui.style());
+    if let Some(size) = look.font_size {
+        font.size = size;
+    }
     let radius = if opts.pill { 0 } else { ui.visuals().widgets.inactive.corner_radius.nw };
     let x_margin = if opts.pill { look.title_spacing } else { look.title_spacing.max(f32::from(radius) * 0.6) + look.active_stroke.width };
     let cross = 14.0;
@@ -471,14 +481,17 @@ mod tests {
             t.foot = Some(5.0);
             t.top_gap = Some(3.0);
             t.icon_size = Some(16.0);
+            t.font_size = Some(13.0);
             t.close_stroke = Some(Stroke::new(1.5, Color32::RED));
         });
         let l = look(&v, false, TabSet::default());
         assert_eq!((l.radius, l.foot(6), l.top_gap, l.icon_size), (10.0, 5.0, 3.0, 16.0));
+        assert_eq!(l.font_size, Some(13.0));
         assert_eq!(l.close_stroke, Some(Stroke::new(1.5, Color32::RED)));
-        let given = TabSet { radius: Some(2.0), icon_size: Some(12.0), ..TabSet::default() };
+        let given = TabSet { radius: Some(2.0), icon_size: Some(12.0), font_size: Some(15.0), ..TabSet::default() };
         let l = look(&v, false, given);
         assert_eq!((l.radius, l.icon_size, l.top_gap), (2.0, 12.0, 3.0));
+        assert_eq!(l.font_size, Some(15.0));
         // the pill tabs have their own tokens
         assert_eq!(look(&v, true, TabSet::default()).radius, f32::from(v.widgets.inactive.corner_radius.nw));
         assert_eq!(TabOutline::parse("joined"), Some(TabOutline::Joined));

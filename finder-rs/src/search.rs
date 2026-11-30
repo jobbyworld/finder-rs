@@ -191,11 +191,16 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
         if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
             go = true;
         }
-        egui::ComboBox::from_id_salt("search-kind").selected_text(f.kind.label()).show_ui(ui, |ui| {
-            for k in [Kind::All, Kind::Files, Kind::Folders, Kind::Pdf, Kind::Image] {
-                ui.selectable_value(&mut f.kind, k, k.label());
-            }
-        });
+        egui::ComboBox::from_id_salt("search-kind")
+            .selected_text(f.kind.label())
+            .popup_style(pyegui_core::popup_style::modifier(
+                pyegui_core::popup_style::Kind::Dropdown,
+            ))
+            .show_ui(ui, |ui| {
+                for k in [Kind::All, Kind::Files, Kind::Folders, Kind::Pdf, Kind::Image] {
+                    ui.selectable_value(&mut f.kind, k, k.label());
+                }
+            });
         egui::Grid::new("search-grid").num_columns(2).show(ui, |ui| {
             ui.label("Taille min (Mo)");
             ui.add(egui::DragValue::new(&mut f.min_mb).range(0.0..=100_000.0).speed(0.1));

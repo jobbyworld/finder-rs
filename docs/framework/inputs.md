@@ -275,6 +275,62 @@ slider_float(data, 0, 50, "slide me")
 ```
 
 
+## `range_int(low, high, min, max, text='', min_separation=0, show_value=True, vertical=False)`
+
+Control an integer range with two handles.
+
+**Args**
+
+- `low`: an Int holder for the lower bound.
+- `high`: an Int holder for the upper bound.
+- `min`: the minimum selectable value.
+- `max`: the maximum selectable value.
+- `text`: optional text shown beside the slider.
+- `min_separation`: the smallest allowed difference between the handles.
+- `show_value`: show editable values beside the handles.
+- `vertical`: draw the range slider vertically.
+
+**Returns**
+
+- True if the range changed this frame.
+
+**Example:**
+
+```python
+low = Int(20)
+high = Int(80)
+range_int(low, high, 0, 100, "Range")
+```
+
+
+## `range_float(low, high, min, max, text='', min_separation=0.0, show_value=True, vertical=False)`
+
+Control a float range with two handles.
+
+**Args**
+
+- `low`: a Float holder for the lower bound.
+- `high`: a Float holder for the upper bound.
+- `min`: the minimum selectable value.
+- `max`: the maximum selectable value.
+- `text`: optional text shown beside the slider.
+- `min_separation`: the smallest allowed difference between the handles.
+- `show_value`: show editable values beside the handles.
+- `vertical`: draw the range slider vertically.
+
+**Returns**
+
+- True if the range changed this frame.
+
+**Example:**
+
+```python
+low = Float(20)
+high = Float(80)
+range_float(low, high, 0, 100, "Range")
+```
+
+
 ## `drag_int(value, min, max, speed)`
 
 Control int by dragging the number.
