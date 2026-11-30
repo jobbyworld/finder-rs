@@ -383,6 +383,36 @@ pub struct FinderApp {
     preview_pdf: Option<(PathBuf, pyegui_core::pdf_view::PdfDocument)>,
 }
 
+/// What the path bar shows (`path_bar_path` of finder.py): the file open in the viewer if it still exists, else the
+/// selected item (one only), else the folder
+fn path_bar_path(viewer: Option<&Path>, selected: &[PathBuf], folder: &Path, exists: impl Fn(&Path) -> bool) -> PathBuf {
+    match (viewer, selected) {
+        (Some(file), _) if exists(file) => file.to_path_buf(),
+        (_, [one]) => one.clone(),
+        _ => folder.to_path_buf(),
+    }
+}
+
+#[cfg(test)]
+mod path_bar_tests {
+    use super::*;
+
+    #[test]
+    fn the_path_bar_shows_the_viewer_then_the_selection_then_the_folder() {
+        let folder = Path::new("/v");
+        let (a, b) = (PathBuf::from("/v/a.md"), PathBuf::from("/v/b.md"));
+        let all = |_: &Path| true;
+        assert_eq!(path_bar_path(Some(&a), &[b.clone()], folder, all), a);
+        assert_eq!(path_bar_path(None, &[b.clone()], folder, all), b);
+        assert_eq!(path_bar_path(None, &[a.clone(), b.clone()], folder, all), folder);
+        assert_eq!(path_bar_path(None, &[], folder, all), folder);
+        // the file of the viewer is gone: the selection, else the folder
+        let gone = |p: &Path| p != Path::new("/v/a.md");
+        assert_eq!(path_bar_path(Some(&a), &[b.clone()], folder, gone), b);
+        assert_eq!(path_bar_path(Some(&a), &[], folder, gone), folder);
+    }
+}
+
 /// The space between the modes of a note and the views of the files in the topbar (`note_modes_gap` of the sheet)
 const NOTE_MODES_GAP: f32 = 8.0;
 
@@ -2016,6 +2046,11 @@ impl FinderApp {
                 v.restore(&view);
             }
         }
+        if frame == 30 {
+            if let Some(path) = std::env::var_os("FINDER_SELECT") {
+                self.selected = [PathBuf::from(path)].into_iter().collect();
+            }
+        }
         if frame == 40 {
             if let (Some(text), Some(v)) = (std::env::var("FINDER_TYPE").ok(), self.viewer.as_mut()) {
                 v.type_for_checks(&text);
@@ -2316,7 +2351,7 @@ impl FinderApp {
         ui.label(RichText::new(name).strong());
         ui.separator();
         if ui.button("Ouvrir").clicked() {
-            self.reveal_path(Path::new(path));
+            self.path_go(Path::new(path));
             ui.close();
         }
         if ui.button("Copier le chemin").clicked() {
@@ -2854,11 +2889,7 @@ impl FinderApp {
     /// on a folder goes there (the viewer closes), a click on the last element types a path (Enter on a folder goes
     /// there, on a file opens it like a link does)
     fn path_bar(&mut self, ui: &mut egui::Ui) {
-        // a file that is gone: the breadcrumb falls back on the folder
-        let here = match self.viewer_path() {
-            Some(file) if file.exists() => file.to_path_buf(),
-            _ => self.folder().to_path_buf(),
-        };
+        let here = path_bar_path(self.viewer_path(), &self.selected_paths(), self.folder(), |p| p.exists());
         if std::mem::take(&mut self.path_edit_request) {
             pyegui_core::path::begin_edit(ui, "finder-path", &here.to_string_lossy());
         }
@@ -2869,13 +2900,18 @@ impl FinderApp {
             response.context_menu(|ui| self.path_menu(ui, &path));
         }
         if let Some(path) = out.clicked {
-            let path = expand(Path::new(&path));
-            if path.is_dir() {
-                self.set_tag_filter(None);
-                self.go(path);
-            } else {
-                self.follow(&path);
-            }
+            self.path_go(&expand(Path::new(&path)));
+        }
+    }
+
+    /// What a click on a folder of the path bar or a path typed in it does (`path_bar_go` of finder.py): a folder is
+    /// entered (the viewer closes), a file is shown in its folder, selected and opened in the viewer when it can be
+    /// (history and guarded writes of `follow`)
+    fn path_go(&mut self, path: &Path) {
+        if path.is_dir() {
+            self.go(path.to_path_buf());
+        } else if path.exists() {
+            self.follow(path);
         }
     }
 

@@ -174,8 +174,8 @@ The repository is a Cargo workspace of three crates:
   markdown note is open (`note_modes_gap` of the sheet, 8; counted in the width that hides the search): the click only asks (`Viewer::requested`), the viewer applies it at the
   start of its frame, with the guarded write, like finder.py (`mode_request`). The index of a note outside any vault holds
   the files of its folder only; a truncated index says so under the body. The name of a note to create comes from `embed::sanitize_note_name`.
-  The breadcrumb of the bottom bar (`path_bar`) shows the path of the file open in the viewer (the current folder when none is; a file that is
-  gone falls back on the folder) and edits itself (core): a click on a folder segment closes the viewer and goes there, a click on the last
+  The breadcrumb of the bottom bar (`path_bar`) shows, like `path_bar_path` of finder.py, the file open in the viewer, else the one item selected, else the current folder (a file
+  that is gone is left out) and edits itself (core): a click on a folder segment closes the viewer and goes there, a click on the last
   element or ⌘L ("Saisir un chemin", `begin_edit`) opens the field, Enter on a folder goes there, on a file goes to its folder and opens it by
   the way of the links (`follow`: history and guarded write). No "…" button, no reserve in its width.
   Not done compared with `finder.py`: Windows Explorer integration. The Properties block of a markdown note is in `notes.rs` (`NoteEditor`, shown by `viewer.rs`: `note_properties`, debounce 0.6 s, written when the note is left and when the window closes, types in `.obsidian/types.json`).
