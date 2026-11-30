@@ -441,11 +441,12 @@ impl Behavior<'_> {
     /// the outlines and the spacings of the app. The rest (the hover, the inactive tabs, the texts, the radius, the
     /// gap above the tabs, the icon) comes from the tokens of the sheet, else from the defaults of `Joined`.
     fn tab_set(&self, visuals: &egui::Visuals) -> pyegui_core::tabs::TabSet {
+        let tokens = tab_tokens(visuals);
         let (active_width, active_color) = self.app.outline(visuals, true);
         let (width, color) = self.app.outline(visuals, false);
         pyegui_core::tabs::TabSet {
-            outline: Some(pyegui_core::tabs::TabOutline::Joined),
-            active_fill: Some(tab_tokens(visuals).active_fill.unwrap_or_else(|| sheet(visuals))),
+            outline: Some(tokens.outline.unwrap_or(pyegui_core::tabs::TabOutline::Joined)),
+            active_fill: Some(tokens.active_fill.unwrap_or_else(|| sheet(visuals))),
             active_stroke: Some(egui::Stroke::new(active_width, active_color)),
             inactive_stroke: Some(egui::Stroke::new(width, color)),
             title_spacing: Some(egui_tiles::Behavior::tab_title_spacing(self, visuals)),
@@ -468,7 +469,15 @@ impl Behavior<'_> {
             // the header of the columns is the first thing in the pane, at the top, like the tab bars
             let m = pane_margin(ui.visuals().dark_mode);
             let margin = egui::Margin { left: m, right: m, top: 0, bottom: m };
-            egui::Frame::NONE.inner_margin(margin).show(ui, |ui| self.app.central_pane(ui));
+            let rounding =
+                crate::sheets::try_number("pane_rounding", ui.visuals().dark_mode).unwrap_or(6.0);
+            // Match finder.py's rounded central zone and keep its headers clear of the pane corners.
+            egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
+                egui::Frame::new()
+                    .corner_radius(rounding)
+                    .inner_margin(8.0)
+                    .show(ui, |ui| self.app.central_pane(ui));
+            });
             return UiResponse::None;
         }
         if matches!(pane, Pane::Shell | Pane::Python) {

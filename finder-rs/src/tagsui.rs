@@ -130,7 +130,7 @@ pub fn apply_edits(app: &mut FinderApp) {
     }
 }
 
-/// The pane of the tags, like the one of examples/finder.py: a field to search or create a tag, then
+/// The pane of the tags, like the one of examples/finder.py: the selection, a field to search or create a tag, then
 /// the tree of tags, each with the state for the selected items: on (all of them have it), off
 /// (none) or mixed (some have it)
 pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
@@ -139,6 +139,11 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
         return;
     }
     let selection = app.selected_paths();
+    ui.weak(match selection.len() {
+        0 => "Sélectionne des éléments pour les taguer".to_string(),
+        1 => selection[0].file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        n => format!("{n} éléments sélectionnés"),
+    });
     let edit = ui.add(egui::TextEdit::singleline(&mut app.tags_query).hint_text("Chercher ou créer un tag").desired_width(f32::INFINITY));
     let parts = TagStore::split_path(&app.tags_query);
     let searching = !parts.is_empty();
@@ -154,13 +159,6 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
         };
         (shown, store.can_create(&parts), own, inherited)
     };
-    ui.weak(match selection.len() {
-        0 => "Sélectionne des éléments pour les taguer".to_string(),
-        1 => selection[0].file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-        n => format!("{n} éléments sélectionnés"),
-    });
-    ui.add_space(4.0);
-
     let mut toggle: Option<i64> = None;
     let mut create = false;
     // Enter in the field: the first tag found goes on the selection, or the tag is created
