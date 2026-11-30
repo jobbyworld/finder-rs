@@ -3,7 +3,7 @@
 //! A sheet is a JSON object `{"name", "description", "opacity", "light": {path: value}, "dark": {path: value},
 //! "app": {"light": {...}, "dark": {...}}}` (see `examples/style_sheets`). The paths are the ones of
 //! `Context.set_style_tokens` in Python, which calls [`apply_tokens`] too: `colors.*`, `widgets.<state>.<field>`,
-//! `window.*`, `fonts.*`, `tabs.*`, `pill_tabs.*`, `grid.*`, `popups.*`, `spacing.*`,
+//! `window.*`, `fonts.*`, `tabs.*`, `pill_tabs.*`, `grid.*`, `files.*`, `path.*`, `popups.*`, `spacing.*`,
 //! `<context>.<state>.<field>`, `<context>.button_padding[_radius]`, `layout.sheet`, `layout.<region>.sheet`,
 //! `layout.outline`, `layout.<region>.outline` and its parts `outline_width`, `outline_color`, `outline_shown`,
 //! `layout.margin`, `layout.<region>.margin`, `layout.rounding`, `layout.<region>.rounding`,
@@ -110,10 +110,12 @@ pub fn app_value(sheet: &StyleSheet, dark: bool, name: &str) -> Option<Value> {
     section.get(name).filter(|v| !v.is_null()).cloned()
 }
 
-/// Forgets the tokens kept apart from the egui style: tabs, grids, popups, the layout sheets, the contexts and
-/// the paddings. The egui style of the themes is not changed (`Context.reset_style` in Python resets it too).
+/// Forgets the tokens kept apart from the egui style: tabs, file names, breadcrumbs, grids, popups, the layout
+/// sheets, the contexts and the paddings. The egui style of the themes is not changed (`Context.reset_style` in Python resets it too).
 pub fn reset_tokens() {
     tabs::reset_tokens();
+    crate::files::reset_style_tokens();
+    crate::path::reset_tokens();
     grid_style::reset_tokens();
     popup_style::reset_tokens();
     reset_layout_sheets();
@@ -310,6 +312,7 @@ fn apply_one(style: &mut egui::Style, theme: Theme, path: &str, value: &Value) -
                 "foot" => t.foot = number(value).ok(),
                 "top_gap" => t.top_gap = number(value).ok(),
                 "icon_size" => t.icon_size = number(value).ok(),
+                "font_size" => t.font_size = number(value).ok(),
                 "close_stroke" => t.close_stroke = stroke(value).ok(),
                 "arrow_hovered_fill" => t.arrow_hovered_fill = color(value).ok(),
                 "arrow_active_fill" => t.arrow_active_fill = color(value).ok(),
@@ -414,6 +417,18 @@ fn apply_one(style: &mut egui::Style, theme: Theme, path: &str, value: &Value) -
                 return Err(error);
             }
             return Ok(known);
+        }
+        ["files", "name_size"] => {
+            crate::files::update_name_size(dark, number(value).ok());
+        }
+        ["files", "list_icon_size"] => {
+            crate::files::update_list_icon_size(dark, number(value).ok());
+        }
+        ["files", "tree_icon_size"] => {
+            crate::files::update_tree_icon_size(dark, number(value).ok());
+        }
+        ["path", "breadcrumb_size"] => {
+            crate::path::update_breadcrumb_size(dark, number(value).ok());
         }
         ["shell", ..] => return crate::shell::set_token(dark, &path["shell.".len()..], value),
         ["popups", field] => {
@@ -1207,6 +1222,9 @@ mod tests {
                 "tabs.foot": 5,
                 "tabs.top_gap": 6,
                 "tabs.icon_size": 16,
+                "tabs.font_size": 13,
+                "files.name_size": 12,
+                "path.breadcrumb_size": 11,
                 "tabs.close_stroke": [1.5, "#ffffffff"],
                 "tabs.arrow_hovered_fill": "#ffffff14",
                 "tabs.arrow_active_fill": "#ffffff20",
@@ -1249,6 +1267,9 @@ mod tests {
         let t = tabs::tokens(true, false);
         assert_eq!(t.outline, Some(tabs::TabOutline::Joined));
         assert_eq!((t.radius, t.foot, t.top_gap, t.icon_size), (Some(7.0), Some(5.0), Some(6.0), Some(16.0)));
+        assert_eq!(t.font_size, Some(13.0));
+        assert_eq!(crate::files::name_size(true), Some(12.0));
+        assert_eq!(crate::path::breadcrumb_size(true), Some(11.0));
         assert_eq!(t.close_stroke, Some(Stroke::new(1.5, Color32::WHITE)));
         assert_eq!(t.arrow_hovered_fill, Some(Color32::from_white_alpha(20)));
         assert_eq!(t.arrow_active_fill, Some(Color32::from_white_alpha(32)));
@@ -1271,6 +1292,8 @@ mod tests {
         reset_tokens();
         assert_eq!(layout_sheet("sidebar", true), None);
         assert_eq!(popup_style::tokens(true).menu_fill, None);
+        assert_eq!(crate::files::name_size(true), None);
+        assert_eq!(crate::path::breadcrumb_size(true), None);
 
         // the sheet finder of the examples: loaded, listed, applied with no unknown path
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/style_sheets");

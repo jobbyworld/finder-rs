@@ -95,10 +95,11 @@ pub struct SectionLook {
 /// 22, a gap of 12, a chevron of 16 on hover)
 pub fn look(style: &egui::Style) -> SectionLook {
     let t = tokens(style.visuals.dark_mode);
+    let font_size = t.font_size.unwrap_or_else(|| TextStyle::Small.resolve(style).size);
     SectionLook {
         text: t.text.unwrap_or(style.visuals.weak_text_color()),
-        font_size: t.font_size.unwrap_or_else(|| TextStyle::Small.resolve(style).size),
-        height: t.height.unwrap_or(22.0),
+        font_size,
+        height: t.height.unwrap_or(22.0_f32.max(font_size + 2.0)),
         gap: t.gap.unwrap_or(12.0),
         uppercase: t.uppercase.unwrap_or(false),
         chevron: t.chevron.unwrap_or_default(),
@@ -207,11 +208,13 @@ mod tests {
             t.uppercase = Some(true);
             t.gap = Some(4.0);
             t.chevron = SectionChevron::parse("always");
+            t.font_size = Some(30.0);
         });
         let l = look(&style);
         assert!(l.uppercase);
         assert_eq!(l.gap, 4.0);
         assert_eq!(l.chevron, SectionChevron::Always);
+        assert_eq!(l.height, 32.0);
         reset_tokens();
         assert_eq!(look(&style).gap, 12.0);
     }

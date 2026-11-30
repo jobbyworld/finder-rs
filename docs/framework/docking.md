@@ -54,7 +54,7 @@ widget_rounding options of ctx.set_style().
 Colors are (r, g, b), (r, g, b, a) or "#rrggbb[aa]".
 
 The options not given are read from the style tokens `tabs.*` (classic) or `pill_tabs.*` (pill) of
-ctx.set_style_tokens(), e.g. `tabs.radius` (corners of the tabs), `tabs.top_gap`, `tabs.close_stroke`. The tabs
+ctx.set_style_tokens(), e.g. `tabs.radius` (corners of the tabs), `tabs.top_gap`, `tabs.font_size`, `tabs.close_stroke`. The tabs
 are drawn by the tab painter of pyegui-core with the "separate" outline: the tab and its pane are two lines
 that meet at the bottom of the bar. The token `tabs.outline = "joined"` of the style sheet gives the look of
 finder-rs instead: a gap above the tabs, round tops, concave feet and one piece for the active tab and its pane,

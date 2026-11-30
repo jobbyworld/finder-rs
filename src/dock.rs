@@ -688,7 +688,7 @@ impl DockStyle {
 /// Colors are (r, g, b), (r, g, b, a) or "#rrggbb[aa]".
 ///
 /// The options not given are read from the style tokens `tabs.*` (classic) or `pill_tabs.*` (pill) of
-/// ctx.set_style_tokens(), e.g. `tabs.radius` (corners of the tabs), `tabs.top_gap`, `tabs.close_stroke`. The tabs
+/// ctx.set_style_tokens(), e.g. `tabs.radius` (corners of the tabs), `tabs.top_gap`, `tabs.font_size`, `tabs.close_stroke`. The tabs
 /// are drawn by the tab painter of pyegui-core with the "separate" outline: the tab and its pane are two lines
 /// that meet at the bottom of the bar. The token `tabs.outline = "joined"` of the style sheet gives the look of
 /// finder-rs instead: a gap above the tabs, round tops, concave feet and one piece for the active tab and its pane,
@@ -1346,9 +1346,12 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
     ) -> Response {
         use pyegui_core::tab_paint;
         let text = self.tab_title_for_tile(tiles, tile_id);
-        let font_id = TextStyle::Button.resolve(ui.style());
-        let galley = text.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, font_id);
         let look = self.tab_look(ui, tiles, tile_id, state);
+        let mut font_id = TextStyle::Button.resolve(ui.style());
+        if let Some(size) = look.font_size {
+            font_id.size = size;
+        }
+        let galley = text.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, font_id);
         let joined = look.outline == pyegui_core::tabs::TabOutline::Joined;
         let stroke = if state.active { look.active_stroke } else { look.inactive_stroke };
         let x_margin = tab_paint::x_margin(&look, ui.available_height(), if joined { 0.0 } else { stroke.width });

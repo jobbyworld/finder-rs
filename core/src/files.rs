@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use egui::{
@@ -16,6 +16,58 @@ use egui_ltreeview::{Action, NodeBuilder, TreeViewBuilder, TreeViewState};
 
 use crate::columns::{self, hscroll_bar, hscroll_wheel, Cell, ColumnsState, DataType, Filter, HeaderOptions, Value, Zones};
 use crate::watcher::{entry, expand, lock, natural_cmp, Core, Entry};
+
+static NAME_SIZE: RwLock<[Option<f32>; 2]> = RwLock::new([None, None]);
+
+pub fn name_size(dark: bool) -> Option<f32> {
+    NAME_SIZE.read().unwrap_or_else(|e| e.into_inner())[usize::from(dark)]
+}
+
+pub fn update_name_size(dark: bool, size: Option<f32>) {
+    NAME_SIZE.write().unwrap_or_else(|e| e.into_inner())[usize::from(dark)] = size;
+}
+
+static LIST_ICON_SIZE: RwLock<[Option<f32>; 2]> = RwLock::new([None, None]);
+
+/// The side of the icons of the list view (the `files.list_icon_size` token), 16 by default. The
+/// rows of the list must be at least this tall plus a margin, see `list_row_height`
+pub fn list_icon_size(dark: bool) -> f32 {
+    LIST_ICON_SIZE.read().unwrap_or_else(|e| e.into_inner())[usize::from(dark)].unwrap_or(16.0).clamp(12.0, 64.0)
+}
+
+pub fn update_list_icon_size(dark: bool, size: Option<f32>) {
+    LIST_ICON_SIZE.write().unwrap_or_else(|e| e.into_inner())[usize::from(dark)] = size;
+}
+
+/// The height of a row of the list for icons of this side: `base` unless the icon needs more room
+pub fn list_row_height(base: f32, icon: f32) -> f32 {
+    base.max(icon + 8.0)
+}
+
+static TREE_ICON_SIZE: RwLock<[Option<f32>; 2]> = RwLock::new([None, None]);
+
+/// The side of the icons of the tree view (the `files.tree_icon_size` token), 16 by default
+pub fn tree_icon_size(dark: bool) -> f32 {
+    TREE_ICON_SIZE.read().unwrap_or_else(|e| e.into_inner())[usize::from(dark)].unwrap_or(16.0).clamp(12.0, 64.0)
+}
+
+pub fn update_tree_icon_size(dark: bool, size: Option<f32>) {
+    TREE_ICON_SIZE.write().unwrap_or_else(|e| e.into_inner())[usize::from(dark)] = size;
+}
+
+pub fn reset_style_tokens() {
+    *TREE_ICON_SIZE.write().unwrap_or_else(|e| e.into_inner()) = [None, None];
+    *NAME_SIZE.write().unwrap_or_else(|e| e.into_inner()) = [None, None];
+    *LIST_ICON_SIZE.write().unwrap_or_else(|e| e.into_inner()) = [None, None];
+}
+
+fn name_font(style: &egui::Style) -> FontId {
+    let mut font = TextStyle::Body.resolve(style);
+    if let Some(size) = name_size(style.visuals.dark_mode) {
+        font.size = size;
+    }
+    font
+}
 
 /// What the system gives to the views for the drag and drop with the Finder: the pointer while
 /// files are dragged over the window, and the start of a drag of files out of it. The application
@@ -192,6 +244,19 @@ pub fn truncated(ui: &egui::Ui, text: &str, width: f32, color: Option<Color32>) 
         text = text.color(color);
     }
     egui::WidgetText::from(text).into_galley(ui, Some(TextWrapMode::Truncate), width.max(1.0), TextStyle::Body)
+}
+
+fn truncated_name(ui: &egui::Ui, text: &str, width: f32, color: Option<Color32>) -> Arc<egui::Galley> {
+    let mut text = egui::RichText::new(text);
+    if let Some(color) = color {
+        text = text.color(color);
+    }
+    egui::WidgetText::from(text).into_galley(
+        ui,
+        Some(TextWrapMode::Truncate),
+        width.max(1.0),
+        name_font(ui.style()),
+    )
 }
 
 /// The keys of a view, read once per frame when it has the focus
@@ -1010,7 +1075,7 @@ pub fn paint_list_row(
         };
         match column {
             SortBy::Name => {
-                let side = 16.0;
+                let side = list_icon_size(ui.visuals().dark_mode);
                 let icon = Rect::from_center_size(pos2(cell.left() + 8.0 + side / 2.0, cell.center().y), vec2(side, side));
                 paint_icon(ui, e, icon);
                 let left = icon.right() + 6.0;
@@ -1019,7 +1084,7 @@ pub fn paint_list_row(
                 if dots > 0.0 {
                     paint_dots(ui, badges, cell.right() - 8.0 - dots, cell.center().y, 9.0);
                 }
-                let galley = truncated(ui, &e.name, cell.right() - left - 6.0 - dots - if dots > 0.0 { 8.0 } else { 0.0 }, text_color);
+                let galley = truncated_name(ui, &e.name, cell.right() - left - 6.0 - dots - if dots > 0.0 { 8.0 } else { 0.0 }, text_color);
                 let color = text_color.unwrap_or(ui.visuals().text_color());
                 ui.painter().galley(pos2(left, cell.center().y - galley.size().y / 2.0), galley, color);
             }
@@ -1057,7 +1122,7 @@ pub fn paint_tile(ui: &egui::Ui, e: &Entry, rect: Rect, icon: f32, badges: &[Col
 
     let (fill, selected_text) = selection_colors(ui, focused);
     let color = if selected { selected_text } else { ui.visuals().text_color() };
-    let font = TextStyle::Body.resolve(ui.style());
+    let font = name_font(ui.style());
     let mut job = egui::text::LayoutJob::simple(e.name.clone(), font, color, rect.width() - 10.0);
     job.wrap.max_rows = 2;
     job.wrap.break_anywhere = true;
@@ -1682,8 +1747,9 @@ pub fn add_tree_nodes<'a>(
     layout: Option<&'a TreeLayout>,
     date_format: &'a str,
 ) {
+    let font = name_font(&ctx.style_of(ctx.theme()));
+    let side = tree_icon_size((ctx.theme() == egui::Theme::Dark));
     for node in nodes {
-        let side = 16.0;
         let uri = crate::icons::entry_icon_uri(ctx, &node.entry.path, node.entry.is_dir, side);
         let label = match uri {
             Some(_) => node.entry.name.clone(),
@@ -1691,9 +1757,9 @@ pub fn add_tree_nodes<'a>(
         };
         // a hidden item: its name faded and in italics, like its icon
         let label = if node.entry.hidden {
-            egui::RichText::new(label).weak().italics()
+            egui::RichText::new(label).font(font.clone()).weak().italics()
         } else {
-            egui::RichText::new(label)
+            egui::RichText::new(label).font(font.clone())
         };
         let with_icon = |b| {
             with_tree_accessory(with_tree_icon(b, uri.clone(), side, node.entry.hidden), node.badges.clone(), &node.entry, hooks, columns, layout, date_format)
@@ -2200,7 +2266,7 @@ fn grid_node(core: &mut Core, ctx: &egui::Context, entry: Entry, show_hidden: bo
 fn grid_rows(nodes: &[Node], parent: Option<&str>, ctx: &egui::Context, columns: &[(Column, f32)], date_format: &str, out: &mut Vec<crate::grid::GridRow>) {
     for node in nodes {
         let e = &node.entry;
-        let uri = crate::icons::entry_icon_uri(ctx, &e.path, e.is_dir, 16.0);
+        let uri = crate::icons::entry_icon_uri(ctx, &e.path, e.is_dir, tree_icon_size((ctx.theme() == egui::Theme::Dark)));
         let name = if uri.is_some() { e.name.clone() } else { format!("{}  {}", emoji(e), e.name) };
         let mut cells = vec![name];
         for (column, _) in columns {

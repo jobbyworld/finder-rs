@@ -694,14 +694,16 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
                             if armed { remove = Some(*id) } else { manager.confirm_option = Some(*id); manager.confirm_fresh = true; }
                         }
                         if !armed && labels.len() > 1 {
-                            ui.menu_button("Fusionner dans…", |ui| {
-                                for (other, name) in &labels {
-                                    if other != id && ui.button(name).clicked() {
-                                        merge = Some((*id, *other));
-                                        ui.close();
+                            egui::containers::menu::MenuButton::new("Fusionner dans…")
+                                .config(pyegui_core::style::menu_config())
+                                .ui(ui, |ui| {
+                                    for (other, name) in &labels {
+                                        if other != id && ui.button(name).clicked() {
+                                            merge = Some((*id, *other));
+                                            ui.close();
+                                        }
                                     }
-                                }
-                            });
+                                });
                         }
                         if armed && !manager.confirm_fresh && !trash.hovered() && ui.input(|i| i.pointer.any_pressed() || i.key_pressed(egui::Key::Escape)) {
                             manager.confirm_option = None;
@@ -837,11 +839,17 @@ fn new_property_form(ui: &mut egui::Ui, manager: &mut Manager, store: &mut crate
         }
         ui.end_row();
         ui.label("Type");
-        egui::ComboBox::from_id_salt("meta-new-type").selected_text(MetaType::ALL[manager.new_type].label()).width(field_w).show_ui(ui, |ui| {
-            for (i, ty) in MetaType::ALL.iter().enumerate() {
-                ui.selectable_value(&mut manager.new_type, i, ty.label());
-            }
-        });
+        egui::ComboBox::from_id_salt("meta-new-type")
+            .selected_text(MetaType::ALL[manager.new_type].label())
+            .width(field_w)
+            .popup_style(pyegui_core::popup_style::modifier(
+                pyegui_core::popup_style::Kind::Dropdown,
+            ))
+            .show_ui(ui, |ui| {
+                for (i, ty) in MetaType::ALL.iter().enumerate() {
+                    ui.selectable_value(&mut manager.new_type, i, ty.label());
+                }
+            });
         ui.end_row();
         ui.label("Groupe");
         ui.add(egui::TextEdit::singleline(&mut manager.new_group).hint_text("Divers").desired_width(field_w));

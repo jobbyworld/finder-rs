@@ -23,6 +23,22 @@ use crate::viewer::{self, Viewer};
 use crate::views::{self, Views};
 
 const STATE_KEY: &str = "finder-state";
+const MACOS_BACKDROP_MODES: &[(&str, &str)] = &[
+    ("liquid_glass", "Glass"),
+    ("liquid_glass_clear", "Glass clear"),
+    ("vibrancy", "Vibrancy"),
+];
+const WINDOWS_BACKDROP_MODES: &[(&str, &str)] = &[
+    ("mica", "Mica"),
+    ("mica_light", "Mica clair"),
+    ("mica_dark", "Mica sombre"),
+    ("tabbed", "Tabbed"),
+    ("tabbed_light", "Tabbed clair"),
+    ("tabbed_dark", "Tabbed sombre"),
+    ("acrylic", "Acrylique"),
+    ("blur", "Flou"),
+];
+
 pub const ACCENTS: [(&str, Color32); 4] = [
     ("Bleu", Color32::from_rgb(59, 130, 246)),
     ("Violet", Color32::from_rgb(139, 92, 246)),
@@ -53,6 +69,8 @@ pub enum ThemeChoice {
 pub struct Look {
     pub shell: std::collections::BTreeMap<String, serde_json::Value>,
     pub regions: std::collections::BTreeMap<String, std::collections::BTreeMap<String, serde_json::Value>>,
+    /// the color of the texts of the interface in this theme, as `#rrggbb` (None: the one of the style)
+    pub text: Option<String>,
     /// "Image" was chosen and no picture is given yet
     #[serde(skip)]
     pub image_wanted: bool,
@@ -166,6 +184,16 @@ struct Saved {
     /// the size of the texts of the interface (the body, 14 by default) and of the terminal (13)
     font_size: f32,
     terminal_font_size: f32,
+    file_name_font_size: Option<f32>,
+    tab_title_font_size: Option<f32>,
+    section_font_size: Option<f32>,
+    breadcrumb_font_size: Option<f32>,
+    info_font_size: Option<f32>,
+    /// the side of the icons of the list view (16 by default)
+    list_icon_size: Option<f32>,
+    tree_icon_size: Option<f32>,
+    /// the side of the icons of the icon view (56 by default)
+    pub icon_view_size: Option<f32>,
     /// the widths of the columns of the list and of the tree, by view and column key
     column_widths: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f32>>,
     /// the meta properties shown as columns (ids of `meta_defs`)
@@ -210,6 +238,14 @@ impl Default for Saved {
             font_terminal: None,
             font_size: 14.0,
             terminal_font_size: 13.0,
+            file_name_font_size: None,
+            tab_title_font_size: None,
+            section_font_size: None,
+            breadcrumb_font_size: None,
+            info_font_size: None,
+            list_icon_size: None,
+            tree_icon_size: None,
+            icon_view_size: None,
             column_widths: Default::default(),
             meta_columns: Vec::new(),
             hidden_columns: Default::default(),
@@ -251,6 +287,16 @@ pub struct FinderApp {
     pub font_terminal: Option<PathBuf>,
     pub font_size: f32,
     pub terminal_font_size: f32,
+    file_name_font_size: Option<f32>,
+    tab_title_font_size: Option<f32>,
+    section_font_size: Option<f32>,
+    breadcrumb_font_size: Option<f32>,
+    info_font_size: Option<f32>,
+    /// the side of the icons of the list view (16 by default)
+    list_icon_size: Option<f32>,
+    tree_icon_size: Option<f32>,
+    /// the side of the icons of the icon view (56 by default)
+    pub icon_view_size: Option<f32>,
     pub column_widths: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f32>>,
     pub meta_columns: Vec<i64>,
     pub meta_seen: Vec<i64>,
@@ -566,6 +612,14 @@ impl FinderApp {
             font_terminal: self.font_terminal.clone(),
             font_size: self.font_size,
             terminal_font_size: self.terminal_font_size,
+            file_name_font_size: self.file_name_font_size,
+            tab_title_font_size: self.tab_title_font_size,
+            section_font_size: self.section_font_size,
+            breadcrumb_font_size: self.breadcrumb_font_size,
+            info_font_size: self.info_font_size,
+            list_icon_size: self.list_icon_size,
+            tree_icon_size: self.tree_icon_size,
+            icon_view_size: self.icon_view_size,
             column_widths: self.column_widths.clone(),
             meta_columns: self.meta_columns.clone(),
             meta_seen: self.meta_seen.clone(),
@@ -619,6 +673,14 @@ impl FinderApp {
             font_terminal: saved.font_terminal,
             font_size: saved.font_size.clamp(9.0, 24.0),
             terminal_font_size: saved.terminal_font_size.clamp(8.0, 30.0),
+            file_name_font_size: saved.file_name_font_size.filter(|v| v.is_finite()).map(|v| v.clamp(8.0, 24.0)),
+            tab_title_font_size: saved.tab_title_font_size.filter(|v| v.is_finite()).map(|v| v.clamp(8.0, 24.0)),
+            section_font_size: saved.section_font_size.filter(|v| v.is_finite()).map(|v| v.clamp(8.0, 24.0)),
+            breadcrumb_font_size: saved.breadcrumb_font_size.filter(|v| v.is_finite()).map(|v| v.clamp(8.0, 24.0)),
+            info_font_size: saved.info_font_size.filter(|v| v.is_finite()).map(|v| v.clamp(8.0, 18.0)),
+            list_icon_size: saved.list_icon_size.filter(|v| v.is_finite()).map(|v| v.clamp(12.0, 64.0)),
+            tree_icon_size: saved.tree_icon_size.filter(|v| v.is_finite()).map(|v| v.clamp(12.0, 64.0)),
+            icon_view_size: saved.icon_view_size.filter(|v| v.is_finite()).map(|v| v.clamp(16.0, 256.0)),
             column_widths: saved.column_widths.clone(),
             meta_columns: saved.meta_columns.clone(),
             meta_seen: saved.meta_seen.clone(),
@@ -947,11 +1009,35 @@ impl FinderApp {
                     font.size *= scale;
                 }
             }
+            if let Some([r, g, b, _]) = self.looks[(theme == egui::Theme::Dark) as usize].text.as_deref().and_then(pyegui_core::property_set::parse_hex_loose) {
+                s.visuals.override_text_color = Some(Color32::from_rgb(r, g, b));
+            }
             ctx.set_style_of(theme, s);
         }
         self.terminals.apply_sheet();
         dock::apply_dock_defaults();
         self.apply_user_look(shown);
+        for dark in [false, true] {
+            if let Some(size) = self.file_name_font_size {
+                pyegui_core::files::update_name_size(dark, Some(size));
+            }
+            if let Some(size) = self.tab_title_font_size {
+                pyegui_core::tabs::update_tokens(dark, false, |t| t.font_size = Some(size));
+                pyegui_core::tabs::update_tokens(dark, true, |t| t.font_size = Some(size));
+            }
+            if let Some(size) = self.section_font_size {
+                pyegui_core::section::update_tokens(dark, |t| t.font_size = Some(size));
+            }
+            if let Some(size) = self.breadcrumb_font_size {
+                pyegui_core::path::update_breadcrumb_size(dark, Some(size));
+            }
+            if let Some(size) = self.list_icon_size {
+                pyegui_core::files::update_list_icon_size(dark, Some(size));
+            }
+            if let Some(size) = self.tree_icon_size {
+                pyegui_core::files::update_tree_icon_size(dark, Some(size));
+            }
+        }
     }
 
     /// What the user chose for the shell and for the boxes in this theme goes to the core (the style sheet gives the rest)
@@ -962,6 +1048,18 @@ impl FinderApp {
             rules.active = true;
             rules.regions = look.regions.iter().map(|(name, values)| (name.clone(), Look::region_tokens(values))).collect();
         });
+        if let Some(dock) = look.regions.get("dock") {
+            let radius = dock.get("tab_radius").and_then(|value| value.as_f64()).map(|value| value as f32);
+            let outline = dock.get("tab_outline").and_then(|value| value.as_str()).and_then(pyegui_core::tabs::TabOutline::parse);
+            pyegui_core::tabs::update_tokens(dark, false, |tokens| {
+                if let Some(radius) = radius {
+                    tokens.radius = Some(radius);
+                }
+                if let Some(outline) = outline {
+                    tokens.outline = Some(outline);
+                }
+            });
+        }
     }
 
     /// The items the views show: made from their paths, kept while they and the listings stay the
@@ -2066,15 +2164,17 @@ impl FinderApp {
                     Some(1) => self.show_dock = !self.show_dock,
                     _ => {}
                 }
-                toggles.responses[1].clone().context_menu(|ui| {
-                    if ui.checkbox(&mut self.show_dock, "Afficher / Masquer").clicked() {
-                        ui.close();
-                    }
-                    ui.separator();
-                    if let Some(tree) = self.dock.as_mut() {
-                        dock::menu(tree, ui);
-                    }
-                });
+                egui::Popup::context_menu(&toggles.responses[1])
+                    .style(pyegui_core::style::menu_style())
+                    .show(|ui| {
+                        if ui.checkbox(&mut self.show_dock, "Afficher / Masquer").clicked() {
+                            ui.close();
+                        }
+                        ui.separator();
+                        if let Some(tree) = self.dock.as_mut() {
+                            dock::menu(tree, ui);
+                        }
+                    });
                 ui.add_space(8.0);
                 if show_search {
                     ui.add(egui::TextEdit::singleline(&mut self.search).id(egui::Id::unique("search-field")).hint_text("Rechercher").align(egui::Align2::LEFT_CENTER).desired_width(search_width));
@@ -2104,7 +2204,9 @@ impl FinderApp {
         let options = ComboOptions { size: 15.0, max_width: Some(room), ..Default::default() };
         let out = combo(ui, &folder, &options);
         for (path, response) in out.hits {
-            response.context_menu(|ui| self.path_menu(ui, &path));
+            egui::Popup::context_menu(&response)
+                .style(pyegui_core::style::menu_style())
+                .show(|ui| self.path_menu(ui, &path));
         }
         if let Some(path) = out.clicked {
             self.go(PathBuf::from(path));
@@ -2205,9 +2307,10 @@ impl FinderApp {
         use pyegui_core::property_set::{property_set, PropertySetOptions};
         // wider and in a smaller text, like the panel of finder.py (set_text_scale(0.85))
         ui.set_width(460.0);
+        let appearance_style = ui.style().clone();
         pyegui_core::style::scale_text(ui, 0.85);
         let dark = ui.visuals().dark_mode;
-        let rows = self.appearance_rows(dark);
+        let rows = self.appearance_rows(dark, &appearance_style);
         let mut options = PropertySetOptions::new(egui::Id::unique("appearance-set"));
         options.key = if dark { "dark" } else { "light" }.to_owned();
         options.description = false;
@@ -2228,7 +2331,7 @@ impl FinderApp {
         }
     }
 
-    fn appearance_rows(&self, dark: bool) -> Vec<pyegui_core::property_set::Property> {
+    fn appearance_rows(&self, dark: bool, style: &egui::Style) -> Vec<pyegui_core::property_set::Property> {
         use pyegui_core::property_set::{to_hex, Kind, PropOption, Property};
         let look = &self.looks[dark as usize];
         let theme = if dark { "thème sombre" } else { "thème clair" };
@@ -2270,6 +2373,14 @@ impl FinderApp {
         };
         font_row("font.ui", "Police", &self.font_ui);
         font_row("font.terminal", "Terminal", &self.font_terminal);
+        {
+            let current = self.looks[dark as usize].text.clone().unwrap_or_else(|| pyegui_core::property_set::to_hex(style.visuals.text_color(), false));
+            let mut p = Property::new("font.text_color", &format!("Couleur du texte ({theme})"), Kind::Color { alpha: false });
+            p.group = "Polices".to_owned();
+            p.value = current;
+            p.description = "La couleur de tous les textes de l'interface dans ce thème".to_owned();
+            rows.push(p);
+        }
         let mut size_row = |id: &str, name: &str, value: f32, min: f64, max: f64| {
             let mut p = Property::new(id, name, range(min, max));
             p.group = "Polices".to_owned();
@@ -2277,8 +2388,35 @@ impl FinderApp {
             p.unit = " pt".to_owned();
             rows.push(p);
         };
-        size_row("font.ui_size", "Taille", self.font_size, 9.0, 24.0);
+        size_row("font.ui_size", "Taille générale", self.font_size, 9.0, 24.0);
         size_row("font.terminal_size", "Taille du terminal", self.terminal_font_size, 8.0, 30.0);
+        let body_size = egui::TextStyle::Body.resolve(style).size;
+        let file_name_size = self.file_name_font_size.or(pyegui_core::files::name_size(dark)).unwrap_or(body_size);
+        let tab_title_size = self
+            .tab_title_font_size
+            .or(pyegui_core::tabs::tokens(dark, false).font_size)
+            .unwrap_or_else(|| egui::TextStyle::Small.resolve(style).size);
+        let section_size = self
+            .section_font_size
+            .or(pyegui_core::section::tokens(dark).font_size)
+            .unwrap_or_else(|| pyegui_core::section::look(style).font_size);
+        let breadcrumb_size = self.breadcrumb_font_size.or(pyegui_core::path::breadcrumb_size(dark)).unwrap_or(body_size);
+        let info_size = self.info_font_size.unwrap_or(body_size);
+        size_row("font.files_size", "Noms de fichiers et dossiers", file_name_size, 8.0, 24.0);
+        size_row("font.tabs_size", "Titres des onglets", tab_title_size, 8.0, 24.0);
+        size_row("font.sections_size", "Sections de la barre latérale", section_size, 8.0, 24.0);
+        size_row("font.breadcrumb_size", "Fil d’Ariane", breadcrumb_size, 8.0, 24.0);
+        size_row("font.info_size", "Informations des barres inférieures", info_size, 8.0, 18.0);
+        let mut icon_rows = |id: &str, name: &str, value: f32, min: f64, max: f64| {
+            let mut p = Property::new(id, name, range(min, max));
+            p.group = "Fichiers".to_owned();
+            p.value = format!("{}", value.round() as i64);
+            p.unit = " px".to_owned();
+            rows.push(p);
+        };
+        icon_rows("files.tree_icon_size", "Icônes de l’arbre", self.tree_icon_size.unwrap_or_else(|| pyegui_core::files::tree_icon_size(dark)), 12.0, 64.0);
+        icon_rows("files.list_icon_size", "Icônes de la liste", self.list_icon_size.unwrap_or_else(|| pyegui_core::files::list_icon_size(dark)), 12.0, 64.0);
+        icon_rows("files.icon_view_size", "Icônes de la vue en icônes", self.icon_view_size.unwrap_or(crate::views::ICON_SIZE), 16.0, 256.0);
         // the shell and the boxes of the theme shown, with the names of the tokens (the same rows as examples/finder.py)
         let shell = pyegui_core::shell::effective(dark);
         let back = format!("Fond ({theme})");
@@ -2288,9 +2426,15 @@ impl FinderApp {
             pyegui_core::shell::Background::None => ("none", "none".to_owned()),
         };
         let (kind, current) = if look.image_wanted && kind != "image" { ("image", "image".to_owned()) } else { (kind, current) };
-        let mut modes: Vec<PropOption> = [("liquid_glass", "Glass"), ("liquid_glass_clear", "Glass clear"), ("vibrancy", "Vibrancy")]
+        let backdrop_modes = if cfg!(target_os = "macos") {
+            MACOS_BACKDROP_MODES
+        } else if cfg!(target_os = "windows") {
+            WINDOWS_BACKDROP_MODES
+        } else {
+            &[]
+        };
+        let mut modes: Vec<PropOption> = backdrop_modes
             .iter()
-            .filter(|(id, _)| cfg!(target_os = "macos") || *id == current)
             .map(|(id, label)| PropOption { id: (*id).into(), label: (*label).into(), color: None })
             .collect();
         modes.push(PropOption { id: "image".into(), label: "Image".into(), color: None });
@@ -2349,9 +2493,42 @@ impl FinderApp {
         add(&mut rows, "sheet.bars", "Fond des barres", &boxes, Kind::Color { alpha: true }, hex(sheet_of("topbar")), "layout.topbar.sheet, layout.bottombar.sheet");
         let dock_group = format!("Dock ({theme})");
         let dock = pyegui_core::layout::resolve_for("dock", Some(dark));
+        let dock_look = look.regions.get("dock");
         add(&mut rows, "dock.margin", "Marge autour du dock", &dock_group, range(0.0, 40.0), format!("{:.0}", margin_of(&dock)), "layout.dock.margin");
         add(&mut rows, "dock.gap", "Écart entre les panes", &dock_group, range(0.0, 20.0), format!("{:.0}", dock.gap), "layout.dock.gap");
-        add(&mut rows, "dock.inner_margin", "Trait du pane au contenu", &dock_group, range(0.0, 30.0), format!("{:.0}", dock.inner_margin), "layout.dock.inner_margin");
+        add(&mut rows, "dock.rounding", "Rayon des panes du dock", &dock_group, range(0.0, 40.0), format!("{:.0}", dock.rounding), "layout.dock.rounding : rayon commun des panes");
+        add(&mut rows, "dock.inner_margin", "Marge intérieure du pane", &dock_group, range(0.0, 30.0), format!("{:.0}", dock.inner_margin), "layout.dock.inner_margin : espace entre le contour et le contenu (padding)");
+        let tab_tokens = pyegui_core::tabs::tokens(dark, false);
+        let tab_outline = dock_look
+            .and_then(|values| values.get("tab_outline"))
+            .and_then(|value| value.as_str())
+            .and_then(pyegui_core::tabs::TabOutline::parse)
+            .or(tab_tokens.outline)
+            .unwrap_or(pyegui_core::tabs::TabOutline::Joined);
+        let tab_look = pyegui_core::tabs::look(
+            &visuals_of(dark),
+            false,
+            pyegui_core::tabs::TabSet { outline: Some(tab_outline), ..Default::default() },
+        );
+        let tab_radius = dock_look
+            .and_then(|values| values.get("tab_radius"))
+            .and_then(|value| value.as_f64())
+            .map(|value| value as f32)
+            .or(tab_tokens.radius)
+            .unwrap_or(tab_look.radius);
+        add(&mut rows, "dock.tab_radius", "Rayon des onglets", &dock_group, range(0.0, 40.0), format!("{tab_radius:.0}"), "tabs.radius");
+        let options = [
+            ("separate", "Bord droit (séparé)"),
+            ("joined", "Bord arrondi (joint au pane)"),
+        ]
+        .into_iter()
+        .map(|(id, label)| PropOption { id: id.into(), label: label.into(), color: None })
+        .collect();
+        let mut p = Property::new("dock.tab_outline", "Contour des onglets", Kind::Choice { options, multiple: false, open: false });
+        p.group = dock_group.clone();
+        p.selected = vec![tab_outline.name().to_owned()];
+        p.description = "tabs.outline : contour droit séparé ou contour arrondi joint au pane".to_owned();
+        rows.push(p);
         let tab_outline = |kind: &str| {
             let active = kind == "active";
             let (w, c) = self.outline(&visuals_of(dark), active);
@@ -2464,6 +2641,7 @@ impl FinderApp {
             let r = pyegui_core::layout::resolve_for(region, Some(dark));
             let margin = r.margin.map_or(r.gap, |m| f32::from(m.left.max(m.right).max(m.top).max(m.bottom)));
             tokens.insert(format!("layout.{region}.margin"), json!(margin));
+            tokens.insert(format!("layout.{region}.rounding"), json!(r.rounding));
             if region == "dock" {
                 tokens.insert("layout.dock.gap".into(), json!(r.gap));
                 tokens.insert("layout.dock.inner_margin".into(), json!(r.inner_margin));
@@ -2471,7 +2649,6 @@ impl FinderApp {
                 tokens.insert(format!("layout.{region}.outline_width"), json!(r.outline.width));
                 tokens.insert(format!("layout.{region}.outline_color"), json!(hex(r.outline.color)));
                 tokens.insert(format!("layout.{region}.outline_shown"), json!(r.outline_parts.shown != Some(false)));
-                tokens.insert(format!("layout.{region}.rounding"), json!(r.rounding));
             }
             if let Some(sheet) = r.sheet_set(dark) {
                 tokens.insert(format!("layout.{region}.sheet"), json!(hex(sheet)));
@@ -2481,6 +2658,22 @@ impl FinderApp {
             let (w, c) = self.outline(&visuals_of(dark), kind == "active");
             tokens.insert(format!("tabs.{kind}_stroke"), json!([w, hex(c)]));
         }
+        let tab_tokens = pyegui_core::tabs::tokens(dark, false);
+        let tab_outline = self.looks[dark as usize]
+            .regions
+            .get("dock")
+            .and_then(|dock| dock.get("tab_outline"))
+            .and_then(|value| value.as_str())
+            .and_then(pyegui_core::tabs::TabOutline::parse)
+            .or(tab_tokens.outline)
+            .unwrap_or(pyegui_core::tabs::TabOutline::Joined);
+        let tab_look = pyegui_core::tabs::look(
+            &visuals_of(dark),
+            false,
+            pyegui_core::tabs::TabSet { outline: Some(tab_outline), ..Default::default() },
+        );
+        tokens.insert("tabs.radius".into(), json!(tab_tokens.radius.unwrap_or(tab_look.radius)));
+        tokens.insert("tabs.outline".into(), json!(tab_outline.name()));
         // the shape of the boxes is the same in both themes
         let shared: Vec<(String, Value)> = tokens
             .iter()
@@ -2492,6 +2685,8 @@ impl FinderApp {
                     || k.ends_with(".rounding")
                     || k.as_str() == "layout.dock.gap"
                     || k.as_str() == "layout.dock.inner_margin"
+                    || k.as_str() == "tabs.radius"
+                    || k.as_str() == "tabs.outline"
             })
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
@@ -2577,13 +2772,46 @@ impl FinderApp {
                 self.font_size = number() as f32;
                 self.apply_theme(&ctx);
             }
+            "font.files_size" => {
+                self.file_name_font_size = Some(number() as f32);
+                self.apply_theme(&ctx);
+            }
+            "font.tabs_size" => {
+                self.tab_title_font_size = Some(number() as f32);
+                self.apply_theme(&ctx);
+            }
+            "font.sections_size" => {
+                self.section_font_size = Some(number() as f32);
+                self.apply_theme(&ctx);
+            }
+            "font.breadcrumb_size" => {
+                self.breadcrumb_font_size = Some(number() as f32);
+                self.apply_theme(&ctx);
+            }
+            "font.text_color" => {
+                look.text = Some(value.chars().take(7).collect());
+            }
+            "font.info_size" => self.info_font_size = Some(number() as f32),
+            "files.tree_icon_size" => {
+                self.tree_icon_size = Some(number() as f32);
+                self.apply_theme(&ctx);
+            }
+            "files.icon_view_size" => self.icon_view_size = Some(number() as f32),
+            "files.list_icon_size" => {
+                self.list_icon_size = Some(number() as f32);
+                self.apply_theme(&ctx);
+            }
             "font.terminal_size" => self.terminal_font_size = number() as f32,
             "shell.background" => {
                 look.image_wanted = value == "image";
                 if value == "image" {
                     let current = look.shell.get("background").and_then(|v| v.as_str()).unwrap_or("").to_owned();
-                    let known = ["liquid_glass", "liquid_glass_clear", "vibrancy", "none", ""];
-                    let path = if known.contains(&current.as_str()) { self.selected.iter().next().filter(|p| is_image(p)).map(|p| p.display().to_string()).unwrap_or_default() } else { current };
+                    let is_backdrop = pyegui_core::shell::BACKDROPS.contains(&current.as_str());
+                    let path = if is_backdrop || current == "none" || current.is_empty() {
+                        self.selected.iter().next().filter(|p| is_image(p)).map(|p| p.display().to_string()).unwrap_or_default()
+                    } else {
+                        current
+                    };
                     look.shell.insert("background".into(), serde_json::json!(if path.is_empty() { "none".to_owned() } else { path }));
                 } else {
                     look.shell.insert("background".into(), serde_json::json!(value));
@@ -2636,9 +2864,30 @@ impl FinderApp {
                     }
                 }
             }
+            "dock.tab_radius" => {
+                for theme_look in &mut self.looks {
+                    theme_look.regions.entry("dock".to_owned()).or_default().insert("tab_radius".to_owned(), serde_json::json!(number()));
+                }
+                self.apply_theme(&ctx);
+                return;
+            }
+            "dock.tab_outline" => {
+                for theme_look in &mut self.looks {
+                    theme_look.regions.entry("dock".to_owned()).or_default().insert("tab_outline".to_owned(), serde_json::json!(value));
+                }
+                self.apply_theme(&ctx);
+                return;
+            }
             _ if id.starts_with("dock.tab_") => {
                 let json = if id.ends_with("_color") { serde_json::json!(if value.len() == 9 { value.clone() } else { format!("{value}ff") }) } else { serde_json::json!(number()) };
                 look.regions.entry("dock".to_owned()).or_default().insert(id[5..].to_owned(), json);
+            }
+            "dock.rounding" => {
+                for theme_look in &mut self.looks {
+                    theme_look.regions.entry("dock".to_owned()).or_default().insert("rounding".to_owned(), serde_json::json!(number()));
+                }
+                self.apply_theme(&ctx);
+                return;
             }
             _ if id.starts_with("dock.") => {
                 look.regions.entry("dock".to_owned()).or_default().insert(id[5..].to_owned(), serde_json::json!(number()));
@@ -2684,7 +2933,9 @@ impl FinderApp {
         let options = BreadcrumbOptions { max_width: (ui.available_width() - EDIT_BUTTON).max(40.0), ..Default::default() };
         let out = breadcrumb(ui, &here, &options);
         for (path, response) in out.hits {
-            response.context_menu(|ui| self.path_menu(ui, &path));
+            egui::Popup::context_menu(&response)
+                .style(pyegui_core::style::menu_style())
+                .show(|ui| self.path_menu(ui, &path));
         }
         if let Some(path) = out.clicked {
             self.reveal_path(Path::new(&path));
@@ -2838,7 +3089,7 @@ impl FinderApp {
         if let Some(free) = free_space(&anchor) {
             ui.add_space(4.0);
             ui.add(glyphs::image(glyphs::DRIVE, 16.0, ui.visuals().text_color()));
-            ui.weak(format!("{:.0} Go libres", free as f64 / 1e9));
+            self.info_text(ui, format!("{:.0} Go libres", free as f64 / 1e9));
         }
     }
 
@@ -3006,21 +3257,23 @@ impl FinderApp {
             if response.drag_started() {
                 self.fav_drag = Some(favorite.id);
             }
-            response.context_menu(|ui| {
-                if ui.button("Ouvrir dans une nouvelle fenêtre").clicked() {
-                    act = Some(Act::Window(path.clone()));
-                    ui.close();
-                }
-                if ui.button("Ouvrir dans un nouvel onglet").clicked() {
-                    act = Some(Act::Tab(path.clone()));
-                    ui.close();
-                }
-                ui.separator();
-                if ui.button("Retirer des favoris").clicked() {
-                    act = Some(Act::Remove(favorite.id));
-                    ui.close();
-                }
-            });
+            egui::Popup::context_menu(&response)
+                .style(pyegui_core::style::menu_style())
+                .show(|ui| {
+                    if ui.button("Ouvrir dans une nouvelle fenêtre").clicked() {
+                        act = Some(Act::Window(path.clone()));
+                        ui.close();
+                    }
+                    if ui.button("Ouvrir dans un nouvel onglet").clicked() {
+                        act = Some(Act::Tab(path.clone()));
+                        ui.close();
+                    }
+                    ui.separator();
+                    if ui.button("Retirer des favoris").clicked() {
+                        act = Some(Act::Remove(favorite.id));
+                        ui.close();
+                    }
+                });
         }
         let ids: Vec<i64> = favorites.iter().map(|f| f.id).collect();
         let bottom = ui.cursor().top();
@@ -3194,6 +3447,16 @@ impl FinderApp {
         }
     }
 
+    fn info_text(&self, ui: &mut egui::Ui, text: impl Into<egui::RichText>) {
+        ui.scope(|ui| {
+            if let Some(size) = self.info_font_size {
+                let body_size = egui::TextStyle::Body.resolve(ui.style()).size;
+                pyegui_core::style::scale_text(ui, size / body_size);
+            }
+            ui.weak(text);
+        });
+    }
+
     fn status_bar(&self, ui: &mut egui::Ui) {
         let folders = self.items.iter().filter(|e| e.is_dir).count();
         let files = self.items.len() - folders;
@@ -3204,12 +3467,12 @@ impl FinderApp {
         if let Some(error) = lock(&self.core).error() {
             text += &format!(" — ⚠ surveillance indisponible: {error}");
         }
-        ui.weak(text);
+        self.info_text(ui, text);
         if let Some((paths, cut)) = &self.clipboard {
-            ui.weak(format!("{} {}", paths.len(), if *cut { "coupé(s)" } else { "copié(s)" }));
+            self.info_text(ui, format!("{} {}", paths.len(), if *cut { "coupé(s)" } else { "copié(s)" }));
         }
         if self.transfer.running() > 0 {
-            ui.weak(format!("{} en cours", self.transfer.running()));
+            self.info_text(ui, format!("{} en cours", self.transfer.running()));
             ui.add(egui::ProgressBar::new(self.transfer.progress() as f32).desired_width(100.0).animate(true));
         }
     }
@@ -3232,6 +3495,14 @@ impl eframe::App for FinderApp {
             font_terminal: self.font_terminal.clone(),
             font_size: self.font_size,
             terminal_font_size: self.terminal_font_size,
+            file_name_font_size: self.file_name_font_size,
+            tab_title_font_size: self.tab_title_font_size,
+            section_font_size: self.section_font_size,
+            breadcrumb_font_size: self.breadcrumb_font_size,
+            info_font_size: self.info_font_size,
+            list_icon_size: self.list_icon_size,
+            tree_icon_size: self.tree_icon_size,
+            icon_view_size: self.icon_view_size,
             column_widths: self.column_widths.clone(),
             meta_columns: self.meta_columns.clone(),
             meta_seen: self.meta_seen.clone(),

@@ -174,11 +174,16 @@ pub fn pane(state: &mut SqlState, ui: &mut egui::Ui) {
     ui.label(RichText::new(default_path().display().to_string()).small().weak());
     state.table = state.table.min(names.len() - 1);
     let before = state.table;
-    egui::ComboBox::from_label("Table").selected_text(&names[state.table]).show_ui(ui, |ui| {
-        for (i, name) in names.iter().enumerate() {
-            ui.selectable_value(&mut state.table, i, name);
-        }
-    });
+    egui::ComboBox::from_label("Table")
+        .selected_text(&names[state.table])
+        .popup_style(pyegui_core::popup_style::modifier(
+            pyegui_core::popup_style::Kind::Dropdown,
+        ))
+        .show_ui(ui, |ui| {
+            for (i, name) in names.iter().enumerate() {
+                ui.selectable_value(&mut state.table, i, name);
+            }
+        });
     if before != state.table || state.loaded != Some(state.table) {
         state.loaded = Some(state.table);
         state.query = format!("SELECT * FROM \"{}\" LIMIT {LIMIT}", names[state.table]);
