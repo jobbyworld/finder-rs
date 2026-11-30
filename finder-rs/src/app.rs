@@ -15,10 +15,11 @@ use crate::actions;
 use crate::dock::{self, Pane};
 use crate::glyphs;
 use pyegui_core::path::{breadcrumb, combo, BreadcrumbOptions, ComboOptions};
-use crate::model::{self, History, SortKey};
+use crate::model::{self, History, SortKey, ViewState};
 use crate::tagstore::{How, TagStore};
 use crate::tagsui;
 use crate::terminals::{self, Terminals};
+use pyegui_core::note_view::OpenRequest;
 use crate::viewer::{self, Viewer};
 use crate::views::{self, Views};
 
@@ -342,7 +343,10 @@ pub struct FinderApp {
     pub views: Views,
     pub open_folders: std::collections::BTreeSet<PathBuf>,
     pub selected: HashSet<PathBuf>,
-    pub path_text: Option<String>,
+    /// the breadcrumb of the bottom bar is a field being typed in (it keeps the focus)
+    pub path_editing: bool,
+    /// ⌘L: the field of the breadcrumb is to open at the next frame
+    pub path_edit_request: bool,
     pub preview_text: Option<(PathBuf, String)>,
     /// copied or cut paths (true: cut)
     pub clipboard: Option<(Vec<PathBuf>, bool)>,
@@ -365,6 +369,8 @@ pub struct FinderApp {
     /// the Base SQL pane
     pub sql: crate::sqlpane::SqlState,
     pub notice: Option<String>,
+    /// the note a link points at, asked to create: nothing is created before the person confirms
+    pub note_create: Option<NoteCreate>,
     /// the walk of "Indexer le dossier" running in a thread: the folder, the count so far, the result when done
     indexing: Option<(PathBuf, Arc<crate::tagstore::IndexProgress>, Arc<Mutex<Option<Option<usize>>>>)>,
     dock: Option<egui_tiles::Tree<Pane>>,
@@ -423,6 +429,49 @@ pub struct FinderApp {
     preview_pdf: Option<(PathBuf, pyegui_core::pdf_view::PdfDocument)>,
 }
 
+/// What the path bar shows (`path_bar_path` of finder.py): the file open in the viewer if it still exists, else the
+/// selected item (one only), else the folder
+fn path_bar_path(viewer: Option<&Path>, selected: &[PathBuf], folder: &Path, exists: impl Fn(&Path) -> bool) -> PathBuf {
+    match (viewer, selected) {
+        (Some(file), _) if exists(file) => file.to_path_buf(),
+        (_, [one]) => one.clone(),
+        _ => folder.to_path_buf(),
+    }
+}
+
+#[cfg(test)]
+mod path_bar_tests {
+    use super::*;
+
+    #[test]
+    fn the_path_bar_shows_the_viewer_then_the_selection_then_the_folder() {
+        let folder = Path::new("/v");
+        let (a, b) = (PathBuf::from("/v/a.md"), PathBuf::from("/v/b.md"));
+        let all = |_: &Path| true;
+        assert_eq!(path_bar_path(Some(&a), &[b.clone()], folder, all), a);
+        assert_eq!(path_bar_path(None, &[b.clone()], folder, all), b);
+        assert_eq!(path_bar_path(None, &[a.clone(), b.clone()], folder, all), folder);
+        assert_eq!(path_bar_path(None, &[], folder, all), folder);
+        // the file of the viewer is gone: the selection, else the folder
+        let gone = |p: &Path| p != Path::new("/v/a.md");
+        assert_eq!(path_bar_path(Some(&a), &[b.clone()], folder, gone), b);
+        assert_eq!(path_bar_path(Some(&a), &[], folder, gone), folder);
+    }
+}
+
+/// The space between the modes of a note and the views of the files in the topbar (`note_modes_gap` of the sheet)
+const NOTE_MODES_GAP: f32 = 8.0;
+
+/// The question of a link to a note that does not exist
+pub struct NoteCreate {
+    pub file: PathBuf,
+    pub name: String,
+    /// the note the link is in (its vault is the one to walk again)
+    pub from: PathBuf,
+    /// the dialog has not been drawn yet: the button that confirms takes the focus
+    pub fresh: bool,
+}
+
 /// What belongs to a tab of folder: the folder and its history, the views, the selection, the search
 /// and the file open instead of the folder. The state of the tab shown is in the fields of the app, the
 /// others are parked here and swapped in when their tab is shown
@@ -436,7 +485,6 @@ pub struct TabState {
     views: Views,
     open_folders: std::collections::BTreeSet<PathBuf>,
     selected: HashSet<PathBuf>,
-    path_text: Option<String>,
     tag_filter: Option<i64>,
     viewer: Option<Viewer>,
 }
@@ -454,7 +502,6 @@ impl FinderApp {
             items: Vec::new(),
             open_folders: Default::default(),
             selected: HashSet::new(),
-            path_text: None,
             tag_filter: None,
             viewer: None,
         }
@@ -527,7 +574,6 @@ impl FinderApp {
         std::mem::swap(&mut self.views, &mut state.views);
         std::mem::swap(&mut self.open_folders, &mut state.open_folders);
         std::mem::swap(&mut self.selected, &mut state.selected);
-        std::mem::swap(&mut self.path_text, &mut state.path_text);
         std::mem::swap(&mut self.tag_filter, &mut state.tag_filter);
         std::mem::swap(&mut self.viewer, &mut state.viewer);
         self.parked_tabs.insert(self.current_tab, state);
@@ -715,7 +761,8 @@ impl FinderApp {
             views,
             open_folders: saved.open_folders.into_iter().collect(),
             selected: HashSet::new(),
-            path_text: None,
+            path_editing: false,
+            path_edit_request: false,
             preview_text: None,
             clipboard: None,
             transfer: Transfer::new(),
@@ -730,6 +777,7 @@ impl FinderApp {
             palette_tag_query: String::new(),
             sql: Default::default(),
             notice: None,
+            note_create: None,
             indexing: None,
             dock: Some(dock::restore(saved.dock.as_deref())),
             activity: Default::default(),
@@ -782,8 +830,10 @@ impl FinderApp {
 
     pub fn go(&mut self, folder: PathBuf) {
         if is_dir_within(&folder, 1.5) {
+            self.leave();
             self.history.visit(folder);
             self.after_navigation();
+            self.history.remember(None); // the viewer is closed there
         }
     }
 
@@ -863,7 +913,6 @@ impl FinderApp {
         self.viewer = None;
         self.selected.clear();
         self.search.clear();
-        self.path_text = None;
         self.focus_view = true;
         // navigation records the folder and its files in the database, in a thread: the window never waits for it
         if self.tags.is_some() {
@@ -1201,13 +1250,136 @@ impl FinderApp {
     }
 
     pub fn back(&mut self) {
+        self.leave();
         self.history.back();
-        self.after_navigation();
+        self.arrive();
     }
 
     pub fn forward(&mut self) {
+        self.leave();
         self.history.forward();
+        self.arrive();
+    }
+
+    /// The stop of the history is left: what is typed in the note shown is written (the guards of the notes), and
+    /// the stop keeps the file shown and its place, to come back to
+    fn leave(&mut self) {
+        if let Some(v) = self.viewer.as_mut() {
+            v.finish();
+        }
+        let state = self.viewer.as_ref().map(Viewer::view_state);
+        self.history.remember(state);
+    }
+
+    /// A stop of the history is reached: its folder is shown, and the file the viewer showed there (a note gone is
+    /// left out, the stop stays on its folder, with a line in the activities)
+    fn arrive(&mut self) {
+        if self.history.skip_missing(|p| p.exists()) {
+            self.activity.push_back("Note introuvable : dossier affiché".into());
+        }
         self.after_navigation();
+        if let Some(view) = self.history.current_view().cloned() {
+            self.show_view(&view);
+        }
+    }
+
+    /// Opens the file of a stop of the history in the viewer, selected in its folder
+    fn show_view(&mut self, view: &ViewState) {
+        if let Some(mut viewer) = Viewer::open(&view.path, &self.core) {
+            viewer.restore(view);
+            self.viewer = Some(viewer);
+            self.select_after = vec![view.path.clone()];
+        }
+    }
+
+    /// What a click on a link or on the title of a box of a note asks: the file opens (a note, a source, an image, a
+    /// PDF) and the step goes into the history, the missing note is offered to be created
+    fn open_request(&mut self, request: OpenRequest) {
+        match request.path {
+            Some(path) => self.follow(&path),
+            None => self.ask_create(&request.name),
+        }
+    }
+
+    /// The file a link points at is shown, in its folder, selected; one that the viewer cannot show stays selected
+    pub fn follow(&mut self, path: &Path) {
+        if !path.exists() {
+            return;
+        }
+        let Some(folder) = path.parent().map(Path::to_path_buf) else { return };
+        if viewer::can_view(path) {
+            self.leave();
+            if self.history.visit_view(folder, ViewState::new(path.to_path_buf())) {
+                self.after_navigation();
+                if let Some(view) = self.history.current_view().cloned() {
+                    self.show_view(&view);
+                }
+            }
+        } else {
+            self.reveal_path(path);
+        }
+    }
+
+    /// A line for the note shown (under its properties), else a notice
+    fn note_say(&mut self, line: String) {
+        if !self.viewer.as_mut().is_some_and(|v| v.say(line.clone())) {
+            self.notice = Some(line);
+        }
+    }
+
+    fn ask_create(&mut self, name: &str) {
+        let Some(from) = self.viewer_path().map(Path::to_path_buf) else { return };
+        match crate::notelinks::create_target(name, &from) {
+            Err(problem) => self.note_say(format!("« {name} » : {problem}")),
+            Ok(file) if file.exists() => self.follow(&file), // never written over: it is opened
+            Ok(file) => self.note_create = Some(NoteCreate { file, name: name.to_owned(), from, fresh: true }),
+        }
+    }
+
+    /// Creates the empty note (never over a file), walks its vault again and opens it
+    fn create_note(&mut self, ask: NoteCreate) {
+        if let Err(error) = crate::notelinks::create(&ask.file) {
+            self.note_say(format!("Note non créée : {error}"));
+            return;
+        }
+        crate::notelinks::refresh(&ask.from, &self.core);
+        self.follow(&ask.file);
+    }
+
+    fn create_modal(&mut self, ctx: &egui::Context) {
+        let Some(mut ask) = self.note_create.take() else { return };
+        let mut keep = true;
+        let mut yes = false;
+        let first = ask.fresh;
+        ask.fresh = false;
+        let modal = glyphs::modal(ctx, "create-note").show(ctx, |ui| {
+            ui.set_width(420.0);
+            if glyphs::modal_title(ui, &format!("Créer la note « {} » ?", ask.name)) {
+                keep = false;
+            }
+            ui.label(format!("Dossier : {}", ask.file.parent().map(|p| p.display().to_string()).unwrap_or_default()));
+            ui.label(format!("Fichier : {}", ask.file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+            ui.horizontal(|ui| {
+                if ui.button("Annuler").clicked() {
+                    keep = false;
+                }
+                let create = ui.button("Créer");
+                if first {
+                    create.request_focus();
+                }
+                if create.clicked() || (create.has_focus() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter))) {
+                    yes = true;
+                }
+            });
+        });
+        if modal.should_close() || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            keep = false;
+        }
+        if yes {
+            self.create_note(ask);
+        } else if keep {
+            self.note_create = Some(ask);
+        }
     }
 
     pub fn parent(&mut self) {
@@ -1510,6 +1682,7 @@ impl FinderApp {
 
     fn modals(&mut self, ctx: &egui::Context) {
         crate::metaui::modal(self, ctx);
+        self.create_modal(ctx);
         crate::metaui::rules_modal(self, ctx);
         self.index_ignore_modal(ctx);
         if let Some((path, mut name)) = self.rename.take() {
@@ -1957,6 +2130,44 @@ impl FinderApp {
                 self.open(Path::new(&file));
             }
         }
+        // for the checks of the notes: the mode (FINDER_NOTE_MODE=edit|source), a text typed in the body
+        // (FINDER_TYPE), a link followed (FINDER_FOLLOW=path), a missing note asked (FINDER_CREATE=name), back and
+        // forward (FINDER_BACK, FINDER_FORWARD)
+        let frame = ctx.cumulative_frame_nr();
+        if frame == 25 {
+            if let (Some(mode), Some(v)) = (std::env::var("FINDER_NOTE_MODE").ok().or(Some(String::new())), self.viewer.as_mut()) {
+                let mut view = v.view_state();
+                view.mode = if mode == "edit" { crate::model::NoteMode::Edit } else if mode == "source" { crate::model::NoteMode::Source } else { view.mode };
+                if let Some(y) = std::env::var("FINDER_SCROLL").ok().and_then(|y| y.parse().ok()) {
+                    view.scroll = y;
+                }
+                v.restore(&view);
+            }
+        }
+        if frame == 30 {
+            if let Some(path) = std::env::var_os("FINDER_SELECT") {
+                self.selected = [PathBuf::from(path)].into_iter().collect();
+            }
+        }
+        if frame == 40 {
+            if let (Some(text), Some(v)) = (std::env::var("FINDER_TYPE").ok(), self.viewer.as_mut()) {
+                v.type_for_checks(&text);
+            }
+        }
+        if frame == 45 {
+            if let Some(path) = std::env::var_os("FINDER_FOLLOW") {
+                self.follow(Path::new(&path));
+            }
+            if let Ok(name) = std::env::var("FINDER_CREATE") {
+                self.ask_create(&name);
+            }
+        }
+        if frame == 60 && std::env::var_os("FINDER_BACK").is_some() {
+            self.back();
+        }
+        if frame == 70 && std::env::var_os("FINDER_FORWARD").is_some() {
+            self.forward();
+        }
         // for the checks of the look (FINDER_SHOT): the first tag shown
         if std::env::var_os("FINDER_TAGHEADER").is_some() && ctx.cumulative_frame_nr() == 20 {
             if let Some(tag) = self.tag_list().first() {
@@ -2072,8 +2283,12 @@ impl FinderApp {
     /// The central pane of the dock, with no title: the file open in the viewer, else the folder
     pub fn central_pane(&mut self, ui: &mut egui::Ui) {
         if let Some(mut viewer) = self.viewer.take() {
-            if !viewer::show(&mut viewer, ui, &self.core) {
+            let shown = viewer::show(&mut viewer, ui, &self.core);
+            if !shown.close {
                 self.viewer = Some(viewer);
+            }
+            for request in shown.opens {
+                self.open_request(request);
             }
             return;
         }
@@ -2100,7 +2315,10 @@ impl FinderApp {
         let mut show_search = search_width >= SEARCH_MIN;
         let show_view = row >= TOOLBAR_FIXED - 120.0;
         // what the right part takes, to keep the name of the folder out of it
-        let right_of = |search: bool| 2.0 * 34.0 + 12.0 + if search { search_width + 8.0 } else { 0.0 } + if show_view { 3.0 * 32.0 + 8.0 } else { 0.0 };
+        // the modes of a note, left of the views of the files (only while a markdown note is open)
+        let note_mode = self.viewer.as_ref().and_then(Viewer::note_mode);
+        let modes_gap = crate::sheets::try_number("note_modes_gap", ui.visuals().dark_mode).unwrap_or(NOTE_MODES_GAP);
+        let right_of = |search: bool| 2.0 * 34.0 + 12.0 + if note_mode.is_some() { 3.0 * 32.0 + modes_gap } else { 0.0 } + if search { search_width + 8.0 } else { 0.0 } + if show_view { 3.0 * 32.0 + 8.0 } else { 0.0 };
         let height = band.height();
         ui.spacing_mut().interact_size.y = glyphs::CONTROL_H;
         ui.allocate_ui_with_layout(egui::vec2(row, height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -2192,6 +2410,22 @@ impl FinderApp {
                         Some(2) => self.view = ViewMode::Icons,
                         _ => {}
                     }
+                    if note_mode.is_some() {
+                        ui.add_space(modes_gap);
+                    }
+                }
+                if let Some(current) = note_mode {
+                    use crate::model::NoteMode;
+                    let modes = glyphs::segmented(ui, "note-modes", 16.0, &[
+                        glyphs::cell(glyphs::by_name("eye"), current == NoteMode::Render, "Vue"),
+                        glyphs::cell(glyphs::by_name("pencil"), current == NoteMode::Edit, "Édition"),
+                        glyphs::cell(glyphs::by_name("code"), current == NoteMode::Source, "Source"),
+                    ]);
+                    // the click only asks: the viewer applies it at the start of its frame
+                    let wanted = modes.clicked.map(|i| [NoteMode::Render, NoteMode::Edit, NoteMode::Source][i]);
+                    if let (Some(mode), Some(v)) = (wanted, self.viewer.as_mut()) {
+                        v.requested = Some(mode);
+                    }
                 }
             });
         });
@@ -2219,7 +2453,7 @@ impl FinderApp {
         ui.label(RichText::new(name).strong());
         ui.separator();
         if ui.button("Ouvrir").clicked() {
-            self.reveal_path(Path::new(path));
+            self.path_go(Path::new(path));
             ui.close();
         }
         if ui.button("Copier le chemin").clicked() {
@@ -2900,48 +3134,35 @@ impl FinderApp {
         }
     }
 
-    /// The path, with the breadcrumb widget of pyegui: the folders down to the selected item, the
-    /// parents shortened when room is missing; "…" turns it into a field to type a path
+    /// The path of the file open in the viewer (the folder shown when none is), with the breadcrumb of pyegui: a click
+    /// on a folder goes there (the viewer closes), a click on the last element types a path (Enter on a folder goes
+    /// there, on a file opens it like a link does)
     fn path_bar(&mut self, ui: &mut egui::Ui) {
-        if let Some(mut text) = self.path_text.take() {
-            let id = egui::Id::unique("path-field");
-            let fresh = !ui.memory(|m| m.has_focus(id));
-            let mut output = egui::TextEdit::singleline(&mut text).id(id).desired_width(ui.available_width().max(100.0)).show(ui);
-            if fresh {
-                // the whole path is selected: typing replaces it
-                output.response.request_focus();
-                output.state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
-                    egui::text::CCursor::new(0),
-                    egui::text::CCursor::new(text.chars().count()),
-                )));
-                output.state.store(ui.ctx(), id);
-            }
-            let enter = ui.input(|i| i.key_pressed(Key::Enter));
-            if enter && (output.response.has_focus() || output.response.lost_focus()) {
-                self.go(expand(Path::new(text.trim())));
-            } else if ui.input(|i| i.key_pressed(Key::Escape)) || (output.response.lost_focus() && !fresh) {
-                // abandoned
-            } else {
-                self.path_text = Some(text);
-            }
-            return;
+        let here = path_bar_path(self.viewer_path(), &self.selected_paths(), self.folder(), |p| p.exists());
+        if std::mem::take(&mut self.path_edit_request) {
+            pyegui_core::path::begin_edit(ui, "finder-path", &here.to_string_lossy());
         }
-        let here = match self.selected_paths().as_slice() {
-            [one] => one.clone(),
-            _ => self.folder().to_path_buf(),
-        };
-        let options = BreadcrumbOptions { max_width: (ui.available_width() - EDIT_BUTTON).max(40.0), ..Default::default() };
+        let options = BreadcrumbOptions { max_width: ui.available_width().max(40.0), id: "finder-path".into(), ..Default::default() };
         let out = breadcrumb(ui, &here, &options);
+        self.path_editing = out.editing;
         for (path, response) in out.hits {
             egui::Popup::context_menu(&response)
                 .style(pyegui_core::style::menu_style())
                 .show(|ui| self.path_menu(ui, &path));
         }
         if let Some(path) = out.clicked {
-            self.reveal_path(Path::new(&path));
+            self.path_go(&expand(Path::new(&path)));
         }
-        if glyphs::small(ui, glyphs::by_name("rename"), "Saisir un chemin").clicked() {
-            self.path_text = Some(self.folder().to_string_lossy().into_owned());
+    }
+
+    /// What a click on a folder of the path bar or a path typed in it does (`path_bar_go` of finder.py): a folder is
+    /// entered (the viewer closes), a file is shown in its folder, selected and opened in the viewer when it can be
+    /// (history and guarded writes of `follow`)
+    fn path_go(&mut self, path: &Path) {
+        if path.is_dir() {
+            self.go(path.to_path_buf());
+        } else if path.exists() {
+            self.follow(path);
         }
     }
 
@@ -3908,8 +4129,6 @@ pub fn region_fill(layer: style::Layer, region: &str, visuals: &egui::Visuals) -
 
 /// the bottom bands are as high as the top ones
 const BOTTOM_H: f32 = TOP_H;
-/// What the "…" button that ends the path takes, with its spacing
-const EDIT_BUTTON: f32 = 40.0;
 /// What the toolbar keeps for the navigation, the name, the view and the panes
 const TOOLBAR_FIXED: f32 = 560.0;
 /// The search field: its widest, and the least worth showing

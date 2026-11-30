@@ -210,7 +210,7 @@ fn feed_folder(view: &mut FolderView, app: &FinderApp, paths: &Option<Vec<PathBu
     }
     view.show_hidden = app.show_hidden;
     // a field being typed in keeps the focus
-    view.keep_focus = app.path_text.is_none();
+    view.keep_focus = !app.path_editing;
     view.columns.set_name_text(app.search.clone());
     view.columns.sort_key = sort_name(app.sort_key).into();
     view.columns.ascending = app.ascending;
@@ -290,7 +290,7 @@ pub fn show(app: &mut FinderApp, ui: &mut egui::Ui) {
                 t.root = root;
             }
             t.show_hidden = app.show_hidden;
-            t.keep_focus = app.path_text.is_none();
+            t.keep_focus = !app.path_editing;
             t.columns.set_name_text(app.search.clone());
             t.columns.sort_key = sort_name(app.sort_key).into();
             t.columns.ascending = app.ascending;

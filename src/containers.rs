@@ -383,6 +383,52 @@ unsafe fn window(
     }
 }
 
+/// Draws a widget that floats over the current ui, anchored to one of its corners or sides: the modes of a note at the
+/// top right of its area, a "back to top" button, a zoom bar. It takes no room in the flow, stays in place when the
+/// content under it scrolls (call it before the scroll area, or inside it: it is anchored to the visible part), and
+/// takes the mouse (clicks and wheel) only inside its own rectangle.
+///
+/// The look is the one of the menus: their fill (``popups.menu_fill``), the stroke and the shadow of the theme.
+///
+/// Args:
+///     update_fun (Callable[[], None]): draws the content
+///
+/// Keyword args:
+///     anchor (str): where it sticks: "top_left", "top_center", "top_right" (default), "center_left", "center",
+///     "center_right", "bottom_left", "bottom_center" or "bottom_right"
+///
+///     offset (tuple[float, float]): the distance from the anchor, toward the inside (default (8, 8))
+///
+///     id (str): tells two floating widgets of one ui apart (default "floating")
+///
+///     frame (bool): draws the frame of a popup around the content (default True)
+///
+/// Example::
+///
+///     mode = Int(0)
+///
+///     def modes():
+///         segmented_control(mode, [("file://icons/eye.svg", None), ("file://icons/pencil.svg", None),
+///                                  ("file://icons/code.svg", None)], tooltips=["View", "Edit", "Source"])
+///
+///     def update_func(ctx):
+///         floating(modes, anchor="top_right", offset=(12, 8))
+///         scroll_area_vertical(lambda: markdown(text))
+#[pyfunction]
+#[pyo3(signature = (update_fun, **kwargs))]
+unsafe fn floating(update_fun: Bound<'_, PyAny>, kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<()> {
+    let ui = current_ui(&UI)?;
+    let mut o = pyegui_core::floating::FloatingOptions::new(kwarg::<String>(kwargs, "id")?.unwrap_or_else(|| "floating".to_owned()));
+    if let Some(name) = kwarg::<String>(kwargs, "anchor")? {
+        o.anchor = pyegui_core::floating::parse_anchor(&name).ok_or_else(|| pyo3::exceptions::PyValueError::new_err(format!("Unknown anchor '{name}'")))?;
+    }
+    if let Some((x, y)) = kwarg::<(f32, f32)>(kwargs, "offset")? {
+        o.offset = egui::vec2(x, y);
+    }
+    o.frame = kwarg::<bool>(kwargs, "frame")?.unwrap_or(true);
+    pyegui_core::floating::floating(ui, &o, |ui| run_nested_update_func(ui, update_fun)).inner
+}
+
 /// A modal dialog. It blocks the interaction with the rest of the app.
 ///
 /// Returns True when the user wants to close it, by pressing escape or clicking outside of the modal.
@@ -769,6 +815,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(bottom_panel, m)?)?;
     m.add_function(wrap_pyfunction!(window, m)?)?;
     m.add_function(wrap_pyfunction!(modal, m)?)?;
+    m.add_function(wrap_pyfunction!(floating, m)?)?;
     m.add_function(wrap_pyfunction!(grid, m)?)?;
     m.add_function(wrap_pyfunction!(end_row, m)?)?;
     m.add_function(wrap_pyfunction!(menu_bar, m)?)?;

@@ -13,6 +13,7 @@ mod indexsearch;
 mod metastore;
 mod metaui;
 mod model;
+mod notelinks;
 mod notes;
 mod openapps;
 mod tagsui;

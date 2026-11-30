@@ -1,6 +1,6 @@
 # Notes and properties
 
-The properties of a markdown note, the YAML block at its top, as Obsidian shows and keeps them. `frontmatter_read` lists them, `frontmatter_write` changes them by editing only the lines of the keys that change (comments, order, line endings and body stay as they are), `note_properties` draws the folding Properties block above the text and returns the changes to give to `frontmatter_write`. The types of the properties come from `.obsidian/types.json` of the vault.
+The properties of a markdown note, the YAML block at its top, as Obsidian shows and keeps them. `frontmatter_read` lists them, `frontmatter_write` changes them by editing only the lines of the keys that change (comments, order, line endings and body stay as they are), `note_properties` draws the folding Properties block above the text and returns the changes to give to `frontmatter_write`. The types of the properties come from `.obsidian/types.json` of the vault. The sub documents of Obsidian are read only: `VaultIndex` finds a file by its name as Obsidian does, `embeds_parse` and `wikilinks_parse` find the `![[...]]` and `[[...]]`, `note_extract` cuts a section or a block, `note_body` draws the body of a note with its embeds in boxes (a note, a section, a block, an image, a PDF as a link, a base as a named box) and returns what was clicked, and `body_with_front` puts an edited body back under the properties of the note.
 
 ## `frontmatter_split(text)`
 
@@ -220,4 +220,216 @@ def update_func(ctx):
         for kind, *args in changes:
             if kind == "type":
                 types[args[0]] = args[1]
+```
+
+
+## `VaultIndex`
+
+
+The files of a vault by name, to find what a link or an embed of a note points at, as Obsidian does: the name
+without folder, extension or case (and without accents), a folder allowed (``dossier/note``), the nearest to the
+note when two files have one name. Create it once, outside the update function, and give it to `note_body`.
+
+**Args**
+
+- `root` (str | None): the folder of the vault, walked at once (the folders that start with a dot are not). Without it the index is empty until `scan`
+
+Attributes (read only):
+    root (str | None): the folder walked
+
+    is_vault (bool): the root has a ``.obsidian`` folder. A vault is walked down (16 folders, 20000 files); any
+        other folder is not: only its own files are indexed (give the folder of the note)
+
+    truncated (bool): the 20000 files were reached, some files are missing
+
+    generation (int): changes at each scan
+
+**Methods**
+
+- `scan` (root): walks a folder and builds the index again
+- `refresh` (min_interval=None): walks the root again (after a file was added, renamed or removed); with ``min_interval`` (seconds) it does nothing if the last walk is more recent. Returns True if it walked (what was resolved is read again only if the list of files changed)
+- `resolve` (name, from_path=None): the path of the file `name` points at, or None
+- `files` (): the paths of all the files
+
+**Example:**
+
+```python
+vault = VaultIndex("/Users/me/Vault")
+vault.resolve("Mon projet", "/Users/me/Vault/Notes/a.md")
+```
+
+
+- `VaultIndex.files()` (method)
+- `VaultIndex.generation` (attribute)
+- `VaultIndex.is_vault` (attribute)
+- `VaultIndex.refresh(min_interval=None)` (method)
+- `VaultIndex.resolve(name, from_path=None)` (method)
+- `VaultIndex.root` (attribute)
+- `VaultIndex.scan(root)` (method)
+- `VaultIndex.truncated` (attribute)
+
+## `embeds_parse(text)`
+
+Cuts the body of a note into pieces of markdown and embeds (``![[...]]``), in order. What is in a code block or in
+inline code is not an embed.
+
+**Args**
+
+- `text` (str): the body (without the properties, see `frontmatter_split`)
+
+**Returns**
+
+- list[dict]: ``{"kind": "text", "text": str}`` for the markdown between the embeds, and ``{"kind": "embed",
+- "name": str, "heading": str | None, "block": str | None, "width": int | None, "height": int | None,
+- "alt": str | None, "start": int, "end": int}`` for an embed (``![[img.png|300]]`` has a width,
+- ``![[note#Title]]`` a heading, ``![[note#^id]]`` a block; ``start`` and ``end`` are byte offsets)
+
+**Example:**
+
+```python
+for piece in embeds_parse("Avant ![[Autre note#Intro]] après"):
+    print(piece["kind"], piece.get("name"))
+```
+
+
+## `wikilinks_parse(text)`
+
+The links ``[[note]]``, ``[[note|alias]]``, ``[[note#Title]]`` of a text, in order (not the embeds, not what is in
+code).
+
+**Args**
+
+- `text` (str): the text of the note
+
+**Returns**
+
+- list[dict]: ``{"name": str, "heading": str | None, "block": str | None, "alias": str | None, "start": int,
+- "end": int}``
+
+**Example:**
+
+```python
+[l["name"] for l in wikilinks_parse(body)]
+```
+
+
+## `note_extract(text, **kwargs)`
+
+A part of a note: a section (from a title to the next title of the same level or above, the title included) or a
+block (the paragraph or the list item that ends with ``^id``). A title in a code block is not one.
+
+**Args**
+
+- `text` (str): the note (its properties are skipped)
+
+**Keyword args**
+
+- `heading` (str): the title looked for (case and accents do not count)
+- `block` (str): the id of the block, with or without the ``^``
+
+**Returns**
+
+- str | None: the text, the whole body when neither is given, None if it is not found
+
+**Example:**
+
+```python
+intro = note_extract(text, heading="Introduction")
+```
+
+
+## `note_body(index, text, path, **kwargs)`
+
+Draws the body of a note as Obsidian shows it, in read only: the markdown, the links ``[[...]]`` as links, and
+each embed ``![[...]]`` in a box with a title that opens its source: a note (or a section ``![[note#Title]]``, or
+a block ``![[note#^id]]``) drawn as markdown, with its own embeds up to a depth of 5 (a cycle gives a box
+"Circular embed", a missing target a box "Not found"), an image (``![[img.png|300]]`` sets its width), a PDF as a
+link to the file (it is not drawn), a ``.base`` as a box "Base: name" (its rendering is not here).
+
+It edits and writes nothing. Edit the body with a multiline field and write it with `body_with_front`.
+
+**Args**
+
+- `index` (VaultIndex): the files of the vault (keeps what was resolved between frames, per ``id``)
+- `text` (str): the text of the note (the whole file: the properties are not drawn)
+- `path` (str): the path of the note (the embeds are found from it, and its cycles)
+
+**Keyword args**
+
+- `id` (str): tells two bodies drawn with one index apart (default "body")
+- `max_depth` (int): how many notes can be embedded in one another (default 5)
+- `refresh` (float): seconds between two reads of the embedded files (default 1.0)
+- `open_links` (bool): default True: a link ``https://`` (a bare url too) is opened in the browser by the core and is NOT returned; False: it is returned once as ``("url", url, None)`` and the app opens it
+- max_image_width (int), max_width (float), mermaid_theme (str): as for `markdown`
+- base_label (str), missing_text (str), circular_text (str), too_deep_text (str): the texts, to translate
+
+**Returns**
+
+- list[tuple]: what was clicked in this frame: ``("open", path, anchor)`` (a note or a file to open: the title
+- of a box, a double click on a box, an image, a link ``[[...]]``; ``anchor`` is the title to go to, ``"^id"`` for
+- a block, None for none), ``("missing", name, anchor)`` (a link to a note that does not exist: ``name`` is
+- what to create) and ``("url", url, None)`` (a link ``https://``)
+
+**Example:**
+
+```python
+vault = VaultIndex(vault_dir)
+
+def update_func(ctx):
+    for kind, target, anchor in note_body(vault, text, path):
+        if kind == "open":
+            open_note(target, anchor)
+```
+
+
+## `body_with_front(original, new_body)`
+
+The text of a note with its body replaced: the properties of the original as they are (the line endings too)
+followed by the new body. A note in CRLF stays in CRLF.
+
+It writes nothing. The app that saves must keep the guards of the properties (read the file twice and write
+nothing if the two reads differ, nothing if it reads empty, write through a temporary file next to the note, bind
+the pending change to the path of its note), and do not write a body the person did not change.
+
+**Args**
+
+- `original` (str): the text of the note as it was read
+- `new_body` (str): the body as edited (what ``frontmatter_split(original)`` gave, edited)
+
+**Returns**
+
+- `str`: the text to save
+
+**Example:**
+
+```python
+props, body = frontmatter_split(text)
+body_edit = Str(body)
+# ... text_edit_multiline(body_edit) ...
+text = body_with_front(text, body_edit.value)
+```
+
+
+## `sanitize_note_name(name)`
+
+The name of a note to create from the target of a link (``Note``, ``dossier/Note``, ``Note.md``).
+
+The characters a file name cannot have (``\\ : * ? " < > | # ^ [ ]``, control characters) are dropped, a space or a
+dot at the end of a part too. A name that is empty or ``.md`` alone, with a part ``.`` or ``..``, or that Windows
+reserves (CON, PRN, AUX, NUL, COM1-9, LPT1-9) is refused. The caller puts the folder under the vault, checks that
+the file stays under it and never writes over a file.
+
+**Args**
+
+- `name` (str): the target of the link
+
+**Returns**
+
+- tuple[str | None, str] | None: ``(folder, file)``, the folder with ``/`` (None when there is none), the file
+- with its ``.md``; None when the name is refused
+
+**Example:**
+
+```python
+sanitize_note_name("Projets/Idée: 1")   # ("Projets", "Idée 1.md")
 ```

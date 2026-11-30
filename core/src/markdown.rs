@@ -213,6 +213,7 @@ pub enum TableFit {
 }
 
 /// Which blocks of the text are not drawn as the rest of it
+#[derive(Clone)]
 pub struct Policies {
     pub table: TableFit,
     pub code_wide: bool,
@@ -619,6 +620,7 @@ fn highlight_language(language: &str) -> &str {
 }
 
 /// What `show` takes: the options of `markdown()`, already checked
+#[derive(Clone)]
 pub struct MarkdownOptions {
     pub max_image_width: Option<usize>,
     pub default_width: Option<usize>,

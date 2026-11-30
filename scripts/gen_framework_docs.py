@@ -51,9 +51,15 @@ THEMES = [
      "`frontmatter_read` lists them, `frontmatter_write` changes them by editing only the lines of the keys that "
      "change (comments, order, line endings and body stay as they are), `note_properties` draws the folding "
      "Properties block above the text and returns the changes to give to `frontmatter_write`. "
-     "The types of the properties come from `.obsidian/types.json` of the vault.",
+     "The types of the properties come from `.obsidian/types.json` of the vault. "
+     "The sub documents of Obsidian are read only: `VaultIndex` finds a file by its name as Obsidian does, "
+     "`embeds_parse` and `wikilinks_parse` find the `![[...]]` and `[[...]]`, `note_extract` cuts a section or a block, "
+     "`note_body` draws the body of a note with its embeds in boxes (a note, a section, a block, an image, a PDF as a link, "
+     "a base as a named box) and returns what was clicked, and `body_with_front` puts an edited body back under the "
+     "properties of the note.",
      ["frontmatter_split", "frontmatter_read", "frontmatter_write", "frontmatter_types", "frontmatter_types_set",
-      "frontmatter_vault", "NoteProperties", "note_properties"]),
+      "frontmatter_vault", "NoteProperties", "note_properties",
+      "VaultIndex", "embeds_parse", "wikilinks_parse", "note_extract", "note_body", "body_with_front", "sanitize_note_name"]),
     ("layout", "Layout, sizes and scrolling",
      "Update functions can be nested: a function given to `horizontal`, `group`, `frame`... "
      "draws in a child ui with its own layout and style. Panels must be added before any other "
@@ -73,7 +79,7 @@ THEMES = [
      "panels of the layout rules: boxes with the same gap, rounding, outline and sheet, laid out for "
      "you (see `Context.set_layout`).",
      ["sidebar_panel", "sidebar_section", "topbar_panel", "bottombar_panel", "window_controls", "Viewport", "window_drag_area", "left_panel", "right_panel", "top_panel",
-      "bottom_panel", "window", "modal", "SettingsWindow", "settings_window", "tooltip",
+      "bottom_panel", "window", "floating", "modal", "SettingsWindow", "settings_window", "tooltip",
       "tooltip_ui", "context_menu", "menu_bar", "menu_button", "menu_image_button",
       "menu_image_text_button", "close_menu"]),
     ("shell", "Shell: the window of a quick app",
@@ -113,7 +119,7 @@ THEMES = [
      "next frame. Give the same watcher to all the views of an app. `path_breadcrumb` and "
      "`path_combo` show where a folder is and go to one of its ancestors.",
      ["FileListView", "FileIconView", "FileTreeView", "file_list_view", "file_icon_view",
-      "file_tree_view", "FileWatcher", "path_breadcrumb", "path_combo",
+      "file_tree_view", "FileWatcher", "path_breadcrumb", "path_breadcrumb_edit", "path_breadcrumb_editing", "path_combo",
       "FileTransfer", "drop_operation", "same_volume"]),
     ("images", "Images and icons",
      "Images are given as uri: `file://` followed by a path, or an `http(s)` url. SVG icons stay "

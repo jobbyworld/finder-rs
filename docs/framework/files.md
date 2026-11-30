@@ -578,14 +578,20 @@ click on a folder returns its path.
 - `max_width` (float): the widest it can be. Default is the width left in the ui. The ancestors are shortened first, then those that still do not fit are left out from the root, so the breadcrumb never takes more. Give it the width left minus what follows it in the row, as drawn (measured, not guessed, and with the spacing of the row): a row that measures itself and gets an under-estimate pushes its right side out, sees that it does not fit, widens, fits again, and redraws at every frame
 - `icons` (bool): shows the icons of the folders. Default is True
 - `id` (str): id of the breadcrumb, needed if there are several in the same ui
+- `edit_on_last_click` (bool): a click on the last element (the folder or the file itself, shown with the pointing hand) turns the breadcrumb into a text field with the whole path selected, to type or paste a path. Enter goes to it if it exists on the disk, a folder or a file (it is returned like a click, and ``on_click`` is called), a path that does not exist stays in the field in the error color, Escape or a click elsewhere gives up. The other elements still return their path. The field is drawn by the breadcrumb, with the width of ``max_width``: the app has nothing to keep. Default is True
+- `edit_button` (bool): adds a small "…" button at the end that opens the field too (the old way). Its width is inside ``max_width``: do not take it off yourself. Default is False
 - `on_click` (callable): called with the path of the element clicked
 - `on_double_click` (callable): called with the path of the element double clicked (after on_click for its first click)
 - `on_right_click` (callable): called with the path of the element right-clicked
 - `on_middle_click` (callable): called with the path of the element clicked with the middle button, e.g. to open it in a new tab
 - `context_menu` (callable): called with the path of the element right-clicked, inside a menu: build the menu in it, like for file_list_view
 
-Returns the path clicked during this frame, None otherwise: the return value or on_click,
-whichever reads better.
+The path may be a file: the last element is the file, a folder before it goes to that folder.
+
+Returns the path clicked or typed during this frame, None otherwise: the return value or on_click,
+whichever reads better. The click on the last element that opens the field returns nothing. To know whether
+the field is open (to hide a shortcut, say) see `path_breadcrumb_editing`, to open it from a key see
+`path_breadcrumb_edit`.
 
 **Example:**
 
@@ -593,7 +599,7 @@ whichever reads better.
 folder = Str(str(Path.home() / "Documents"))
 
 def update_func(ctx):
-    clicked = path_breadcrumb(folder.value)
+    clicked = path_breadcrumb(folder.value, max_width=available_width())
     if clicked:
         folder.value = clicked
 
@@ -604,6 +610,40 @@ def update_func(ctx):
             close_menu()
 
     path_breadcrumb(folder.value, on_double_click=open_folder, context_menu=menu)
+```
+
+
+## `path_breadcrumb_edit(path, id='')`
+
+Opens the text field of a `path_breadcrumb` of the current ui, with the path selected (what a click on its last
+element does): for a shortcut such as Cmd+L.
+
+**Args**
+
+- `path` (str): the text of the field, usually the path shown
+- `id` (str): the ``id`` given to the breadcrumb (default "")
+
+**Example:**
+
+```python
+if key_pressed("Cmd+L"):
+    path_breadcrumb_edit(current_path)
+```
+
+
+## `path_breadcrumb_editing(id='')`
+
+Whether the text field of a `path_breadcrumb` of the current ui is open.
+
+**Args**
+
+- `id` (str): the ``id`` given to the breadcrumb (default "")
+
+**Example:**
+
+```python
+if not path_breadcrumb_editing():
+    show_the_shortcuts()
 ```
 
 
