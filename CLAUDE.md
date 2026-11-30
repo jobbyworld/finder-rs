@@ -157,7 +157,7 @@ The repository is a Cargo workspace of three crates:
 
   `python scripts/bundle_finder_macos.py makes dist/Finder.app and dist/Finder.dmg`. The CI builds
   and attaches the executables of Windows (x64, ARM64), macOS (x86_64, aarch64) and Linux to the release.
-  Not done compared with `finder.py`: Windows Explorer integration; the Properties block of a markdown note in the viewer (`note_properties`, written to the file with a debounce, types in `.obsidian/types.json`).
+  Not done compared with `finder.py`: Windows Explorer integration. The Properties block of a markdown note is in `notes.rs` (`NoteEditor`, shown by `viewer.rs`: `note_properties`, debounce 0.6 s, written when the note is left and when the window closes, types in `.obsidian/types.json`).
 
   **Rule: finder-rs conforms to the framework.** It draws with the widgets, styles and tokens of `pyegui-core` and takes its
   look from the style sheets, like `finder.py`. A value drawn by hand, hard-coded, or a widget rebuilt in `finder-rs/` instead of
