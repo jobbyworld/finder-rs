@@ -46,6 +46,14 @@ THEMES = [
       "date_picker_button", "DateRange", "date_range_picker", "parse_date", "parse_date_range", "human_day", "color_edit_button_rgb", "color_edit_button_rgba", "progress",
       "spinner", "Tags", "tags_edit", "TagTreeView", "tag_tree_view",
       "PropertySet", "property_set", "choice_edit"]),
+    ("notes", "Notes and properties",
+     "The properties of a markdown note, the YAML block at its top, as Obsidian shows and keeps them. "
+     "`frontmatter_read` lists them, `frontmatter_write` changes them by editing only the lines of the keys that "
+     "change (comments, order, line endings and body stay as they are), `note_properties` draws the folding "
+     "Properties block above the text and returns the changes to give to `frontmatter_write`. "
+     "The types of the properties come from `.obsidian/types.json` of the vault.",
+     ["frontmatter_split", "frontmatter_read", "frontmatter_write", "frontmatter_types", "frontmatter_types_set",
+      "frontmatter_vault", "NoteProperties", "note_properties"]),
     ("layout", "Layout, sizes and scrolling",
      "Update functions can be nested: a function given to `horizontal`, `group`, `frame`... "
      "draws in a child ui with its own layout and style. Panels must be added before any other "

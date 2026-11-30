@@ -33,6 +33,7 @@ ttf-parser = { version = "0.25", optional = true }
 harfrust = { version = "0.12", optional = true }
 window-vibrancy = "0.8.1"
 raw-window-handle = "0.6.2"
+yaml-rust2 = "0.11"
 
 [features]
 default = ["pdf"]

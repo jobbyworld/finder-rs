@@ -37,6 +37,8 @@ pub mod files;
 pub mod terminal;
 pub mod tags;
 pub mod property_set;
+pub mod frontmatter;
+pub mod note_properties;
 pub mod settings;
 pub mod sheet;
 pub mod dock_draw;
