@@ -265,6 +265,8 @@ impl Context {
 
         let files = PyDict::new(py);
         files.set_item("name_size", pyegui_core::files::name_size(dark))?;
+        files.set_item("list_icon_size", pyegui_core::files::list_icon_size(dark))?;
+        files.set_item("tree_icon_size", pyegui_core::files::tree_icon_size(dark))?;
         out.set_item("files", files)?;
 
         let path = PyDict::new(py);

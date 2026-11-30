@@ -27,8 +27,38 @@ pub fn update_name_size(dark: bool, size: Option<f32>) {
     NAME_SIZE.write().unwrap_or_else(|e| e.into_inner())[usize::from(dark)] = size;
 }
 
+static LIST_ICON_SIZE: RwLock<[Option<f32>; 2]> = RwLock::new([None, None]);
+
+/// The side of the icons of the list view (the `files.list_icon_size` token), 16 by default. The
+/// rows of the list must be at least this tall plus a margin, see `list_row_height`
+pub fn list_icon_size(dark: bool) -> f32 {
+    LIST_ICON_SIZE.read().unwrap_or_else(|e| e.into_inner())[usize::from(dark)].unwrap_or(16.0).clamp(12.0, 64.0)
+}
+
+pub fn update_list_icon_size(dark: bool, size: Option<f32>) {
+    LIST_ICON_SIZE.write().unwrap_or_else(|e| e.into_inner())[usize::from(dark)] = size;
+}
+
+/// The height of a row of the list for icons of this side: `base` unless the icon needs more room
+pub fn list_row_height(base: f32, icon: f32) -> f32 {
+    base.max(icon + 8.0)
+}
+
+static TREE_ICON_SIZE: RwLock<[Option<f32>; 2]> = RwLock::new([None, None]);
+
+/// The side of the icons of the tree view (the `files.tree_icon_size` token), 16 by default
+pub fn tree_icon_size(dark: bool) -> f32 {
+    TREE_ICON_SIZE.read().unwrap_or_else(|e| e.into_inner())[usize::from(dark)].unwrap_or(16.0).clamp(12.0, 64.0)
+}
+
+pub fn update_tree_icon_size(dark: bool, size: Option<f32>) {
+    TREE_ICON_SIZE.write().unwrap_or_else(|e| e.into_inner())[usize::from(dark)] = size;
+}
+
 pub fn reset_style_tokens() {
+    *TREE_ICON_SIZE.write().unwrap_or_else(|e| e.into_inner()) = [None, None];
     *NAME_SIZE.write().unwrap_or_else(|e| e.into_inner()) = [None, None];
+    *LIST_ICON_SIZE.write().unwrap_or_else(|e| e.into_inner()) = [None, None];
 }
 
 fn name_font(style: &egui::Style) -> FontId {
@@ -1045,7 +1075,7 @@ pub fn paint_list_row(
         };
         match column {
             SortBy::Name => {
-                let side = 16.0;
+                let side = list_icon_size(ui.visuals().dark_mode);
                 let icon = Rect::from_center_size(pos2(cell.left() + 8.0 + side / 2.0, cell.center().y), vec2(side, side));
                 paint_icon(ui, e, icon);
                 let left = icon.right() + 6.0;
@@ -1718,8 +1748,8 @@ pub fn add_tree_nodes<'a>(
     date_format: &'a str,
 ) {
     let font = name_font(&ctx.style_of(ctx.theme()));
+    let side = tree_icon_size((ctx.theme() == egui::Theme::Dark));
     for node in nodes {
-        let side = 16.0;
         let uri = crate::icons::entry_icon_uri(ctx, &node.entry.path, node.entry.is_dir, side);
         let label = match uri {
             Some(_) => node.entry.name.clone(),
@@ -2236,7 +2266,7 @@ fn grid_node(core: &mut Core, ctx: &egui::Context, entry: Entry, show_hidden: bo
 fn grid_rows(nodes: &[Node], parent: Option<&str>, ctx: &egui::Context, columns: &[(Column, f32)], date_format: &str, out: &mut Vec<crate::grid::GridRow>) {
     for node in nodes {
         let e = &node.entry;
-        let uri = crate::icons::entry_icon_uri(ctx, &e.path, e.is_dir, 16.0);
+        let uri = crate::icons::entry_icon_uri(ctx, &e.path, e.is_dir, tree_icon_size((ctx.theme() == egui::Theme::Dark)));
         let name = if uri.is_some() { e.name.clone() } else { format!("{}  {}", emoji(e), e.name) };
         let mut cells = vec![name];
         for (column, _) in columns {

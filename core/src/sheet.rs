@@ -421,6 +421,12 @@ fn apply_one(style: &mut egui::Style, theme: Theme, path: &str, value: &Value) -
         ["files", "name_size"] => {
             crate::files::update_name_size(dark, number(value).ok());
         }
+        ["files", "list_icon_size"] => {
+            crate::files::update_list_icon_size(dark, number(value).ok());
+        }
+        ["files", "tree_icon_size"] => {
+            crate::files::update_tree_icon_size(dark, number(value).ok());
+        }
         ["path", "breadcrumb_size"] => {
             crate::path::update_breadcrumb_size(dark, number(value).ok());
         }

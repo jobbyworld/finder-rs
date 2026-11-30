@@ -2229,6 +2229,10 @@ font_sizes = {
     "breadcrumb": Float(14.0),
     "info": Float(12.0),
 }
+list_icon_size = Float(16.0)  # the side of the icons of the list view
+tree_icon_size = Float(16.0)
+icon_view_size = Float(56.0)
+list_icon_set = Bool(False)  # the user chose it, else the style sheet decides
 font_overrides = {which: Bool(False) for which in ("files", "tabs", "section", "breadcrumb", "info")}
 accent_custom = Bool(False)  # the accent is the color of the picker, not one of ACCENTS
 accent_rgb = RGB(*unit((0x3B, 0x82, 0xF6)))
@@ -2852,6 +2856,9 @@ def apply_style():
             tokens["section.font_size"] = font_sizes["section"].value
         if font_overrides["breadcrumb"].value:
             tokens["path.breadcrumb_size"] = font_sizes["breadcrumb"].value
+        if list_icon_set.value:
+            tokens["files.list_icon_size"] = list_icon_size.value
+            tokens["files.tree_icon_size"] = tree_icon_size.value
         if tokens:
             ctx.set_style_tokens(theme_name, tokens)
     apply_layout_tokens(ctx)
@@ -3049,6 +3056,7 @@ def apply_look():
         round(font_sizes["terminal"].value, 1),
         *(font_overrides[which].value for which in ("files", "tabs", "section", "breadcrumb", "info")),
         *(round(font_sizes[which].value, 1) for which in ("files", "tabs", "section", "breadcrumb", "info")),
+        list_icon_set.value, round(list_icon_size.value), round(tree_icon_size.value),
     )
     wanted = (look.dark, theme.value, glass.value, accent_value(), pill_tabs.value, fonts, look.style_signature(), sheet_name.value)
     restyled = wanted != look_applied["style"]
@@ -3186,6 +3194,7 @@ def look_properties():
     add("font.ui", "Police de l’interface", fonts_group, "choice", str(font_choice["ui"].value), "La police globale de l'interface", options=font_options)
     add("font.ui_size", "Taille de l’interface", fonts_group, "range", str(round(font_sizes["ui"].value)), "La taille globale des textes de l'interface", min=9, max=24, integer=True, unit=" pt")
     add("font.terminal", "Police des terminaux", fonts_group, "choice", str(font_choice["terminal"].value), "La police du terminal et de Python", options=font_options)
+    add("text", f"Couleur du texte ({theme_name})", fonts_group, "color", hex_of(rgb_of(look.text)), "La couleur de tous les textes de l'interface dans ce thème")
     add("font.terminal_size", "Taille du terminal", fonts_group, "range", str(round(font_sizes["terminal"].value)), "La taille des caractères dans les terminaux", min=8, max=30, integer=True, unit=" pt")
     independent = {
         "files": ("Taille des noms de fichiers", "Taille des noms de fichiers", 10, 24),
@@ -3198,6 +3207,9 @@ def look_properties():
         add(f"font.{which}_override", override_name, fonts_group, "bool", "1" if font_overrides[which].value else "0", "Personnaliser indépendamment; désactivé conserve la feuille de style")
         if font_overrides[which].value:
             add(f"font.{which}_size", size_name, fonts_group, "range", str(round(font_sizes[which].value)), "Dimension indépendante", min=minimum, max=maximum, integer=True, unit=" pt")
+    add("files.tree_icon_size", "Icônes de l’arbre", "Fichiers", "range", str(round(tree_icon_size.value)), "La taille des icônes de la vue en arbre", min=12, max=64, integer=True, unit=" px")
+    add("files.list_icon_size", "Icônes de la liste", "Fichiers", "range", str(round(list_icon_size.value)), "La taille des icônes de la vue en liste", min=12, max=64, integer=True, unit=" px")
+    add("files.icon_view_size", "Icônes de la vue en icônes", "Fichiers", "range", str(round(icon_view_size.value)), "La taille des icônes de la vue en icônes", min=16, max=256, integer=True, unit=" px")
     ctx = context[0]
     v = ctx.shell_values()
     back = f"Fond ({theme_name})"
@@ -3270,9 +3282,7 @@ def look_properties():
     for k, name in enumerate(("Contour actif", "Contour inactif")):
         add(f"outline.{k}", name, outlines, "color", hex_of(look.outline[k].to_tuple(), True), alpha=True)
         add(f"outline_width.{k}", "Épaisseur " + ("active" if k == 0 else "inactive"), outlines, "range", str(look.outline_width[k].value), min=0, max=6, unit=" pt")
-    text = f"Texte ({theme_name})"
-    add("text", "Texte", text, "color", hex_of(rgb_of(look.text)))
-    add("reset", "Par défaut", text, "action", "", "Remet le fond, les boîtes, les contours et le texte de ce thème", label="Rétablir ce thème")
+    add("reset", "Par défaut", outlines, "action", "", "Remet le fond, les boîtes, les contours et le texte de ce thème", label="Rétablir ce thème")
     saving = "Feuille de style"
     add("save.name", "Nom de la feuille", saving, "text", save_name.value or sheet_name.value, "Le fichier de examples/style_sheets (thème actuel seulement)", hint="Nom")
     add("save.go", "Enregistrer", saving, "action", "", "Écrit les valeurs montrées comme jetons de la feuille", label="Enregistrer dans la feuille")
@@ -3304,6 +3314,14 @@ def apply_look_change(change):
         font_choice[id.split(".")[1]].value = int(value)
     elif id in ("font.ui_size", "font.terminal_size"):
         font_sizes[id.split(".")[1].replace("_size", "")].value = float(value)
+    elif id == "files.tree_icon_size":
+        tree_icon_size.value = float(value)
+        list_icon_set.value = True
+    elif id == "files.icon_view_size":
+        icon_view_size.value = float(value)
+    elif id == "files.list_icon_size":
+        list_icon_size.value = float(value)
+        list_icon_set.value = True
     elif id.endswith("_override") and id.startswith("font."):
         which = id[len("font."):-len("_override")]
         if which in font_overrides:
@@ -3453,6 +3471,9 @@ def snapshot():
             "section_override": font_overrides["section"].value,
             "breadcrumb_override": font_overrides["breadcrumb"].value,
             "info_override": font_overrides["info"].value,
+            "list_icon_size": list_icon_size.value if list_icon_set.value else None,
+            "tree_icon_size": tree_icon_size.value,
+            "icon_view_size": icon_view_size.value,
         },
         "accent_custom": "#%02x%02x%02x" % rgb_of(accent_rgb) if accent_custom.value else None,
         "terminal_opacity": term_opacity.value,
@@ -3518,6 +3539,14 @@ def restore(saved):
             size = fonts.get(which + "_size")
             if isinstance(size, (int, float)):
                 font_sizes[which].value = float(size)
+        icon = fonts.get("list_icon_size")
+        if isinstance(icon, (int, float)):
+            list_icon_size.value = float(min(64, max(12, icon)))
+            list_icon_set.value = True
+        for holder, key, low, high in ((tree_icon_size, "tree_icon_size", 12, 64), (icon_view_size, "icon_view_size", 16, 256)):
+            value = fonts.get(key)
+            if isinstance(value, (int, float)):
+                holder.value = float(min(high, max(low, value)))
         for which in ("files", "tabs", "section", "breadcrumb", "info"):
             size = fonts.get(which + "_size")
             if isinstance(size, (int, float)):
@@ -5571,8 +5600,10 @@ def content():
             ]
             + meta_extra_columns(LIST_COLUMNS),
             context_menu=view_menu,
+            row_height=max(24, round(list_icon_size.value) + 8),
         )
     else:
+        files_icons.icon_size = icon_view_size.value
         file_icon_view(files_icons, badges=tag_badges, context_menu=view_menu)
     after_view(v)
     scroll_target.value = ""  # scrolled once, the user can scroll away
