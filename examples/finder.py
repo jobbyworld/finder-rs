@@ -69,6 +69,11 @@ def dlog(category, message):
 
 from pyegui import (
     NoteProperties,
+    VaultIndex,
+    sanitize_note_name,
+    note_body,
+    body_with_front,
+    code_editor,
     note_properties,
     frontmatter_split,
     frontmatter_write,
@@ -152,6 +157,7 @@ from pyegui import (
     menu_image_button,
     modal,
     path_breadcrumb,
+    path_breadcrumb_edit,
     path_combo,
     pdf_thumbnail,
     pdf_view,
@@ -2228,9 +2234,7 @@ def accent_value():
         return given
     return "#%02x%02x%02x" % rgb_of(accent_rgb) if accent_custom.value else ACCENTS[accent_name.value]
 show_hidden = Bool(False)  # the hidden items (a name with a dot, a hidden flag), faded when shown
-path_editing = Bool(False)  # the path bar is a text field holding the full path
-path_text = Str("")
-path_edit = {"focus": False, "error": False}  # the focus is asked at the first frame of the field
+path_edit_asked = [False]  # Cmd+L: the path bar opens its field at its next frame (the breadcrumb edits itself)
 ZONES = ["sidebar", "content", "dock"]  # F6 goes through them, left to right
 focus_zone = Str(
     "content"
@@ -2563,7 +2567,9 @@ def go(folder):
 
 
 def back():
-    if reading.value:  # back from the viewer to the files first
+    if reading.value:  # back from the viewer to the files first, after the notes followed by links
+        if trail_step(-1):
+            return
         leave_reader()
         return
     if position.value > 0:
@@ -2581,7 +2587,13 @@ def up():
         scroll_target.value = str(child)
 
 
+def can_forward():
+    return trail_can(1) or position.value < len(history) - 1
+
+
 def forward():
+    if trail_step(1):
+        return
     if position.value < len(history) - 1:
         position.value += 1
         deselect()
@@ -2626,6 +2638,7 @@ def popup_open():
         or meta_open["manager"]
         or meta_open["rules"]
         or delete_ask["paths"]
+        or create_ask["file"]
     )
 
 
@@ -2763,6 +2776,13 @@ APP_STYLE = {
     "note_row_height": 28,
     "note_debounce": 0.6,  # seconds after the last edit of a property before the note is written
     "note_gap": 8,  # space under the Properties block
+    "note_refresh": 1.5,  # seconds at least between two walks of the vault after the disk changed
+    "note_embed_refresh": 1.0,  # seconds between two reads of the embedded files
+    "note_embed_depth": 5,  # how many notes can be embedded in one another
+    "note_modes_gap": 8,  # space between the modes of a note (Vue, Édition, Source) and the views of the files, in the topbar
+    "note_edit_gap": 6,  # space between the bar of the note (Rendu / Édition) and what follows
+    "note_edit_line_height": 15,  # points of one line of the body editor, to count its rows
+    "note_edit_rows_margin": 24,  # points kept under the editor of the body
     "note_scan_files": 300,  # at most this many notes are read for the tags offered (more: none offered)
     "terminal": None,  # the colors of the terminals, see Terminal.set_colors; the One Light / One Dark ones when None
 }
@@ -3391,25 +3411,8 @@ def set_hidden(show):
 
 
 def edit_path():
-    """the path bar becomes a field holding the full path of the selected item or of the folder"""
-    path_text.value = selected.value if len(picked) == 1 else str(current())
-    path_edit.update(focus=True, error=False)
-    path_editing.value = True
-
-
-def apply_path():
-    """enters the folder typed in the path bar, or shows the file in its folder; False if it does not exist"""
-    text = path_text.value.strip()
-    if not text:
-        return False
-    path = Path(text).expanduser()
-    if is_dir_within(path):
-        go(path)
-    elif path.exists() and is_dir_within(path.parent):
-        go_or_select(path)
-    else:
-        return False
-    return True
+    """the path bar becomes a field holding the full path (opened by path_bar at its next frame)"""
+    path_edit_asked[0] = True
 
 
 def set_theme(value):
@@ -4714,12 +4717,6 @@ def drives():
     ]
 
 
-# what is learned about the bars, as drawn
-widths = {
-    "edit": 41,  # the "…" that ends the path bar, with its spacing (40.1 measured)
-}
-
-
 TOOLBAR_FIXED = 550  # what the toolbar keeps for the navigation, the name, the view and the panes
 COUNT_MIN_ROW = 560  # the width of the bottom band from which the count of items is shown
 SEARCH_WIDTH, SEARCH_MIN = (
@@ -4777,7 +4774,7 @@ def toolbar():
     if show_search:
         # what the right part takes (panes, search, view), and the left part before the name (navigation,
         # system open, and the toggle of the sidebar when it is hidden; macshell keeps the room of the window buttons)
-        right_of = 2 * 34 + 12 + search_width + 8 + (3 * 32 + 8 if show_view else 0)
+        right_of = 2 * 34 + 12 + search_width + 8 + (3 * 32 + 8 if show_view else 0) + (3 * 32 + 8 if note_modes_shown() else 0)
         left_of = 3 * 34 + 8 + 34 + 8 + (0 if show_sidebar.value else 36)
         name = (Path(reading.value) if reading.value else current()).name or str(current())
         if row - left_of - right_of < text_width(name, size=15) + 60:  # the name, its icon, its chevron and its spacing
@@ -4792,7 +4789,7 @@ def toolbar():
         step = segmented_buttons(
             [
                 {"icon": svg("chevron-left"), "enabled": bool(reading.value) or position.value > 0, "tooltip": "Précédent"},
-                {"icon": svg("chevron-right"), "enabled": position.value < len(history) - 1, "tooltip": "Suivant"},
+                {"icon": svg("chevron-right"), "enabled": can_forward(), "tooltip": "Suivant"},
                 {"icon": svg("close"), "tooltip": "Fermer"}
                 if reading.value
                 else {"icon": svg("chevron-up"), "enabled": not at_root, "tooltip": "Dossier parent"},
@@ -4836,6 +4833,18 @@ def toolbar():
         window_drag_area(fill_height=True)  # the free space of the bar moves the window, a double click maximizes it
 
     def right():
+        if note_modes_shown():  # a markdown note in the viewer: its modes, left of the views of the files
+            mode = segmented_buttons(
+                [
+                    {"icon": svg("eye"), "on": edit_pick.value == 0, "tooltip": "Vue"},
+                    {"icon": svg("pencil"), "on": edit_pick.value == 1, "tooltip": "Édition"},
+                    {"icon": svg("code"), "on": edit_pick.value == 2, "tooltip": "Source"},
+                ],
+                id="note-modes",
+            )
+            if mode is not None:
+                mode_request["to"] = mode  # applied by reader(), which draws after the bar: no typing is lost
+            add_space(app("note_modes_gap"))
         if show_view:
             shown_view = segmented_buttons(
                 [
@@ -5145,6 +5154,8 @@ def leave_reader():
 
 def close_reader():
     note_flush(final=True)
+    if not trail["go"]:
+        trail.update(items=[], pos=-1)  # a way out of the notes followed by links
     if reading.value:
         watcher.unwatch(reading.value)
         reading.value = ""
@@ -5169,6 +5180,11 @@ NOTE_TYPE_LABELS = {
     "text": "Texte", "multitext": "Liste", "number": "Nombre", "checkbox": "Case à cocher",
     "date": "Date", "datetime": "Date et heure", "tags": "Étiquettes", "aliases": "Alias",
 }
+NOTE_INDEX_LIMIT = 20000  # the files the index of the core knows at most
+NOTE_BODY_TEXTS = dict(
+    base_label="Base", missing_text="Introuvable", circular_text="Intégration circulaire",
+    too_deep_text="Intégration trop profonde",
+)
 NOTE_TEXTS = dict(
     add_label="Ajouter une propriété", name_hint="Nom de la propriété", rename_label="Renommer",
     remove_label="Supprimer", type_menu_label="Type de propriété", empty_text="Vide",
@@ -5178,7 +5194,11 @@ NOTE_TEXTS = dict(
 note = {
     "path": None, "pending": [], "since": 0.0, "types": {}, "vault": None, "suggest": {}, "loose_types": {},
     "seen": False, "message": ("", 0.0),
+    "editing": False, "base": "", "last": None, "conflict": False, "edit_of": None,
+    "indexes": {}, "vault_version": -1, "vault_last": 0.0,
 }
+body_edit = Str("")  # the body typed in the Édition mode
+edit_pick = Int(0)  # 0 Rendu, 1 Édition
 note_state = NoteProperties()
 atexit.register(lambda: note_flush(final=True))  # what was typed last is written when the window closes
 
@@ -5192,6 +5212,9 @@ def note_say(text):
 def note_apply(text, changes):
     """the text with the changes written (the ones that cannot be were refused when they were queued)"""
     for change in changes:
+        if change[0] == "body":
+            text = body_with_front(text, change[1])
+            continue
         try:
             text = frontmatter_write(text, [change])
         except ValueError:
@@ -5236,6 +5259,9 @@ def note_open(path):
     note["vault"] = vault
     note["types"] = frontmatter_types(vault) if vault else dict(note["loose_types"])
     note["suggest"] = note_suggestions(vault or str(Path(path).parent))
+    note.update(editing=False, base="", last=None, conflict=False, edit_of=None)
+    mode_request.clear()  # a mode asked for another note is not applied to this one
+    edit_pick.value = 0
 
 
 def note_set_type(key, type_):
@@ -5288,14 +5314,42 @@ def note_read(path):
     return texts[0] if texts[0] == texts[1] else None
 
 
+def note_norm(text):
+    return text.replace("\r\n", "\n")
+
+
+def note_aside(path, body):
+    """a body that could not be written is kept in a file next to the note, so that what was typed is never lost:
+    created with O_EXCL, and numbered (` 2`, ` 3`...) when the name is taken, never written over another file"""
+    target = Path(path)
+    stem = f"{target.stem} (saisie non enregistrée {time.strftime('%H%M%S')})"
+    try:
+        for number in range(1, 1000):
+            aside = target.with_name(f"{stem}{'' if number == 1 else f' {number}'}{target.suffix}")
+            try:
+                fd = os.open(aside, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+            except FileExistsError:
+                continue
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+                handle.write(body)
+            note_say(f"Saisie de « {target.name} » gardée dans « {aside.name} »")
+            return aside
+        raise OSError("trop de fichiers de saisie")
+    except OSError as error:
+        print(f"note: saisie perdue : {error}\n{body}", file=sys.stderr)
+
+
 def note_flush(final=False):
     """writes the changes waiting to the note they were made on. Nothing is written when the file looks
     half-written (empty while it was not, read twice differently, a front matter that is not closed): the changes
-    wait and are tried again, unless `final` (the note is left): then they are dropped with a message"""
+    wait and are tried again, unless `final` (the note is left): then they are dropped with a message.
+    The body typed is written only when the body of the disk is still the one it was typed from (else the disk
+    changed meanwhile: the person chooses, and on `final` the body goes to a file next to the note)"""
     if not note["pending"] or not note["path"]:
         return
     path = note["path"]
     problem = None
+    body = next((c for c in note["pending"] if c[0] == "body"), None)
     try:
         disk = note_read(path)
         if disk is None:
@@ -5305,7 +5359,19 @@ def note_flush(final=False):
         elif disk.startswith("---") and frontmatter_split(disk)[0] is None:
             problem = "le front matter n'est pas fermé"
         else:
-            text = note_apply(disk, note["pending"])
+            todo = list(note["pending"])
+            if body:
+                disk_body = note_norm(frontmatter_split(disk)[1])
+                if disk_body == body[1]:
+                    todo.remove(body)  # already what was typed
+                    note["base"] = disk_body
+                    body = None
+                elif disk_body != note["base"]:
+                    todo.remove(body)  # the disk changed under the typing: not written over
+                    note["conflict"] = True
+                    if not final:
+                        note_say("Le fichier a changé sur le disque : votre saisie est gardée, choisissez")
+            text = note_apply(disk, todo)
             if text != disk:
                 target = os.path.realpath(path)  # a link is followed: it stays a link
                 temp = target + ".tmp-finder"
@@ -5317,12 +5383,20 @@ def note_flush(final=False):
                 finally:
                     if os.path.exists(temp):
                         os.remove(temp)
-            note["pending"] = []
+            if body and not note["conflict"]:
+                note["base"] = body[1]
+            kept = [body] if body and note["conflict"] else []
+            if final and kept:
+                note_aside(path, kept[0][1])
+                kept = []
+            note["pending"] = kept
             reading_cache["path"] = None  # read again with the new properties
             return
     except (OSError, UnicodeDecodeError) as error:
         problem = str(error)
     if final:
+        if body:
+            note_aside(path, body[1])
         note["pending"] = []
         note_say(f"Modifications de « {Path(path).name} » perdues : {problem}")
     else:
@@ -5332,8 +5406,8 @@ def note_flush(final=False):
 
 def note_tick():
     """each frame: the pending changes are written once the debounce time has passed"""
-    if not note["pending"]:
-        return
+    if not [c for c in note["pending"] if not (c[0] == "body" and note["conflict"])]:
+        return  # a body that waits for the person to choose (the disk changed) is not tried again
     wait = app("note_debounce") - (time.monotonic() - note["since"])
     if wait <= 0:
         note_flush()
@@ -5341,8 +5415,38 @@ def note_tick():
         context[0].request_repaint(after=wait + 0.02)  # nothing else wakes an idle window
 
 
-def note_view(text):
-    """the Properties block above the body of a note; returns the body to draw"""
+def note_root(path):
+    """the folder whose files the embeds and the links of a note are looked for in: its vault, else its folder"""
+    return frontmatter_vault(str(path)) or str(Path(path).parent)
+
+
+def note_index(path):
+    """the VaultIndex of the vault of the note: made once per vault, walked again after the disk changed (the
+    watcher says it, at most once in `note_refresh` seconds)"""
+    root = note_root(path)
+    now = time.monotonic()
+    entry = note["indexes"].get(root)
+    if entry is None:
+        watcher.watch(root)
+        entry = note["indexes"][root] = {"index": VaultIndex(root), "version": watcher.version, "time": now}
+    elif watcher.version != entry["version"]:
+        entry["index"].refresh(min_interval=app("note_refresh"))
+        entry["version"] = watcher.version
+    return entry["index"]
+
+
+def note_queue_body(new_body):
+    """the body typed: one change waits, the last one; none when it is back to what the disk has"""
+    pending = note["pending"]
+    pending[:] = [c for c in pending if c[0] != "body"]
+    if new_body != note["base"]:
+        pending.append(("body", new_body))
+        note["since"] = time.monotonic()
+
+
+def note_view(text, props=True):
+    """the Properties block above the body of a note (in the Vue mode only, like finder-rs); returns the text to draw
+    (the whole file, with what waits to be written)"""
     path = reading.value
     if note["path"] != path:
         note_open(path)
@@ -5352,7 +5456,7 @@ def note_view(text):
     changes = note_properties(
         note_state, shown, types=note["types"], key=path, suggestions=note["suggest"], title="Propriétés",
         max_height=app("note_max_height"), row_height=app("note_row_height"), type_labels=NOTE_TYPE_LABELS, **NOTE_TEXTS,
-    )
+    ) if props else None
     if changes:
         note_queue(changes, shown)
         shown = note_apply(text, note["pending"])
@@ -5361,7 +5465,248 @@ def note_view(text):
         colored_label(app("danger"), message)
         context[0].request_repaint(after=until - time.monotonic() + 0.05)
     add_space(app("note_gap"))
-    return frontmatter_split(shown)[1]
+    return shown
+
+
+def note_edit_start(text, shown):
+    """enters the Édition mode: the body typed so far (if a change waits) or the one of the disk"""
+    note.update(editing=True, base=note_norm(frontmatter_split(text)[1]))
+    body_edit.value = note["last"] = note_norm(frontmatter_split(shown)[1])
+
+
+def note_edit_stop():
+    note["editing"] = False
+    note_flush()  # the body typed goes to the file now
+
+
+def note_conflict_bar(text):
+    """the message and the two choices while the disk changed under a body that waits (Rendu or Édition). The conflict
+    is over when the disk is back to what the typing started from, or equal to the typing"""
+    disk_body = note_norm(frontmatter_split(text)[1])
+    waiting = next((c[1] for c in note["pending"] if c[0] == "body"), None)
+    mine = waiting if waiting is not None else (body_edit.value if note["editing"] else None)
+    if note["conflict"] and (mine is None or disk_body in (note["base"], mine)):
+        note["conflict"] = False
+        if mine is not None and disk_body == mine:
+            note["base"] = disk_body
+    if not note["conflict"]:
+        return
+    colored_label(app("danger"), "Le fichier a changé sur le disque : votre saisie est gardée, non enregistrée.")
+
+    def choices():
+        if button_clicked("Écraser avec ma saisie"):
+            note["base"] = disk_body  # what is typed is written over the new text, the person said so
+            note["conflict"] = False
+            note["since"] = 0.0
+        if button_clicked("Recharger le fichier"):
+            note["base"] = body_edit.value = note["last"] = disk_body
+            note["pending"][:] = [c for c in note["pending"] if c[0] != "body"]
+            note["conflict"] = False
+
+    horizontal(choices)
+
+
+def note_edit_body(text):
+    """the multiline field of the body; what is typed is queued to be written, never written at once"""
+    disk_body = note_norm(frontmatter_split(text)[1])
+    typed = body_edit.value != note["base"]
+    if disk_body != note["base"]:
+        if typed:
+            note["conflict"] = True  # the file changed elsewhere while there is a typing: neither is lost
+        else:
+            note["base"] = body_edit.value = note["last"] = disk_body  # nothing typed: the new text is shown
+    elif not typed:
+        note["conflict"] = False
+    note_conflict_bar(text)
+
+    def editor():
+        code_editor(body_edit, desired_width=float("inf"),
+                    desired_rows=max(6, int((available_height() - app("note_edit_rows_margin")) / app("note_edit_line_height"))))
+
+    scroll_area_vertical(editor)
+    if body_edit.value != note["last"]:
+        note["last"] = body_edit.value
+        note_queue_body(body_edit.value)
+
+
+mode_request = {}  # the mode chosen in the topbar, until reader() applies it
+
+
+def note_modes_shown():
+    return bool(reading.value) and is_markdown(reading.value)
+
+
+def viewable(path):
+    return is_markdown(path) or is_code(path) or is_image(path) or is_pdf(path)
+
+
+# The notes followed by links (a [[link]], the title of an embed, a created note) are a trail next to the history of the
+# folders: Précédent / Suivant walk it while a note is shown, then fall back to the history of the folders. An item is
+# the note and the mode it was left in (Rendu or Édition). Another way of opening a file or of leaving the viewer
+# starts a new trail.
+trail = {"items": [], "pos": -1, "go": False}
+
+
+def trail_here():
+    items = trail["items"]
+    return bool(reading.value and items and 0 <= trail["pos"] < len(items) and items[trail["pos"]]["path"] == reading.value)
+
+
+def trail_can(step):
+    return trail_here() and 0 <= trail["pos"] + step < len(trail["items"])
+
+
+def trail_mark():
+    """the mode the note shown is in, kept in its item"""
+    if trail_here():
+        trail["items"][trail["pos"]]["edit"] = edit_pick.value if note["path"] == reading.value else 0
+
+
+def trail_show(path, edit=0):
+    """the note in the viewer, selected in its folder (the trail is kept while it does)"""
+    path = Path(path)
+    trail["go"] = True
+    try:
+        if path.parent != current():
+            go(path.parent)
+        select_path(path)
+        scroll_target.value = str(path)
+        open_reader(path)
+        note["want_mode"] = edit if is_markdown(path) else 0
+    finally:
+        trail["go"] = False
+
+
+def trail_step(step):
+    """Précédent (-1) or Suivant (+1) in the notes followed by links; False when there is none that way. A note that
+    is gone is skipped with a message. What waits to be written for the note left goes first (open_reader flushes)"""
+    if not trail_can(step):
+        return False
+    trail_mark()
+    items, pos = trail["items"], trail["pos"]
+    i = pos + step
+    while 0 <= i < len(items):
+        if Path(items[i]["path"]).exists():
+            trail["pos"] = i
+            trail_show(items[i]["path"], items[i]["edit"])
+            return True
+        note_say(f"« {Path(items[i]['path']).name} » n'existe plus : ignorée")
+        del items[i]
+        if step < 0:
+            pos -= 1
+            i -= 1
+    trail["pos"] = pos
+    return False
+
+
+def open_target(path, anchor=None):
+    """what a click on a box or a link [[...]] of a note opens: the file is selected in its folder and shown in the
+    viewer (a note, a source, an image, a PDF) and put in the trail; another kind stays selected. The anchor (a title,
+    a block) is not followed: the markdown view cannot scroll to it yet"""
+    path = Path(path)
+    if not path.exists():
+        return
+    if not viewable(path):
+        if path.parent != current():
+            go(path.parent)
+        select_path(path)
+        scroll_target.value = str(path)
+        return
+    if reading.value == str(path):
+        return  # the same note: no duplicate in the trail
+    if not trail_here():
+        trail.update(items=[{"path": reading.value, "edit": 0}] if reading.value else [], pos=0 if reading.value else -1)
+    trail_mark()
+    del trail["items"][trail["pos"] + 1 :]
+    trail["items"].append({"path": str(path), "edit": 0})
+    trail["pos"] = len(trail["items"]) - 1
+    trail_show(path)
+
+
+create_ask = {"file": None, "name": "", "fresh": False}  # the note a link points at, to create once confirmed
+NOTE_FORBIDDEN = set('\\:*?"<>|#^[]')
+
+
+def note_create_target(name):
+    """(the file to create, the problem): next to the note shown, or under the vault when the name has a path
+    (`dossier/nom`); the name is cleaned by the core (`sanitize_note_name`: no `..`, no forbidden character, no
+    reserved name), and what leaves its folder is refused"""
+    clean = sanitize_note_name(name)
+    if clean is None:
+        return None, "nom refusé"
+    folder, filename = clean
+    base = Path(note_root(reading.value)) if folder else Path(reading.value).parent
+    file = base / folder / filename if folder else base / filename
+    try:
+        if os.path.commonpath([os.path.realpath(base), os.path.realpath(file)]) != os.path.realpath(base):
+            return None, "nom refusé (hors du dossier)"
+    except ValueError:
+        return None, "nom refusé"
+    return file, None
+
+
+def note_create_ask(name):
+    file, problem = note_create_target(name)
+    if problem:
+        note_say(f"« {name} » : {problem}")
+    elif file.exists():
+        open_target(file)  # never written over: it is opened
+    else:
+        create_ask.update(file=file, name=name, fresh=True)
+
+
+def note_create_do():
+    """creates the empty note (never over a file: O_EXCL), refreshes the index and opens it"""
+    file = Path(create_ask["file"])
+    create_ask["file"] = None
+    try:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.close(os.open(file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644))
+        except FileExistsError:
+            pass  # created meanwhile: opened as it is
+    except OSError as error:
+        note_say(f"Note non créée : {error}")
+        return
+    entry = note["indexes"].get(note_root(reading.value))
+    if entry:
+        entry["index"].refresh()
+        entry.update(version=watcher.version, time=time.monotonic())
+    open_target(file)
+
+
+def create_dialog():
+    """the question of a link to a note that does not exist: nothing is created without the answer"""
+
+    def form():
+        set_width(420)
+        heading(f"Créer la note « {create_ask['name']} » ?")
+        file = Path(create_ask["file"])
+        label(f"Dossier : {file.parent}")
+        label(f"Fichier : {file.name}")
+        first = create_ask["fresh"]
+        create_ask["fresh"] = False
+
+        def buttons():
+            if button_clicked("Annuler"):
+                create_ask["file"] = None
+            if create_ask["file"] and button_clicked("Créer", request_focus=first):
+                note_create_do()
+
+        horizontal(buttons)
+
+    if modal("create-note", form, rounding=app("dialog_rounding"), inner_margin=14, fill=dialog_fill()):
+        create_ask["file"] = None
+
+
+def note_clicks(clicks):
+    for kind, target, anchor in clicks:
+        if kind == "open":
+            open_target(target, anchor)
+        elif kind == "url":
+            context[0].open_url(target)
+        elif kind == "missing":
+            note_create_ask(target)
 
 
 def follow_link(url):
@@ -5416,11 +5761,48 @@ def reader():
         code_view(reader_text(), Path(reading.value).suffix, id=f"reader {reading.value}")
         return
     text = reader_text()
-    body = note_view(text) if is_markdown(reading.value) else text
-    url = markdown(body, scrollable=True, id=f"reader {reading.value}", open_links=False,
-                   table_width="reformat")
-    if url:
-        follow_link(url)
+    if not is_markdown(reading.value):
+        url = markdown(text, scrollable=True, id=f"reader {reading.value}", open_links=False, table_width="reformat")
+        if url:
+            follow_link(url)
+        return
+    if note["path"] != reading.value:
+        note_open(reading.value)
+    if note.get("want_mode"):  # a note reached by Précédent / Suivant that was left in a mode
+        edit_pick.value = note.pop("want_mode")
+        if edit_pick.value == 1:
+            note_edit_start(text, note_apply(text, note["pending"]))
+    wanted = mode_request.pop("to", None)  # the modes are chosen in the topbar, drawn before this
+    if wanted is not None and wanted != edit_pick.value:
+        edit_pick.value = wanted
+        if wanted == 1:
+            note_edit_start(text, note_apply(text, note["pending"]))
+        elif note["editing"]:
+            note_edit_stop()  # what was typed goes to the file first
+        if wanted == 2:
+            note_flush()  # Source shows the file as the disk has it
+        text = reader_text()
+    shown = note_view(text, props=edit_pick.value == 0)
+    add_space(app("note_edit_gap"))
+    if edit_pick.value == 2:
+        note_conflict_bar(text)
+        code_view(text, ".md", id=f"source {reading.value}")  # the file as it is, front matter included, read only
+        return
+    if note["editing"]:
+        note_edit_body(text)
+        return
+    note_conflict_bar(text)  # a body left in conflict when Vue came back
+    index = note_index(reading.value)
+    if index.truncated:
+        weak(f"Index tronqué : seuls les {NOTE_INDEX_LIMIT:,} premiers fichiers sont connus".replace(",", " "))
+
+    def body():  # note_body draws no scroll area of its own: the rendered note scrolls here
+        note_clicks(note_body(
+            index, shown, reading.value, id=f"reader {reading.value}",
+            max_depth=app("note_embed_depth"), refresh=app("note_embed_refresh"), open_links=True, **NOTE_BODY_TEXTS,
+        ))
+
+    scroll_area_vertical(body, persist_id=f"note scroll {reading.value}")
 
 
 def pdf_session():
@@ -6664,7 +7046,7 @@ def export_markdown_pdf():
 # category, label, icon, shortcut, enabled, run. "Cmd" is the command key on macOS and ctrl elsewhere
 ACTIONS = [
     ("Navigation", "Précédent", "chevron-left", "Cmd+ArrowLeft", lambda: bool(reading.value) or position.value > 0, lambda: back()),
-    ("Navigation", "Suivant", "chevron-right", "Cmd+ArrowRight", lambda: position.value < len(history) - 1, lambda: forward()),
+    ("Navigation", "Suivant", "chevron-right", "Cmd+ArrowRight", can_forward, lambda: forward()),
     ("Ouvrir", "Nouvelle fenêtre", "dock", "Cmd+N", lambda: True, lambda: new_window(new_target())),
     ("Ouvrir", "Nouvel onglet", "dock", "Cmd+Shift+T", lambda: True, lambda: new_tab()),
     ("Ouvrir", "Ouvrir", "open", "Cmd+ArrowDown", has_selection, action_open),
@@ -6998,13 +7380,13 @@ ACTIONS = [
 
 
 def action_keys():
-    if delete_ask["paths"]:
+    if delete_ask["paths"] or create_ask["file"]:
         return  # the question has its own keys
     # the side buttons of a mouse go back and forward, like in a browser
     if mouse_button_pressed("back") and (reading.value or position.value > 0):
         back()
         return
-    if mouse_button_pressed("forward") and position.value < len(history) - 1:
+    if mouse_button_pressed("forward") and can_forward():
         forward()
         return
     for _, _, _, shortcut, enabled, run in ACTIONS:
@@ -7314,12 +7696,30 @@ def go_or_select(path):
         scroll_target.value = str(path)
 
 
+def path_bar_go(path):
+    """what a click on a folder of the path bar or a path typed in it does: a folder is entered (the viewer is closed),
+    a file is shown in its folder, selected and opened in the viewer when it can be (with the trail and the guarded
+    writes of open_target)"""
+    path = Path(path)
+    if path.is_dir():
+        go(path)
+    elif path.exists():
+        open_target(path)
+
+
+def path_bar_path():
+    """what the path bar shows: the file open in the viewer, else the selected item or the folder"""
+    if reading.value and os.path.exists(reading.value):  # a file renamed or deleted elsewhere: the folder
+        return reading.value
+    return selected.value if len(picked) == 1 else str(current())
+
+
 def path_menu(path):
     """the menu of a folder of the path bar or of the title"""
     strong(place_name(Path(path)))
     separator()
     if button_clicked("Ouvrir"):
-        go_or_select(path)
+        path_bar_go(path)
         close_menu()
     if button_clicked("Copier le chemin"):
         context[0].copy_text(path)
@@ -7332,45 +7732,19 @@ def path_bar():
     sticks to the edge, the path takes what is left, nothing moves from a frame to the next"""
     count = len(visible_entries())
     text = index_status() or f"{count} item{'s' if count != 1 else ''}"
-    if path_editing.value and path_edit["error"]:
-        text = "Chemin introuvable"
     with_text = available_width() >= COUNT_MIN_ROW  # the count goes first when narrow
 
     def center():
         # the folders down to the selected item, the parents shortened when the room is missing;
         # available_width() is what is left between the two sides
-        here = selected.value if len(picked) == 1 else str(current())
-        if path_editing.value:
-            def field():
-                set_width(max(available_width(), 100))
-                # at the first frame: the focus and the whole path selected, to paste over it
-                text_edit_singleline(
-                    path_text, request_focus=path_edit["focus"], select_all=path_edit["focus"]
-                )
-                path_edit["focus"] = False
-
-            horizontal_centered(field)  # centered like the search
-            if key_pressed("Escape", when_typing=True):
-                path_editing.value = False
-            elif key_pressed("Enter", when_typing=True):
-                path_edit["error"] = not apply_path()
-                path_editing.value = path_edit["error"]  # a path that does not exist stays to be fixed
-        else:
-            path_breadcrumb(
-                here,
-                max_width=available_width() - widths["edit"],
-                on_click=go_or_select,
-                context_menu=path_menu,
-            )
-            # the last element of the path: its full text, to type or paste a path
-            before_edit = available_width()
-            if small_button_clicked("…"):
-                edit_path()
-            # the button and its spacing, as drawn: learned, it depends on the font and the style
-            drawn = before_edit - available_width()
-            if drawn > 0.5 and abs(drawn - widths["edit"]) > 0.5:
-                widths["edit"] = drawn
-                context[0].request_repaint()
+        here = path_bar_path()
+        if path_edit_asked[0]:
+            path_edit_asked[0] = False
+            path_breadcrumb_edit(here, id="path")
+        # a click on the last element opens the field of the breadcrumb itself (Enter goes to a path that exists)
+        clicked = path_breadcrumb(here, max_width=available_width(), id="path", context_menu=path_menu)
+        if clicked:
+            path_bar_go(clicked)
 
     def right():
         # in reading order, placed against the right edge: the count, the theme, the dock toggle
@@ -8345,7 +8719,7 @@ PER_WINDOW = [
     "find_name", "find_ext", "find_scope", "find_folders", "find_pages_min", "find_pages_max", "find_protect",
     "find_pdf_text", "find_auto", "find_state", *FIND_EXTRA,
     "history", "position", "selected", "picked", "anchor", "scroll_target", "view", "search", "show_sidebar",
-    "bg_open", "path_editing", "path_text", "path_edit", "focus_zone", "show_dock", "renaming",
+    "bg_open", "focus_zone", "show_dock", "renaming",
     "integration_note", "new_name", "palette_open", "palette_query", "palette_index", "palette_pointer", "focus_outline",
     "reading", "reading_cache", "zoom_pick", "image_state", "pdf_reader", "pdf_query", "pdf_searched",
     "pdf_password", "pdf_dark", "pdf_continuous", "pdf_grid", "pdf_tool", "pdf_thumb_size", "pdf_preview",
@@ -8386,7 +8760,6 @@ def make_window(folder):
         "history": [folder], "position": Int(0), "selected": Str(""), "picked": set(), "anchor": Str(""),
         "scroll_target": Str(""), "view": Int(view.value), "search": Str(""),
         "show_sidebar": Bool(show_sidebar.value), "bg_open": Bool(False),
-        "path_editing": Bool(False), "path_text": Str(""), "path_edit": {"focus": False, "error": False},
         "focus_zone": Str("content"), "show_dock": Bool(show_dock.value),
         "renaming": Str(""), "integration_note": Str(""), "new_name": Str(""),
         "palette_open": Bool(False), "palette_query": Str(""), "palette_index": Int(0),
@@ -8617,6 +8990,8 @@ def window_frame(ctx):
         rename_dialog()
     if delete_ask["paths"]:
         delete_dialog()
+    if create_ask["file"]:
+        create_dialog()
     if integration_note.value:
         integration_dialog()
     if index_ignore_open.value:

@@ -11,11 +11,14 @@ use pyegui_core::pdf_nav::{Bookmark, Target};
 use pyegui_core::pdf_view::{self, PdfDocument, PdfView, PdfViewOptions, ThumbnailOptions};
 use pyegui_core::watcher::{lock, Core};
 
-use crate::model;
+use pyegui_core::note_view::{self, NoteBodyOptions, OpenRequest};
+
+use crate::model::{self, NoteMode, ViewState};
 use crate::notes::NoteEditor;
+use crate::notelinks;
 
 pub enum Body {
-    Markdown { text: String, source: bool, notes: Box<NoteEditor> },
+    Markdown { text: String, mode: NoteMode, notes: Box<NoteEditor> },
     Code { text: String, lang: String },
     Image,
     Pdf(Box<PdfBody>),
@@ -38,6 +41,20 @@ pub struct PdfBody {
 pub struct Viewer {
     pub path: PathBuf,
     pub body: Body,
+    /// the vertical scroll offset of the rendered note at the last frame, and the one to give it at the next
+    scroll: f32,
+    set_scroll: Option<f32>,
+    /// the mode chosen in the topbar, applied at the start of the next frame of the viewer (it belongs to this note)
+    pub requested: Option<NoteMode>,
+}
+
+/// What the viewer asks of the app after a frame
+#[derive(Default)]
+pub struct Shown {
+    /// the viewer is closed
+    pub close: bool,
+    /// the links and the boxes of the note that were clicked
+    pub opens: Vec<OpenRequest>,
 }
 
 fn open_pdf(path: &Path) -> Arc<Mutex<PdfDocument>> {
@@ -70,14 +87,61 @@ impl Viewer {
         } else if model::is_image(path) {
             Body::Image
         } else if matches!(ext.as_str(), "md" | "markdown") {
-            Body::Markdown { text: std::fs::read_to_string(path).ok()?, source: false, notes: Box::new(NoteEditor::new(path)) }
+            Body::Markdown { text: std::fs::read_to_string(path).ok()?, mode: NoteMode::Render, notes: Box::new(NoteEditor::new(path)) }
         } else if model::is_text(path) {
             Body::Code { text: std::fs::read_to_string(path).ok()?, lang: ext }
         } else {
             return None;
         };
         lock(core).watch_path(path);
-        Some(Viewer { path: path.to_path_buf(), body })
+        Some(Viewer { path: path.to_path_buf(), body, scroll: 0.0, set_scroll: None, requested: None })
+    }
+
+    /// The mode of the note shown (None when the viewer shows no markdown note): what the topbar offers to change
+    pub fn note_mode(&self) -> Option<NoteMode> {
+        match &self.body {
+            Body::Markdown { mode, .. } => Some(self.requested.unwrap_or(*mode)),
+            _ => None,
+        }
+    }
+
+    /// What the history keeps of the file shown: where to come back to
+    pub fn view_state(&self) -> ViewState {
+        let mode = match &self.body {
+            Body::Markdown { mode, .. } => *mode,
+            _ => NoteMode::Render,
+        };
+        ViewState { path: self.path.clone(), mode, scroll: self.scroll }
+    }
+
+    /// Comes back to a mode and a place (the history)
+    pub fn restore(&mut self, view: &ViewState) {
+        self.set_scroll = Some(view.scroll);
+        self.scroll = view.scroll;
+        if let Body::Markdown { text, mode, notes } = &mut self.body {
+            *mode = view.mode;
+            if view.mode == NoteMode::Edit {
+                notes.edit_start(text);
+            }
+        }
+    }
+
+    /// For the checks (FINDER_TYPE): a text typed at the end of the body in the Édition mode
+    pub fn type_for_checks(&mut self, typed: &str) {
+        if let Body::Markdown { notes, .. } = &mut self.body {
+            notes.type_for_checks(typed);
+        }
+    }
+
+    /// A line for a few seconds under the properties of the note (false: the viewer shows no note)
+    pub fn say(&mut self, line: String) -> bool {
+        match &mut self.body {
+            Body::Markdown { notes, .. } => {
+                notes.say(line);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// What was typed in the Properties block and is not written yet goes to the file (the window closes)
@@ -107,31 +171,49 @@ impl Viewer {
     }
 }
 
-/// Draws the viewer; returns true when the user closes it
-pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> bool {
+/// Draws the viewer; says what the app has to do (close it, open what a link points at)
+pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> Shown {
     if lock(core).has_changed(&viewer.path) {
         viewer.reload();
         ui.ctx().forget_image(&crate::app::file_uri(&viewer.path));
     }
-    let mut close = false;
+    let mut out = Shown::default();
+    let mode_before = match &viewer.body {
+        Body::Markdown { mode, .. } => Some(*mode),
+        _ => None,
+    };
+    // the mode asked in the topbar: the transitions below write the typing first
+    if let (Some(wanted), Body::Markdown { mode, .. }) = (viewer.requested.take(), &mut viewer.body) {
+        *mode = wanted;
+    }
     ui.horizontal_wrapped(|ui| {
         // the name of the file and the close button are in the topbar of the window
-        match &mut viewer.body {
-            Body::Markdown { source, .. } => {
-                ui.separator();
-                ui.selectable_value(source, false, "Rendu");
-                ui.selectable_value(source, true, "Source");
-            }
-            Body::Pdf(p) => pdf_bar(ui, p),
-            _ => {}
+        if let Body::Pdf(p) = &mut viewer.body {
+            pdf_bar(ui, p);
         }
     });
-    ui.separator();
+    if mode_before.is_none() {
+        ui.separator();
+    }
     let path = viewer.path.clone();
+    let dark = ui.visuals().dark_mode;
+    let set_scroll = viewer.set_scroll.take();
+    let mut scroll = viewer.scroll;
     match &mut viewer.body {
-        Body::Markdown { text, source, notes } => {
-            if *source {
-                notes.finish(); // the source shows the file: what was typed is written first
+        Body::Markdown { text, mode, notes } => {
+            if let Some(before) = mode_before.filter(|b| b != mode) {
+                // the typing goes to the file before the mode changes; Édition starts from what waits
+                if before == NoteMode::Edit {
+                    notes.edit_stop(text);
+                }
+                if *mode == NoteMode::Edit {
+                    notes.edit_start(text);
+                } else if *mode == NoteMode::Source {
+                    notes.flush_now(text);
+                }
+            }
+            if *mode == NoteMode::Source {
+                notes.tick(ui.ctx(), dark, text); // a body that waits is written, and the file is shown as it is
                 markdown::code_view(ui, text, "md", true, "viewer-source");
             } else {
                 let options = MarkdownOptions {
@@ -141,13 +223,39 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
                     ..Default::default()
                 };
                 // the Properties block of the front matter above the body, which is shown without it
-                let body = notes.show(ui, text);
-                // the scroll offset belongs to the file: it is kept when the file is read again
-                egui::ScrollArea::vertical().id_salt(("viewer-md", &path)).auto_shrink([false, false]).show(ui, |ui| {
-                    if let Some(url) = markdown::show(ui, &body, &options) {
-                        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                let shown = notes.show(ui, text);
+                ui.add_space(notes.edit_gap(dark));
+                if *mode != NoteMode::Edit {
+                    notes.conflict_ui(ui, text); // the choice is offered in the Rendu mode too
+                }
+                if *mode == NoteMode::Edit {
+                    notes.edit_body(ui, text);
+                } else {
+                    let mut body_options = NoteBodyOptions::new(format!("reader {}", path.display()));
+                    body_options.markdown = options;
+                    body_options.max_depth = crate::sheets::try_number("note_embed_depth", dark).unwrap_or(5.0) as usize;
+                    body_options.refresh = std::time::Duration::from_secs_f32(crate::sheets::try_number("note_embed_refresh", dark).unwrap_or(1.0));
+                    body_options.base_label = "Base".into();
+                    body_options.missing_text = "Introuvable".into();
+                    body_options.circular_text = "Intégration circulaire".into();
+                    body_options.too_deep_text = "Intégration trop profonde".into();
+                    // the scroll offset belongs to the file: it is kept when the file is read again
+                    let mut area = egui::ScrollArea::vertical().id_salt(("viewer-md", &path)).auto_shrink([false, false]);
+                    if let Some(y) = set_scroll {
+                        area = area.vertical_scroll_offset(y);
                     }
-                });
+                    let result = area.show(ui, |ui| {
+                        notelinks::with_index(&path, core, dark, |index| {
+                            let out = note_view::note_body(ui, &mut notes.body_state, &shown, &path, index, &body_options);
+                            if index.truncated() {
+                                ui.label(RichText::new(format!("Index tronqué : seuls les {} premiers fichiers sont connus", thousands(pyegui_core::embed::MAX_SCAN_ENTRIES))).weak());
+                            }
+                            out
+                        })
+                    });
+                    scroll = result.state.clamped_offset().y;
+                    out.opens = result.inner.opens;
+                }
             }
         }
         Body::Code { text, lang } => markdown::code_view(ui, text, lang, true, "viewer-code"),
@@ -158,10 +266,11 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
         }
         Body::Pdf(p) => pdf_body(ui, p),
     }
+    viewer.scroll = scroll;
     if ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) && !ui.ctx().text_edit_focused() {
-        close = true;
+        out.close = true;
     }
-    close
+    out
 }
 
 fn pdf_body(ui: &mut egui::Ui, p: &mut PdfBody) {
@@ -333,4 +442,17 @@ fn pdf_bar(ui: &mut egui::Ui, p: &mut PdfBody) {
     if !view.selected_text().is_empty() && crate::glyphs::small(ui, crate::glyphs::COPY, "Copier la sélection").clicked() {
         view.copy_selection();
     }
+}
+
+/// 20000 as "20 000"
+fn thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push('\u{202f}');
+        }
+        out.push(c);
+    }
+    out
 }

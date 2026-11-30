@@ -3,6 +3,12 @@
 //! What is typed is kept as a list of changes bound to the path of the note, and written to the file a moment
 //! after the last one (and when the note is left: the editor is dropped), applied to the text the disk has then,
 //! so an edit made by another program meanwhile is not lost. The block itself is `pyegui_core::note_properties`.
+//!
+//! The body typed in the "Édition" mode goes through the same queue (one pending body next to the changes of the
+//! properties, bound to the path, written after the same debounce, with the same guards). It is written only when the
+//! body of the disk is still the one the typing started from; else it is a conflict, the person chooses ("Écraser avec
+//! ma saisie" / "Recharger le fichier"), and a typing that cannot be written when the note is left goes to a file
+//! next to the note.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -10,7 +16,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32};
+use pyegui_core::embed::body_with_front;
 use pyegui_core::frontmatter::{self, PropType, Value};
+use pyegui_core::note_view::NoteBodyState;
 use pyegui_core::note_properties::{self, NoteChange, NotePropertiesOptions, NotePropertiesState};
 
 use crate::sheets;
@@ -21,6 +29,9 @@ const ROW_HEIGHT: f32 = 28.0;
 const DEBOUNCE: f32 = 0.6;
 const GAP: f32 = 8.0;
 const SCAN_FILES: f32 = 300.0;
+const EDIT_GAP: f32 = 6.0;
+const EDIT_ROWS_MARGIN: f32 = 24.0;
+const EDIT_LINE: f32 = 15.0;
 const DANGER: Color32 = Color32::from_rgb(0xdc, 0x3c, 0x3c);
 
 /// The types chosen for notes that are in no vault: kept in memory (`loose_types` of finder.py)
@@ -38,6 +49,21 @@ pub struct NoteEditor {
     /// the note has had a text: a file that then reads empty is not written over
     seen: bool,
     message: Option<(String, Instant)>,
+    /// the body typed and not written yet (one, the last)
+    body: Option<String>,
+    /// the body of the disk (line endings as LF) the typing started from
+    base: String,
+    /// the body field of the "Édition" mode, and what it held at the last frame
+    edit_text: String,
+    last: String,
+    /// the disk changed under the typing: the body waits for the person to choose
+    conflict: bool,
+    /// the embeds resolved for the body drawn
+    pub body_state: NoteBodyState,
+}
+
+fn norm(text: &str) -> String {
+    text.replace("\r\n", "\n")
 }
 
 fn number(name: &str, default: f32, dark: bool) -> f32 {
@@ -101,15 +127,19 @@ fn read_twice(path: &Path) -> std::io::Result<Option<String>> {
     Ok((first == second).then_some(first))
 }
 
-/// The text with the changes written one by one (the ones that cannot be were refused when they were queued)
-fn apply(text: &str, changes: &[NoteChange]) -> String {
+/// The text with the changes written one by one (the ones that cannot be were refused when they were queued), then
+/// the body typed under the properties as they are now
+fn apply(text: &str, changes: &[NoteChange], body: Option<&str>) -> String {
     let mut text = text.to_owned();
     for change in changes {
         if let Ok(new) = frontmatter::apply(&text, &note_properties::edits(std::slice::from_ref(change))) {
             text = new;
         }
     }
-    text
+    match body {
+        Some(body) => body_with_front(&text, body),
+        None => text,
+    }
 }
 
 /// Writes the text to the file (a link is followed: it stays a link) through a temporary file next to it, with the
@@ -150,11 +180,18 @@ impl NoteEditor {
             suggest,
             seen: false,
             message: None,
+            body: None,
+            base: String::new(),
+            edit_text: String::new(),
+            last: String::new(),
+            conflict: false,
+            body_state: NoteBodyState::new(),
         }
     }
 
+
     /// a line under the block for a few seconds (and on the terminal)
-    fn say(&mut self, text: String) {
+    pub fn say(&mut self, text: String) {
         eprintln!("note: {text}");
         self.message = Some((text, Instant::now() + Duration::from_secs(8)));
     }
@@ -206,21 +243,55 @@ impl NoteEditor {
     /// Writes the changes waiting to the note they were made on; `text` is what the viewer shows, and becomes what was
     /// written. Nothing is written when the file looks half-written (empty while it was not, read twice differently, a
     /// front matter that is not closed): the changes wait and are tried again, unless `last` (the note is left): then
-    /// they are dropped with a message
+    /// they are dropped with a message. The body typed is written only when the body of the disk is still the one it
+    /// was typed from; else the disk changed meanwhile: the person chooses, and when `last` the body goes to a file
+    /// next to the note
     fn flush(&mut self, last: bool, text: Option<&mut String>) {
-        if self.pending.is_empty() {
+        if self.pending.is_empty() && self.body.is_none() {
             return;
         }
+        let mut typed = self.body.clone();
         let problem = match read_twice(&self.path) {
             Err(error) => error.to_string(),
             Ok(None) => "le fichier change pendant la lecture".to_owned(),
             Ok(Some(disk)) if disk.trim().is_empty() && self.seen => "le fichier est vide".to_owned(),
             Ok(Some(disk)) if disk.starts_with("---") && frontmatter::split(&disk).front.is_none() => "le front matter n'est pas fermé".to_owned(),
             Ok(Some(disk)) => {
-                let new = apply(&disk, &self.pending);
+                let mut write_body = typed.clone();
+                if let Some(t) = typed.clone() {
+                    let disk_body = norm(frontmatter::split(&disk).body);
+                    if disk_body == t {
+                        // already what was typed
+                        write_body = None;
+                        typed = None;
+                        self.base = disk_body;
+                        self.conflict = false;
+                    } else if disk_body != self.base {
+                        // the disk changed under the typing: not written over
+                        write_body = None;
+                        self.conflict = true;
+                        if !last {
+                            self.say("Le fichier a changé sur le disque : votre saisie est gardée, choisissez".to_owned());
+                        }
+                    } else {
+                        self.conflict = false; // the disk is back to what the typing started from
+                    }
+                }
+                let new = apply(&disk, &self.pending, write_body.as_deref());
                 match if new != disk { write_atomic(&self.path, &new) } else { Ok(()) } {
                     Ok(()) => {
+                        if let (Some(t), false) = (&typed, self.conflict) {
+                            self.base = t.clone();
+                        }
+                        let kept = if self.conflict { typed } else { None };
                         self.pending.clear();
+                        match kept {
+                            Some(body) if last => {
+                                self.aside(&body);
+                                self.body = None;
+                            }
+                            kept => self.body = kept,
+                        }
                         if let Some(text) = text {
                             *text = new;
                         }
@@ -232,7 +303,11 @@ impl NoteEditor {
         };
         let name = self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         if last {
+            if let Some(body) = typed {
+                self.aside(&body);
+            }
             self.pending.clear();
+            self.body = None;
             self.say(format!("Modifications de « {name} » perdues : {problem}"));
         } else {
             self.since = Instant::now() + Duration::from_secs(3); // tried again a little later
@@ -240,23 +315,186 @@ impl NoteEditor {
         }
     }
 
-    /// Draws the block above the body of the note and returns the body to draw (the text without its front matter)
-    pub fn show(&mut self, ui: &mut egui::Ui, text: &mut String) -> String {
-        let dark = ui.visuals().dark_mode;
-        // the pending changes are written once the debounce time has passed
-        if !self.pending.is_empty() {
-            let wait = Duration::from_secs_f32(number("note_debounce", DEBOUNCE, dark));
-            let due = self.since + wait;
-            if Instant::now() >= due {
-                self.flush(false, Some(text));
-            } else {
-                ui.ctx().request_repaint_after(due - Instant::now() + Duration::from_millis(20));
+    /// A body that could not be written is kept in a file next to the note, so that what was typed is never lost
+    fn aside(&mut self, body: &str) {
+        let stem = self.path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let ext = self.path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+        let time = chrono::Local::now().format("%H%M%S");
+        for n in 0..100 {
+            let more = if n == 0 { String::new() } else { format!(" {}", n + 1) };
+            let target = self.path.with_file_name(format!("{stem} (saisie non enregistrée {time}{more}){ext}"));
+            let made = std::fs::OpenOptions::new().write(true).create_new(true).open(&target).and_then(|mut f| std::io::Write::write_all(&mut f, body.as_bytes()));
+            match made {
+                Ok(()) => {
+                    let name = self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    self.say(format!("Saisie de « {name} » gardée dans « {} »", target.file_name().unwrap_or_default().to_string_lossy()));
+                    return;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => {
+                    eprintln!("note: saisie perdue : {e}\n{body}");
+                    return;
+                }
             }
         }
+    }
+
+    /// The text with what waits to be written (what the viewer shows)
+    pub fn shown(&self, text: &str) -> String {
+        if self.pending.is_empty() && self.body.is_none() {
+            text.to_owned()
+        } else {
+            apply(text, &self.pending, self.body.as_deref())
+        }
+    }
+
+    /// The pending changes are written once the debounce time has passed (a body that waits for the person to
+    /// choose is not tried again)
+    pub fn tick(&mut self, ctx: &egui::Context, dark: bool, text: &mut String) {
+        if self.pending.is_empty() && (self.body.is_none() || self.conflict) {
+            return;
+        }
+        let wait = Duration::from_secs_f32(number("note_debounce", DEBOUNCE, dark));
+        let due = self.since + wait;
+        if Instant::now() >= due {
+            self.flush(false, Some(text));
+        } else {
+            ctx.request_repaint_after(due - Instant::now() + Duration::from_millis(20));
+        }
+    }
+
+    /// Writes what waits now (the mode changes: the source shows the file)
+    pub fn flush_now(&mut self, text: &mut String) {
+        self.flush(false, Some(text));
+    }
+
+    /// Enters the "Édition" mode: the body typed so far (if a change waits) or the one of the disk
+    pub fn edit_start(&mut self, text: &str) {
+        if !self.conflict {
+            self.base = norm(frontmatter::split(text).body); // a conflict keeps the base the typing started from
+        }
+        self.edit_text = norm(frontmatter::split(&self.shown(text)).body);
+        self.last = self.edit_text.clone();
+    }
+
+    /// Leaves the "Édition" mode: the body typed goes to the file now
+    pub fn edit_stop(&mut self, text: &mut String) {
+        self.flush(false, Some(text));
+    }
+
+    /// the body typed: one change waits, the last one; none when it is back to what the disk has
+    fn queue_body(&mut self, new: String) {
+        self.body = None;
+        if new != self.base {
+            self.body = Some(new);
+            self.since = Instant::now();
+        }
+    }
+
+    /// The multiline field of the body; what is typed is queued to be written, never written at once. `text` is the
+    /// file as the disk has it
+    pub fn edit_body(&mut self, ui: &mut egui::Ui, text: &str) {
+        let dark = ui.visuals().dark_mode;
+        let disk_body = norm(frontmatter::split(text).body);
+        let typed = self.edit_text != self.base;
+        self.settle_conflict(text);
+        if disk_body != self.base {
+            if typed {
+                self.conflict = true; // the file changed elsewhere while there is a typing: neither is lost
+            } else {
+                // nothing typed: the new text is shown
+                self.base = disk_body.clone();
+                self.edit_text = disk_body.clone();
+                self.last = disk_body.clone();
+            }
+        } else if !typed {
+            self.conflict = false;
+        }
+        self.conflict_ui(ui, text);
+        let line = number("note_edit_line_height", EDIT_LINE, dark);
+        let margin = number("note_edit_rows_margin", EDIT_ROWS_MARGIN, dark);
+        let rows = (((ui.available_height() - margin) / line) as usize).max(6);
+        egui::ScrollArea::vertical().id_salt(("note-edit", &self.path)).auto_shrink([false, false]).show(ui, |ui| {
+            ui.add(egui::TextEdit::multiline(&mut self.edit_text).code_editor().desired_width(f32::INFINITY).desired_rows(rows));
+        });
+        if self.edit_text != self.last {
+            self.last = self.edit_text.clone();
+            let new = self.edit_text.clone();
+            self.queue_body(new);
+        }
+    }
+
+    /// For the checks (FINDER_TYPE): what a person would type at the end of the field
+    pub fn type_for_checks(&mut self, typed: &str) {
+        self.edit_text.push_str(&typed.replace("\\n", "\n"));
+    }
+
+    /// A conflict is lifted when the disk body is back to the base or is what was typed (a transient read of another
+    /// program)
+    pub fn settle_conflict(&mut self, text: &str) {
+        if !self.conflict {
+            return;
+        }
+        let disk_body = norm(frontmatter::split(text).body);
+        if disk_body == self.base {
+            self.conflict = false;
+        } else if self.body.as_deref() == Some(disk_body.as_str()) {
+            self.conflict = false;
+            self.body = None;
+            self.base = disk_body;
+        }
+    }
+
+    /// The message and the two choices of a conflict (in every mode, while it lasts)
+    pub fn conflict_ui(&mut self, ui: &mut egui::Ui, text: &str) {
+        self.settle_conflict(text);
+        if !self.conflict {
+            return;
+        }
+        let dark = ui.visuals().dark_mode;
+        let disk_body = norm(frontmatter::split(text).body);
+        let color = sheets::color("danger", dark).unwrap_or(DANGER);
+        ui.colored_label(color, "Le fichier a changé sur le disque : votre saisie est gardée.");
+        ui.horizontal(|ui| {
+            if ui.button("Écraser avec ma saisie").clicked() {
+                self.overwrite(&disk_body);
+            }
+            if ui.button("Recharger le fichier").clicked() {
+                self.reload(&disk_body);
+            }
+        });
+    }
+
+    /// What is typed is written over the new text, the person said so
+    fn overwrite(&mut self, disk_body: &str) {
+        self.base = disk_body.to_owned();
+        self.conflict = false;
+        self.since = Instant::now().checked_sub(Duration::from_secs(3600)).unwrap_or_else(Instant::now);
+    }
+
+    /// The typing is dropped, the file as it is on the disk is shown
+    fn reload(&mut self, disk_body: &str) {
+        self.base = disk_body.to_owned();
+        self.edit_text = disk_body.to_owned();
+        self.last = disk_body.to_owned();
+        self.body = None;
+        self.conflict = false;
+    }
+
+    /// The space between the bar of the note and what follows
+    pub fn edit_gap(&self, dark: bool) -> f32 {
+        number("note_edit_gap", EDIT_GAP, dark)
+    }
+
+    /// Draws the block of the properties above the body and returns the text to draw (the whole file, with what waits to
+    /// be written)
+    pub fn show(&mut self, ui: &mut egui::Ui, text: &mut String) -> String {
+        let dark = ui.visuals().dark_mode;
+        self.tick(ui.ctx(), dark, text);
         if !text.trim().is_empty() {
             self.seen = true;
         }
-        let shown = if self.pending.is_empty() { text.clone() } else { apply(text, &self.pending) };
+        let shown = self.shown(text);
         let mut options = NotePropertiesOptions::new(ui.scope_id().with(("note-properties", &self.path)));
         options.key = self.path.to_string_lossy().into_owned();
         options.title = "Propriétés".to_owned();
@@ -280,7 +518,7 @@ impl NoteEditor {
         let mut shown = shown;
         if !changes.is_empty() {
             self.queue(changes, &shown);
-            shown = apply(text, &self.pending);
+            shown = self.shown(text);
         }
         if let Some((message, until)) = self.message.clone() {
             let now = Instant::now();
@@ -291,7 +529,7 @@ impl NoteEditor {
             }
         }
         ui.add_space(number("note_gap", GAP, dark));
-        frontmatter::split(&shown).body.to_owned()
+        shown
     }
 
     /// What was typed last is written: the note is left or the window closes
@@ -355,5 +593,119 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "---\na: 1\nbody");
         e.finish();
         assert!(e.pending.is_empty());
+    }
+
+    fn typed(e: &mut NoteEditor, text: &str, body: &str) {
+        e.edit_start(text);
+        e.queue_body(body.to_owned());
+    }
+
+    #[test]
+    fn the_body_is_written_under_the_properties_and_with_the_line_endings_of_the_note() {
+        let d = dir("body");
+        let p = d.join("n.md");
+        let text = "---\r\na: 1\r\n---\r\nvieux\r\n";
+        std::fs::write(&p, text).unwrap();
+        let mut e = NoteEditor::new(&p);
+        e.seen = true;
+        typed(&mut e, text, "nouveau\nlignes\n");
+        e.queue(vec![set("b", "x")], text);
+        // properties and body do not overwrite one another
+        e.flush(false, None);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "---\r\na: 1\r\nb: x\r\n---\r\nnouveau\r\nlignes\r\n");
+        assert!(e.body.is_none() && e.pending.is_empty() && !e.conflict);
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
+        // back to the disk text: nothing waits
+        let on_disk = std::fs::read_to_string(&p).unwrap();
+        e.edit_start(&on_disk);
+        e.queue_body("nouveau\nlignes\n".into());
+        assert!(e.body.is_none());
+    }
+
+    #[test]
+    fn a_body_is_not_written_over_a_disk_that_changed_and_the_person_chooses() {
+        let d = dir("conflict");
+        let p = d.join("n.md");
+        std::fs::write(&p, "---\na: 1\n---\nA\n").unwrap();
+        let mut e = NoteEditor::new(&p);
+        e.seen = true;
+        typed(&mut e, "---\na: 1\n---\nA\n", "ma saisie\n");
+        std::fs::write(&p, "---\na: 1\n---\nB\n").unwrap(); // another program
+        e.flush(false, None);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "---\na: 1\n---\nB\n");
+        assert!(e.conflict && e.body.as_deref() == Some("ma saisie\n"));
+        // "Écraser avec ma saisie": the base becomes the disk body
+        e.base = "B\n".into();
+        e.conflict = false;
+        e.flush(false, None);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "---\na: 1\n---\nma saisie\n");
+        assert!(e.body.is_none());
+        // a typing in conflict when the note is left goes to a file next to it, the note keeps the disk
+        let disk = std::fs::read_to_string(&p).unwrap();
+        typed(&mut e, &disk, "encore\n");
+        std::fs::write(&p, "---\na: 1\n---\nC\n").unwrap();
+        e.finish();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "---\na: 1\n---\nC\n");
+        let aside: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().map(|f| f.file_name().to_string_lossy().into_owned()).filter(|n| n.contains("saisie non enregistrée")).collect();
+        assert_eq!(aside.len(), 1);
+        assert_eq!(std::fs::read_to_string(d.join(&aside[0])).unwrap(), "encore\n");
+        assert!(e.body.is_none());
+    }
+
+    #[test]
+    fn a_body_is_not_written_when_the_file_is_empty_or_the_front_matter_not_closed() {
+        let d = dir("guards");
+        let p = d.join("n.md");
+        std::fs::write(&p, "---\na: 1\n---\nA\n").unwrap();
+        let mut e = NoteEditor::new(&p);
+        e.seen = true;
+        typed(&mut e, "---\na: 1\n---\nA\n", "Z\n");
+        std::fs::write(&p, "").unwrap();
+        e.flush(false, None);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "");
+        assert!(e.body.is_some());
+        std::fs::write(&p, "---\na: 1\nA\n").unwrap();
+        e.flush(false, None);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "---\na: 1\nA\n");
+        // left for good: the typing is kept aside
+        e.finish();
+        assert!(std::fs::read_dir(&d).unwrap().count() == 2);
+    }
+
+    #[test]
+    fn body_with_front_keeps_the_front_matter_and_the_line_endings() {
+        assert_eq!(body_with_front("---\na: 1\n---\nvieux", "neuf\n"), "---\na: 1\n---\nneuf\n");
+        assert_eq!(body_with_front("---\r\na: 1\r\n---\r\nvieux\r\n", "a\nb"), "---\r\na: 1\r\n---\r\na\r\nb");
+        assert_eq!(body_with_front("sans front\n", "neuf"), "neuf");
+        assert_eq!(body_with_front("---\na: 1\n---\n", ""), "---\na: 1\n---\n");
+    }
+
+    #[test]
+    fn a_conflict_is_lifted_when_the_disk_comes_back_to_the_base_or_to_the_typing() {
+        let d = dir("lift");
+        let p = d.join("n.md");
+        let a = "---\na: 1\n---\nA\n";
+        std::fs::write(&p, a).unwrap();
+        let mut e = NoteEditor::new(&p);
+        e.seen = true;
+        typed(&mut e, a, "ma saisie\n");
+        std::fs::write(&p, "---\na: 1\n---\nB\n").unwrap(); // a transient read of another program
+        e.flush(false, None);
+        assert!(e.conflict);
+        // the disk is back to the base: the typing is written
+        std::fs::write(&p, a).unwrap();
+        e.flush(false, None);
+        assert!(!e.conflict && e.body.is_none());
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "---\na: 1\n---\nma saisie\n");
+        // a conflict ends without a write when the disk becomes what was typed
+        typed(&mut e, "---\na: 1\n---\nma saisie\n", "autre\n");
+        e.conflict = true;
+        e.settle_conflict("---\na: 1\n---\nautre\n");
+        assert!(!e.conflict && e.body.is_none());
+        // and when it is back to the base
+        typed(&mut e, "---\na: 1\n---\nautre\n", "encore\n");
+        e.conflict = true;
+        e.settle_conflict("---\na: 1\n---\nautre\n");
+        assert!(!e.conflict && e.body.is_some());
     }
 }

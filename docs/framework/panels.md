@@ -308,6 +308,42 @@ def update_func(ctx):
 ```
 
 
+## `floating(update_fun, **kwargs)`
+
+Draws a widget that floats over the current ui, anchored to one of its corners or sides: the modes of a note at the
+top right of its area, a "back to top" button, a zoom bar. It takes no room in the flow, stays in place when the
+content under it scrolls (call it before the scroll area, or inside it: it is anchored to the visible part), and
+takes the mouse (clicks and wheel) only inside its own rectangle.
+
+The look is the one of the menus: their fill (``popups.menu_fill``), the stroke and the shadow of the theme.
+
+**Args**
+
+- `update_fun` (Callable[[], None]): draws the content
+
+**Keyword args**
+
+- `anchor` (str): where it sticks: "top_left", "top_center", "top_right" (default), "center_left", "center",
+- "center_right", "bottom_left", "bottom_center" or "bottom_right"
+- `offset` (tuple[float, float]): the distance from the anchor, toward the inside (default (8, 8))
+- `id` (str): tells two floating widgets of one ui apart (default "floating")
+- `frame` (bool): draws the frame of a popup around the content (default True)
+
+**Example:**
+
+```python
+mode = Int(0)
+
+def modes():
+    segmented_control(mode, [("file://icons/eye.svg", None), ("file://icons/pencil.svg", None),
+                             ("file://icons/code.svg", None)], tooltips=["View", "Edit", "Source"])
+
+def update_func(ctx):
+    floating(modes, anchor="top_right", offset=(12, 8))
+    scroll_area_vertical(lambda: markdown(text))
+```
+
+
 ## `modal(id, update_fun, **kwargs)`
 
 A modal dialog. It blocks the interaction with the rest of the app.

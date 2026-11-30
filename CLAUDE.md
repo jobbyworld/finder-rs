@@ -65,10 +65,13 @@ Things that bite:
 - `key_pressed` returns False while a text field has the focus unless `when_typing=True`. Cmd+C,
   Cmd+X and Cmd+V are turned into egui copy/cut/paste events by egui-winit (no key event): `key_pressed("Cmd+C")` reads those events
   (`pyegui_core::clipboard::take_shortcut`), and on Windows reads Ctrl+V from the keyboard, since a paste of files sends no event.
-- `path_breadcrumb(max_width=...)` takes exactly what it is given: reserve what follows it in the row with
-  its measured width and the row spacing (the "…" button of the Finder is 36.9 wide with its spacing). An
-  under-estimate pushes the right side out of the row; a row that learns its widths from what fits then
-  goes back and forth at every frame at one window width (see `measure` and `EDIT_BUTTON` in `finder.py`).
+- `path_breadcrumb(max_width=...)` takes exactly what it is given: give it `available_width()` minus what follows it in
+  the row (its measured width and the row spacing). It draws its own text field: a click on its last element (the
+  folder or the file itself) opens it (Enter goes to a path that exists, Escape or a click elsewhere gives up), so
+  there is no button to reserve room for: `edit_button=True` brings the old "…" back, and its width is **inside**
+  `max_width`, never added to it. An under-estimate of what follows pushes the right side out of the row, and a row
+  that learns its widths from what fits then goes back and forth at every frame at one window width (see `measure`
+  in `finder.py`). The field takes the `max_width` too.
 - `scroll_area_vertical` and `table*` clip their content to the width they are given; use
   `scroll_area_both` or the automatic horizontal scroll of `table(column_widths=[...])` to reach
   wider content.
@@ -143,7 +146,7 @@ The repository is a Cargo workspace of three crates:
 - `pyegui-core` (`core/`): what does not depend on Python, shared with the Rust applications: `watcher`
   (`Core`), `transfer` (`Transfer`, `drop_operation_for`), `pdf`, `pdf_nav`, `pdf_text`, `pdf_view`
   (`PdfDocument`, `PdfView`, `pdf_view`, `pdf_thumbnail`), `terminal` (`Terminal`, `show`), `tags` (`Tags`, `tags_edit`, the chips), `dock_draw` (outlines of tabs and panes, corners smoothed over one pixel, `snap`), `titlebar` (window buttons, edge resize), `shell` (the layout of `macshell` and `macbar`, the `shell.*` tokens), `markdown`
-  (`show`, `code_view`), `gherkin`, `style`, `window` (native backdrops, blur, corner radius), `icons`, `path` (breadcrumb, combo), `date_range` (`DateRange`, `date_range_picker`), `date_input` (`parse_date`, `parse_range`: dates typed in French, with `rosetta-date`), `human_date` (`human_day`, `human_datetime`, `human_ago`, `human_full_date`: dates said in French), `property_set` (`PropertySetState`, `property_set`, `Property`, `Change`), `frontmatter` (the YAML properties of a markdown note: `split`, `read`, `apply` writes by editing only the lines of the key, `PropType` and the types of `.obsidian/types.json`), `note_properties` (the folding Properties block of a note on `property_set`: `NotePropertiesState`, `note_properties`, `NoteChange`, `edits`), `columns`, `meta` (meta properties: types, configuration of the lists, the stored form of a value), `grid` (`GridState`, `show`, `arrange`: the data grid that is not tied to files, flat or tree, columns that move, hide and pin, cells edited in place; `DataGrid` / `data_grid` in Python), `table` (the table with sort, filters and pinned columns, drawn by `table(view=...)` and by the Base SQL pane of finder-rs) and `files` (the file views: `FolderView`, `TreeState`, `draw_folder`, `draw_tree`, `Hooks` with Rust closures for badges and extra columns). A module of `src/` that moved to the core keeps only
+  (`show`, `code_view`), `gherkin`, `style`, `window` (native backdrops, blur, corner radius), `icons`, `path` (breadcrumb, combo), `date_range` (`DateRange`, `date_range_picker`), `date_input` (`parse_date`, `parse_range`: dates typed in French, with `rosetta-date`), `human_date` (`human_day`, `human_datetime`, `human_ago`, `human_full_date`: dates said in French), `embed` (the sub documents of Obsidian, read only: `parse` of `![[...]]` and `links` of `[[...]]` outside code, `VaultIndex` finding a file by name like Obsidian, `section` and `block`, `resolve` into `Chunk`s with a depth limit and no cycle, `body_with_front`), `note_view` (`note_body`: the body of a note with its embeds in boxes, returns `OpenRequest`s; `BaseRenderer` is the hook for the bases), `property_set` (`PropertySetState`, `property_set`, `Property`, `Change`), `frontmatter` (the YAML properties of a markdown note: `split`, `read`, `apply` writes by editing only the lines of the key, `PropType` and the types of `.obsidian/types.json`), `note_properties` (the folding Properties block of a note on `property_set`: `NotePropertiesState`, `note_properties`, `NoteChange`, `edits`), `columns`, `meta` (meta properties: types, configuration of the lists, the stored form of a value), `grid` (`GridState`, `show`, `arrange`: the data grid that is not tied to files, flat or tree, columns that move, hide and pin, cells edited in place; `DataGrid` / `data_grid` in Python), `table` (the table with sort, filters and pinned columns, drawn by `table(view=...)` and by the Base SQL pane of finder-rs) and `files` (the file views: `FolderView`, `TreeState`, `draw_folder`, `draw_tree`, `Hooks` with Rust closures for badges and extra columns). A module of `src/` that moved to the core keeps only
   its wrappers (see `src/watcher.rs`, `src/terminal.rs`, `src/pdf_view.rs`); options read from kwargs become
   a struct of the core (`TerminalOptions`, `MarkdownOptions`, `PdfViewOptions`...). Still in `src/` because
   they hold Python callbacks: `dock`, `tags`, `table`, `tree`, `widgets`, `containers`; `files` and `columns` keep only the Python classes, the kwargs and the conversion of Python functions to closures.
@@ -157,6 +160,24 @@ The repository is a Cargo workspace of three crates:
 
   `python scripts/bundle_finder_macos.py makes dist/Finder.app and dist/Finder.dmg`. The CI builds
   and attaches the executables of Windows (x64, ARM64), macOS (x86_64, aarch64) and Linux to the release.
+  Notes (`notes.rs`, `notelinks.rs`, `viewer.rs`): the body is drawn by `note_view::note_body` (embeds read only, French texts of
+  `NOTE_BODY_TEXTS`), with one `VaultIndex` per vault (`notelinks::with_index`, walked again when the watcher says the disk changed,
+  at most every `note_refresh`). The modes are Rendu / Édition / Source (finder.py has the three: a `segmented_buttons` of three icons eye / pencil / code, Vue / Édition / Source, in the topbar, left of the views of the files, shown only while a markdown note is in the viewer (`mode_request`, applied by `reader()` in the same frame); Source is the file as it is on the disk, `code_view` markdown, read only, and the Properties block shows in Vue only). The body typed goes through the same guarded queue as the properties (`NoteEditor`: one pending body bound to the
+  path, debounce, double read, nothing if empty or front matter not closed, atomic write, flush when the mode, the note or the window
+  changes), written only if the disk body is the one the typing started from; else conflict ("Écraser avec ma saisie" / "Recharger le
+  fichier"), and when the note is left the typing goes to `<nom> (saisie non enregistrée HHMMSS).md`. A missing link asks "Créer la note"
+  (`notelinks::create_target`, same cleaning as finder.py, `..` refused, `create_new`); never created without the answer. The links
+  followed push a stop in `History` (`model.rs`: folder plus the file in the viewer, its mode and scroll), so Précédent / Suivant come back
+  to the note; a note gone leaves its stop on the folder. URLs: the core opens them (`open_links`), the app does not open them again. The conflict choice is shown in every mode while it lasts. Differences with `finder.py` (écarts avec finder.py): its trail of notes is a separate trace
+  with a fall back on `leave_reader`, finder-rs puts the note in `History` (a stop = folder + file + mode + scroll); a note gone leaves its stop
+  on the folder. The modes are chosen in the topbar by an icon segmented control (eye Vue, pencil Édition, code Source) left of the views of the files, only while a
+  markdown note is open (`note_modes_gap` of the sheet, 8; counted in the width that hides the search): the click only asks (`Viewer::requested`), the viewer applies it at the
+  start of its frame, with the guarded write, like finder.py (`mode_request`). The index of a note outside any vault holds
+  the files of its folder only; a truncated index says so under the body. The name of a note to create comes from `embed::sanitize_note_name`.
+  The breadcrumb of the bottom bar (`path_bar`) shows the path of the file open in the viewer (the current folder when none is; a file that is
+  gone falls back on the folder) and edits itself (core): a click on a folder segment closes the viewer and goes there, a click on the last
+  element or ⌘L ("Saisir un chemin", `begin_edit`) opens the field, Enter on a folder goes there, on a file goes to its folder and opens it by
+  the way of the links (`follow`: history and guarded write). No "…" button, no reserve in its width.
   Not done compared with `finder.py`: Windows Explorer integration. The Properties block of a markdown note is in `notes.rs` (`NoteEditor`, shown by `viewer.rs`: `note_properties`, debounce 0.6 s, written when the note is left and when the window closes, types in `.obsidian/types.json`).
 
   **Rule: finder-rs conforms to the framework.** It draws with the widgets, styles and tokens of `pyegui-core` and takes its
@@ -193,6 +214,7 @@ The repository is a Cargo workspace of three crates:
 | `tags.rs` | `Tags`, `tags_edit`, `TagTreeView` and `tag_tree_view` |
 | `frontmatter.rs` | `frontmatter_*` and `NoteProperties` / `note_properties`: the wrappers of `pyegui_core::frontmatter` and `note_properties` |
 | `property_set.rs` | `PropertySet` and `property_set`: the wrappers (dicts to `Property`, `Change` to tuples) of `pyegui_core::property_set` |
+| `embed.rs` | `VaultIndex`, `embeds_parse`, `wikilinks_parse`, `note_extract`, `note_body`, `body_with_front`: the wrappers of `pyegui_core::embed` and `note_view` (the index keeps the resolved embeds of each `id`) |
 | `pdf_view.rs` | `PdfDocument`, `PdfView`, `pdf_view`, `pdf_thumbnail`: pages drawn by threads (`craft-pdf` raster), textures kept in a cache with a memory budget, the search thread, selection, rotation |
 | `pdf_text.rs` | the text of a page with the box of every character (an interpreter `Device`), search folding, hit tests, selection rectangles |
 | `viewport.rs` | `Viewport`: other windows of the app (egui immediate viewports) drawn after the main window by `draw_frame` of `lib.rs`, with the same ui stack one window at a time |
