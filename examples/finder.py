@@ -1972,6 +1972,7 @@ EMOJIS = {
 KINDS = {
     ".py": "Python script",
     ".rs": "Rust source",
+    ".pq": "Power Query source",
     ".md": "Markdown",
     ".txt": "Plain text",
     ".rst": "reStructuredText",
@@ -5160,7 +5161,7 @@ def is_pdf(path):
 
 # the source files shown by the viewer of the central view, with their colors (code_view)
 CODE_EXTENSIONS = {".py", ".pyw", ".js", ".mjs", ".cjs", ".ts", ".rs", ".ps1", ".psm1", ".sh", ".bash", ".zsh",
-                   ".sql", ".json", ".jsonc", ".toml", ".yaml", ".yml", ".ini", ".cfg", ".xml", ".html", ".htm",
+                   ".pq", ".sql", ".json", ".jsonc", ".toml", ".yaml", ".yml", ".ini", ".cfg", ".xml", ".html", ".htm",
                    ".css", ".scss", ".c", ".h", ".cpp", ".hpp", ".cc", ".cs", ".java", ".kt", ".go", ".rb", ".php",
                    ".swift", ".lua", ".r", ".bat", ".cmd", ".tsx", ".jsx", ".vue", ".rst", ".feature", ".txt", ".log", ".csv", ".env"}
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".ico", ".tif", ".tiff"}
