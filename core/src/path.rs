@@ -3,6 +3,7 @@
 //! Shared by the Python extension (`path_breadcrumb`, `path_combo`) and the Rust applications.
 
 use std::path::{Component, Path, PathBuf};
+use std::sync::RwLock;
 
 use egui::{
     self, pos2, vec2, Align2, Color32, FontId, Id, LayerId, Order, Rect, Sense, Stroke, TextStyle, TextWrapMode,
@@ -10,6 +11,20 @@ use egui::{
 
 use crate::icons::icon_uri;
 use crate::watcher::expand;
+
+static BREADCRUMB_SIZE: RwLock<[Option<f32>; 2]> = RwLock::new([None, None]);
+
+pub fn breadcrumb_size(dark: bool) -> Option<f32> {
+    BREADCRUMB_SIZE.read().unwrap_or_else(|e| e.into_inner())[usize::from(dark)]
+}
+
+pub fn update_breadcrumb_size(dark: bool, size: Option<f32>) {
+    BREADCRUMB_SIZE.write().unwrap_or_else(|e| e.into_inner())[usize::from(dark)] = size;
+}
+
+pub fn reset_tokens() {
+    *BREADCRUMB_SIZE.write().unwrap_or_else(|e| e.into_inner()) = [None, None];
+}
 
 pub struct BreadcrumbOptions {
     /// the first folder shown, an ancestor of the path (default: the root of the disk)
@@ -114,12 +129,30 @@ fn paint_icon(ui: &egui::Ui, painter: &egui::Painter, path: &Path, rect: Rect) {
     }
 }
 
-fn galley(ui: &egui::Ui, text: &str, width: f32, color: Color32, style: TextStyle) -> std::sync::Arc<egui::Galley> {
+fn breadcrumb_font(ui: &egui::Ui) -> FontId {
+    let mut font = TextStyle::Body.resolve(ui.style());
+    if let Some(size) = breadcrumb_size(ui.visuals().dark_mode) {
+        font.size = size;
+    }
+    font
+}
+
+fn breadcrumb_galley(ui: &egui::Ui, text: &str, width: f32, color: Color32) -> std::sync::Arc<egui::Galley> {
+    galley_with_font(ui, text, width, color, breadcrumb_font(ui))
+}
+
+fn galley_with_font(
+    ui: &egui::Ui,
+    text: &str,
+    width: f32,
+    color: Color32,
+    font: FontId,
+) -> std::sync::Arc<egui::Galley> {
     egui::WidgetText::from(egui::RichText::new(text).color(color)).into_galley(
         ui,
         Some(TextWrapMode::Truncate),
         width.max(1.0),
-        style,
+        font,
     )
 }
 
@@ -164,21 +197,21 @@ pub fn breadcrumb(ui: &mut egui::Ui, path: &Path, options: &BreadcrumbOptions) -
     if steps.is_empty() {
         return Elements::default();
     }
-    let height = ui.spacing().interact_size.y.max(20.0);
+    let height = ui.spacing().interact_size.y.max(breadcrumb_font(ui).size + 4.0).max(20.0);
     let side = 16.0;
     let (pad, gap) = (5.0, 4.0);
     let text_color = ui.visuals().text_color();
     let weak = ui.visuals().weak_text_color();
-    let separator = galley(ui, "›", 100.0, weak, TextStyle::Body);
+    let separator = breadcrumb_galley(ui, "›", 100.0, weak);
     let sep_w = separator.size().x + 6.0;
     let icon_w = if with_icons { side + gap } else { 0.0 };
 
     // what each folder takes in full, and the narrowest an ancestor gets: its icon and a few letters
     let full: Vec<f32> = steps
         .iter()
-        .map(|(_, name)| pad * 2.0 + icon_w + galley(ui, name, f32::INFINITY, text_color, TextStyle::Body).size().x)
+        .map(|(_, name)| pad * 2.0 + icon_w + breadcrumb_galley(ui, name, f32::INFINITY, text_color).size().x)
         .collect();
-    let min = pad * 2.0 + icon_w + galley(ui, "abc…", f32::INFINITY, text_color, TextStyle::Body).size().x;
+    let min = pad * 2.0 + icon_w + breadcrumb_galley(ui, "abc…", f32::INFINITY, text_color).size().x;
     let seps = sep_w * (steps.len() - 1) as f32;
     let last = *full.last().unwrap();
     let ancestors = &full[..full.len() - 1];
@@ -243,7 +276,7 @@ pub fn breadcrumb(ui: &mut egui::Ui, path: &Path, options: &BreadcrumbOptions) -
             paint_icon(ui, &painter, step, Rect::from_center_size(pos2(left + side / 2.0, item.center().y), vec2(side, side)));
             left += side + gap;
         }
-        let text = galley(ui, name, item.right() - pad - left, color, TextStyle::Body);
+        let text = breadcrumb_galley(ui, name, item.right() - pad - left, color);
         painter.galley(pos2(left, item.center().y - text.size().y / 2.0), text, color);
 
         if !is_last {

@@ -299,7 +299,7 @@ pub fn show<K: Clone + Eq + Hash + std::fmt::Debug + Send + Sync + 'static>(
             let mut right = rect.right() - 8.0;
             if let Some(count) = row.count.filter(|_| !shown_trash) {
                 let weak = ui.visuals().weak_text_color();
-                let galley = painter.layout_no_wrap(count.to_string(), TextStyle::Small.resolve(ui.style()), weak);
+                let galley = painter.layout_no_wrap(count.to_string(), TextStyle::Body.resolve(ui.style()), weak);
                 let at = egui::pos2(rect.right() - 10.0 - galley.size().x, rect.center().y - galley.size().y / 2.0);
                 right = at.x - 6.0;
                 painter.galley(at, galley, weak);
