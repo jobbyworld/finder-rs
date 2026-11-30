@@ -61,6 +61,27 @@ pub fn to_hex(color: Color32, alpha: bool) -> String {
     if alpha { format!("#{r:02x}{g:02x}{b:02x}{a:02x}") } else { format!("#{r:02x}{g:02x}{b:02x}") }
 }
 
+/// An entry of the menu of a row (a click on its name, or a right click): the choice is read with
+/// `PropertySetState::take_menu_choices`
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct MenuItem {
+    /// what a choice names
+    pub id: String,
+    pub label: String,
+    /// shown as the current choice (a check mark)
+    pub checked: bool,
+    /// a separator line above the entry
+    pub separator: bool,
+    /// a submenu: the entry is its title and has no choice of its own
+    pub children: Vec<MenuItem>,
+}
+
+impl MenuItem {
+    pub fn new(id: &str, label: &str) -> Self {
+        MenuItem { id: id.to_owned(), label: label.to_owned(), ..Default::default() }
+    }
+}
+
 /// One row
 #[derive(Clone, PartialEq, Debug)]
 pub struct Property {
@@ -83,6 +104,8 @@ pub struct Property {
     /// a suffix after a number ("kg")
     pub unit: String,
     pub readonly: bool,
+    /// the menu of the row (rename, remove, type...): empty for none
+    pub menu: Vec<MenuItem>,
 }
 
 impl Property {
@@ -99,6 +122,7 @@ impl Property {
             hint: String::new(),
             unit: String::new(),
             readonly: false,
+            menu: Vec::new(),
         }
     }
 
@@ -148,17 +172,23 @@ pub struct PropertySetState {
     colors: HashMap<String, (String, egui::ecolor::Hsva)>,
     new_option: HashMap<String, String>,
     key: String,
+    menu_choices: Vec<(String, String)>,
 }
 
 impl PropertySetState {
     pub fn new(grouped: bool) -> Self {
         PropertySetState { grouped, ..Default::default() }
     }
+
+    /// The entries of the row menus chosen since the last call: (id of the row, id of the entry)
+    pub fn take_menu_choices(&mut self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.menu_choices)
+    }
 }
 
 impl Default for PropertySetState {
     fn default() -> Self {
-        PropertySetState { grouped: true, collapsed: HashSet::new(), filter: String::new(), selected: None, split: 0.42, buffers: HashMap::new(), colors: HashMap::new(), new_option: HashMap::new(), key: String::new() }
+        PropertySetState { grouped: true, collapsed: HashSet::new(), filter: String::new(), selected: None, split: 0.42, buffers: HashMap::new(), colors: HashMap::new(), new_option: HashMap::new(), key: String::new(), menu_choices: Vec::new() }
     }
 }
 
@@ -180,6 +210,11 @@ pub struct PropertySetOptions {
     pub clear_tip: String,
     pub add_hint: String,
     pub empty_text: String,
+    /// the rows in the order they are given, with no group headers and no sorting by name
+    pub flat: bool,
+    /// the scroll area is as tall as its rows, up to `max_height` (a block above a text, not a pane)
+    pub fit: bool,
+    pub max_height: f32,
 }
 
 impl PropertySetOptions {
@@ -197,6 +232,9 @@ impl PropertySetOptions {
             clear_tip: "Clear the value".to_owned(),
             add_hint: "Add an option".to_owned(),
             empty_text: "No property".to_owned(),
+            flat: false,
+            fit: false,
+            max_height: 360.0,
         }
     }
 }
@@ -212,9 +250,12 @@ fn matches(p: &Property, filter: &str) -> bool {
 
 /// The rows in the order they are shown: with the headers of the groups (in the order of first appearance),
 /// or sorted by name
-fn layout<'a>(props: &'a [Property], state: &PropertySetState, default_group: &str) -> Vec<Item<'a>> {
+fn layout<'a>(props: &'a [Property], state: &PropertySetState, default_group: &str, flat: bool) -> Vec<Item<'a>> {
     let filter = state.filter.trim().to_lowercase();
     let shown: Vec<&Property> = props.iter().filter(|p| matches(p, &filter)).collect();
+    if flat {
+        return shown.into_iter().map(Item::Row).collect();
+    }
     if !state.grouped {
         let mut sorted = shown;
         sorted.sort_by_key(|p| p.name.to_lowercase());
@@ -238,6 +279,23 @@ fn layout<'a>(props: &'a [Property], state: &PropertySetState, default_group: &s
         }
     }
     out
+}
+
+/// The entries of a row menu; a choice goes to `picked` and closes the menu
+fn menu_items(ui: &mut Ui, items: &[MenuItem], row: &str, picked: &mut Vec<(String, String)>) {
+    for item in items {
+        if item.separator {
+            ui.separator();
+        }
+        if item.children.is_empty() {
+            if ui.selectable_label(item.checked, &item.label).clicked() {
+                picked.push((row.to_owned(), item.id.clone()));
+                ui.close();
+            }
+        } else {
+            ui.menu_button(&item.label, |ui| menu_items(ui, &item.children, row, picked));
+        }
+    }
 }
 
 fn cross(ui: &Ui, center: egui::Pos2, color: Color32) {
@@ -279,11 +337,15 @@ pub fn property_set(ui: &mut Ui, state: &mut PropertySetState, props: &[Property
         toolbar(ui, state, o);
         ui.add_space(4.0);
     }
-    let items = layout(props, state, &o.default_group);
+    let items = layout(props, state, &o.default_group, o.flat);
     let pane_height = if o.description { 64.0 } else { 0.0 };
-    let body_height = (ui.available_height() - pane_height - if o.description { 6.0 } else { 0.0 }).max(80.0);
+    let mut body_height = (ui.available_height() - pane_height - if o.description { 6.0 } else { 0.0 }).max(80.0);
+    if o.fit {
+        let rows: f32 = items.iter().map(|i| match i { Item::Header { .. } => o.row_height, Item::Row(p) => row_height(p, o.row_height) }).sum();
+        body_height = rows.max(o.row_height).min(o.max_height);
+    }
     ui.spacing_mut().item_spacing.y = 0.0;
-    egui::ScrollArea::vertical().id_salt(o.id.with("scroll")).max_height(body_height).auto_shrink([false, false]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt(o.id.with("scroll")).max_height(body_height).auto_shrink([false, o.fit]).show(ui, |ui| {
         if items.is_empty() {
             ui.add_space(6.0);
             ui.weak(&o.empty_text);
@@ -357,13 +419,20 @@ fn row(ui: &mut Ui, state: &mut PropertySetState, p: &Property, o: &PropertySetO
     }
 
     // the name
-    let indent = if state.grouped { 26.0 } else { 10.0 };
+    let indent = if state.grouped && !o.flat { 26.0 } else { 10.0 };
     let name_rect = Rect::from_min_max(egui::pos2(rect.left() + indent, rect.top()), egui::pos2(split_x - 6.0, rect.bottom()));
     let name_color = if p.editable() { visuals.text_color() } else { visuals.weak_text_color() };
     let top = if p.kind == Kind::LongText { name_rect.left_top() + egui::vec2(0.0, 6.0) } else { name_rect.left_center() };
     let anchor = if p.kind == Kind::LongText { egui::Align2::LEFT_TOP } else { egui::Align2::LEFT_CENTER };
     ui.painter().with_clip_rect(name_rect).text(top, anchor, &p.name, TextStyle::Body.resolve(ui.style()), name_color);
-    let name_hit = ui.interact(name_rect, o.id.with(("name", &p.id)), Sense::hover());
+    let name_sense = if p.menu.is_empty() { Sense::hover() } else { Sense::click() };
+    let name_hit = ui.interact(name_rect, o.id.with(("name", &p.id)), name_sense);
+    if !p.menu.is_empty() {
+        let mut picked = Vec::new();
+        egui::Popup::menu(&name_hit).style(crate::style::menu_style()).id(o.id.with(("name menu", &p.id))).show(|ui| menu_items(ui, &p.menu, &p.id, &mut picked));
+        egui::Popup::context_menu(&response).style(crate::style::menu_style()).id(o.id.with(("row menu", &p.id))).show(|ui| menu_items(ui, &p.menu, &p.id, &mut picked));
+        state.menu_choices.extend(picked);
+    }
     let tip = if p.note.is_empty() { p.description.clone() } else if p.description.is_empty() { p.note.clone() } else { format!("{}\n{}", p.description, p.note) };
     if !tip.is_empty() {
         name_hit.on_hover_text(tip);
@@ -746,22 +815,22 @@ mod tests {
     fn groups_keep_the_order_of_first_appearance_and_the_default_group_comes_where_it_appears() {
         let state = PropertySetState::default();
         let list = props();
-        assert_eq!(names(&layout(&list, &state, "Divers")), vec!["[Général 2]", "Zeta", "Beta", "[Avancé 1]", "Alpha", "[Divers 1]", "Delta"]);
+        assert_eq!(names(&layout(&list, &state, "Divers", false)), vec!["[Général 2]", "Zeta", "Beta", "[Avancé 1]", "Alpha", "[Divers 1]", "Delta"]);
     }
 
     #[test]
     fn alphabetical_order_has_no_headers_and_ignores_case() {
         let state = PropertySetState { grouped: false, ..Default::default() };
-        assert_eq!(names(&layout(&props(), &state, "Divers")), vec!["Alpha", "Beta", "Delta", "Zeta"]);
+        assert_eq!(names(&layout(&props(), &state, "Divers", false)), vec!["Alpha", "Beta", "Delta", "Zeta"]);
     }
 
     #[test]
     fn a_folded_group_shows_only_its_header_unless_a_filter_is_typed() {
         let mut state = PropertySetState::default();
         state.collapsed.insert("Général".into());
-        assert_eq!(names(&layout(&props(), &state, "Divers")), vec!["[Général 2]", "[Avancé 1]", "Alpha", "[Divers 1]", "Delta"]);
+        assert_eq!(names(&layout(&props(), &state, "Divers", false)), vec!["[Général 2]", "[Avancé 1]", "Alpha", "[Divers 1]", "Delta"]);
         state.filter = "zet".into();
-        assert_eq!(names(&layout(&props(), &state, "Divers")), vec!["[Général 1]", "Zeta"], "a filter opens the groups and drops the empty ones");
+        assert_eq!(names(&layout(&props(), &state, "Divers", false)), vec!["[Général 1]", "Zeta"], "a filter opens the groups and drops the empty ones");
     }
 
     #[test]
@@ -770,8 +839,8 @@ mod tests {
         list[3].description = "le dernier".into();
         list[2].value = "42".into();
         let state = PropertySetState { filter: " DERNIER ".into(), grouped: false, ..Default::default() };
-        assert_eq!(names(&layout(&list, &state, "Divers")), vec!["Delta"]);
+        assert_eq!(names(&layout(&list, &state, "Divers", false)), vec!["Delta"]);
         let state = PropertySetState { filter: "42".into(), grouped: false, ..Default::default() };
-        assert_eq!(names(&layout(&list, &state, "Divers")), vec!["Beta"]);
+        assert_eq!(names(&layout(&list, &state, "Divers", false)), vec!["Beta"]);
     }
 }

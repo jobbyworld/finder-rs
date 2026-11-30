@@ -42,6 +42,7 @@ mod table;
 mod table_view;
 mod tags;
 mod property_set;
+mod frontmatter;
 mod settings;
 mod shell;
 mod terminal;
@@ -3739,6 +3740,7 @@ fn pyegui(m: &Bound<'_, PyModule>) -> PyResult<()> {
     pdf_view::register(m)?;
     tags::register(m)?;
     property_set::register(m)?;
+    frontmatter::register(m)?;
     settings::register(m)?;
     debuglog::register(m)?;
     Ok(())

@@ -12,9 +12,10 @@ use pyegui_core::pdf_view::{self, PdfDocument, PdfView, PdfViewOptions, Thumbnai
 use pyegui_core::watcher::{lock, Core};
 
 use crate::model;
+use crate::notes::NoteEditor;
 
 pub enum Body {
-    Markdown { text: String, source: bool },
+    Markdown { text: String, source: bool, notes: Box<NoteEditor> },
     Code { text: String, lang: String },
     Image,
     Pdf(Box<PdfBody>),
@@ -69,7 +70,7 @@ impl Viewer {
         } else if model::is_image(path) {
             Body::Image
         } else if matches!(ext.as_str(), "md" | "markdown") {
-            Body::Markdown { text: std::fs::read_to_string(path).ok()?, source: false }
+            Body::Markdown { text: std::fs::read_to_string(path).ok()?, source: false, notes: Box::new(NoteEditor::new(path)) }
         } else if model::is_text(path) {
             Body::Code { text: std::fs::read_to_string(path).ok()?, lang: ext }
         } else {
@@ -77,6 +78,13 @@ impl Viewer {
         };
         lock(core).watch_path(path);
         Some(Viewer { path: path.to_path_buf(), body })
+    }
+
+    /// What was typed in the Properties block and is not written yet goes to the file (the window closes)
+    pub fn finish(&mut self) {
+        if let Body::Markdown { notes, .. } = &mut self.body {
+            notes.finish();
+        }
     }
 
     /// Reads the file again when it changed on the disk
@@ -121,8 +129,9 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
     ui.separator();
     let path = viewer.path.clone();
     match &mut viewer.body {
-        Body::Markdown { text, source } => {
+        Body::Markdown { text, source, notes } => {
             if *source {
+                notes.finish(); // the source shows the file: what was typed is written first
                 markdown::code_view(ui, text, "md", true, "viewer-source");
             } else {
                 let options = MarkdownOptions {
@@ -131,9 +140,11 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
                     policies: markdown::Policies { table: TableFit::Reformat, code_wide: false, image_wide: false, mermaid_wide: false },
                     ..Default::default()
                 };
+                // the Properties block of the front matter above the body, which is shown without it
+                let body = notes.show(ui, text);
                 // the scroll offset belongs to the file: it is kept when the file is read again
                 egui::ScrollArea::vertical().id_salt(("viewer-md", &path)).auto_shrink([false, false]).show(ui, |ui| {
-                    if let Some(url) = markdown::show(ui, text, &options) {
+                    if let Some(url) = markdown::show(ui, &body, &options) {
                         ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                     }
                 });

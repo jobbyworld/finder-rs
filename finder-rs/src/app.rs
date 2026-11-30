@@ -1951,6 +1951,12 @@ impl FinderApp {
     }
 
     fn keyboard(&mut self, ctx: &egui::Context) {
+        // for the checks of the look: FINDER_OPEN=/path/note.md opens a file in the viewer
+        if let Some(file) = std::env::var_os("FINDER_OPEN") {
+            if ctx.cumulative_frame_nr() == 20 {
+                self.open(Path::new(&file));
+            }
+        }
         // for the checks of the look (FINDER_SHOT): the first tag shown
         if std::env::var_os("FINDER_TAGHEADER").is_some() && ctx.cumulative_frame_nr() == 20 {
             if let Some(tag) = self.tag_list().first() {
@@ -2045,6 +2051,21 @@ impl FinderApp {
             self.terminals.shell_ui(ui, opacity);
         } else {
             self.terminals.python_ui(ui, opacity);
+        }
+    }
+
+    /// The Properties of the notes open in this window (all its tabs) are written: the window closes
+    pub fn finish_notes(&mut self) {
+        if let Some(v) = self.viewer.as_mut() {
+            v.finish();
+        }
+        for tab in self.parked_tabs.values_mut() {
+            if let Some(v) = tab.viewer.as_mut() {
+                v.finish();
+            }
+        }
+        for (_, window) in self.windows.iter_mut() {
+            window.finish_notes();
         }
     }
 
@@ -3500,6 +3521,10 @@ impl eframe::App for FinderApp {
         if let Ok(json) = serde_json::to_string(&saved) {
             storage.set_string(STATE_KEY, json);
         }
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.finish_notes();
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {

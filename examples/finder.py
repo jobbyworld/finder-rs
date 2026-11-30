@@ -16,6 +16,7 @@ Space or Cmd+P to open the action palette (search and run an action for the curr
     python finder.py [folder]
 """
 
+import atexit
 import bisect
 import fnmatch
 import json
@@ -67,6 +68,14 @@ def dlog(category, message):
 
 
 from pyegui import (
+    NoteProperties,
+    note_properties,
+    frontmatter_split,
+    frontmatter_write,
+    frontmatter_read,
+    frontmatter_types,
+    frontmatter_types_set,
+    frontmatter_vault,
     RGB,
     RGBA,
     drag_float,
@@ -2783,6 +2792,11 @@ APP_STYLE = {
     "background_color": None,  # the color of the plain background, "#rrggbb"
     "background_image": None,  # the picture of the background, a path
     "blur": 32,  # the blur of what is behind the window (macOS), in points
+    "note_max_height": 360,  # the rows of the Properties block of a note scroll beyond this height
+    "note_row_height": 28,
+    "note_debounce": 0.6,  # seconds after the last edit of a property before the note is written
+    "note_gap": 8,  # space under the Properties block
+    "note_scan_files": 300,  # at most this many notes are read for the tags offered (more: none offered)
     "terminal": None,  # the colors of the terminals, see Terminal.set_colors; the One Light / One Dark ones when None
 }
 
@@ -5334,6 +5348,7 @@ def leave_reader():
 
 
 def close_reader():
+    note_flush(final=True)
     if reading.value:
         watcher.unwatch(reading.value)
         reading.value = ""
@@ -5349,6 +5364,208 @@ def reader_text():
             reading_cache["text"] = f"*Cannot read this file: {error}*"
         reading_cache["path"] = path
     return reading_cache["text"]
+
+
+# The Properties block of a markdown note (front matter). What is typed is kept as a list of changes and written
+# to the file a moment after the last one (and when the note is left), applied to the text the disk has then,
+# so an edit made by another program meanwhile is not lost and a typing in progress is never overwritten.
+NOTE_TYPE_LABELS = {
+    "text": "Texte", "multitext": "Liste", "number": "Nombre", "checkbox": "Case à cocher",
+    "date": "Date", "datetime": "Date et heure", "tags": "Étiquettes", "aliases": "Alias",
+}
+NOTE_TEXTS = dict(
+    add_label="Ajouter une propriété", name_hint="Nom de la propriété", rename_label="Renommer",
+    remove_label="Supprimer", type_menu_label="Type de propriété", empty_text="Vide",
+    invalid_text="Valeur non valide", exists_text="Cette propriété existe déjà",
+    date_hint="jj/mm/aaaa", datetime_hint="jj/mm/aaaa hh:mm", list_hint="Ajouter…",
+)
+note = {
+    "path": None, "pending": [], "since": 0.0, "types": {}, "vault": None, "suggest": {}, "loose_types": {},
+    "seen": False, "message": ("", 0.0),
+}
+note_state = NoteProperties()
+atexit.register(lambda: note_flush(final=True))  # what was typed last is written when the window closes
+
+
+def note_say(text):
+    """a line under the block for a few seconds (and on the terminal)"""
+    note["message"] = (text, time.monotonic() + 8)
+    print(f"note: {text}", file=sys.stderr)
+
+
+def note_apply(text, changes):
+    """the text with the changes written (the ones that cannot be were refused when they were queued)"""
+    for change in changes:
+        try:
+            text = frontmatter_write(text, [change])
+        except ValueError:
+            pass
+    return text
+
+
+def note_suggestions(root):
+    """the values already used by the lists of the notes of a folder (the tags first): none for a big folder"""
+    found = {}
+    limit = app("note_scan_files")
+    count = 0
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for name in files:
+            if not name.lower().endswith((".md", ".markdown")):
+                continue
+            count += 1
+            if count > limit:
+                return {}
+            try:
+                with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as handle:
+                    head = handle.read(16384)
+            except OSError:
+                continue
+            if not head.startswith("---"):
+                continue
+            for prop in frontmatter_read(head, types=note["types"])["properties"]:
+                if prop["kind"] == "list" and isinstance(prop["value"], list):
+                    values = found.setdefault(prop["key"], set())
+                    values.update(v for v in prop["value"] if isinstance(v, str))
+    return {key: sorted(values, key=str.lower) for key, values in found.items()}
+
+
+def note_open(path):
+    """the types of the vault and the values to offer for the note that is going to be shown. What waits for the
+    note that was shown is written first, or dropped with a message: it is never applied to another file"""
+    note_flush(final=True)
+    vault = frontmatter_vault(str(path))
+    note["path"] = path
+    note["seen"] = False
+    note["vault"] = vault
+    note["types"] = frontmatter_types(vault) if vault else dict(note["loose_types"])
+    note["suggest"] = note_suggestions(vault or str(Path(path).parent))
+
+
+def note_set_type(key, type_):
+    """the type of a property: in the types.json of the vault, in memory only when the note is in none"""
+    note["types"][key] = type_
+    vault = note["vault"]
+    if not vault:
+        note["loose_types"][key] = type_
+        return
+    target = Path(vault) / ".obsidian" / "types.json"
+    try:
+        old = target.read_text(encoding="utf-8") if target.exists() else ""
+        target.write_text(frontmatter_types_set(old, key, type_), encoding="utf-8")
+    except (OSError, ValueError) as error:
+        print(f"types.json: {error}", file=sys.stderr)
+
+
+def note_queue(changes, shown):
+    """keeps the changes to write; one the text refuses (a name already there, a key that cannot be written) is
+    dropped with a message"""
+    for change in changes:
+        if change[0] == "type":
+            note_set_type(change[1], change[2])
+            continue
+        try:
+            shown = frontmatter_write(shown, [change])
+        except ValueError as error:
+            if change[0] == "rename":
+                note_say(f"« {change[2]} » existe déjà : propriété non renommée")
+            else:
+                note_say(f"Propriété « {change[1]} » non modifiée : {error}")
+            continue
+        pending = note["pending"]
+        if change[0] == "set" and pending and pending[-1][0] == "set" and pending[-1][1] == change[1]:
+            pending[-1] = change  # the keystrokes of one field make one change
+        else:
+            pending.append(change)
+        note["since"] = time.monotonic()
+
+
+def note_read(path):
+    """the whole file as it is (line endings kept), read twice: None when the two reads differ (a program is
+    writing it) or when it cannot be read"""
+    texts = []
+    for _ in range(2):
+        with open(path, encoding="utf-8", newline="") as handle:
+            texts.append(handle.read())
+        if len(texts) == 1:
+            time.sleep(0.02)
+    return texts[0] if texts[0] == texts[1] else None
+
+
+def note_flush(final=False):
+    """writes the changes waiting to the note they were made on. Nothing is written when the file looks
+    half-written (empty while it was not, read twice differently, a front matter that is not closed): the changes
+    wait and are tried again, unless `final` (the note is left): then they are dropped with a message"""
+    if not note["pending"] or not note["path"]:
+        return
+    path = note["path"]
+    problem = None
+    try:
+        disk = note_read(path)
+        if disk is None:
+            problem = "le fichier change pendant la lecture"
+        elif not disk.strip() and note["seen"]:
+            problem = "le fichier est vide"
+        elif disk.startswith("---") and frontmatter_split(disk)[0] is None:
+            problem = "le front matter n'est pas fermé"
+        else:
+            text = note_apply(disk, note["pending"])
+            if text != disk:
+                target = os.path.realpath(path)  # a link is followed: it stays a link
+                temp = target + ".tmp-finder"
+                try:
+                    with open(temp, "w", encoding="utf-8", newline="") as handle:
+                        handle.write(text)
+                    shutil.copymode(target, temp)
+                    os.replace(temp, target)
+                finally:
+                    if os.path.exists(temp):
+                        os.remove(temp)
+            note["pending"] = []
+            reading_cache["path"] = None  # read again with the new properties
+            return
+    except (OSError, UnicodeDecodeError) as error:
+        problem = str(error)
+    if final:
+        note["pending"] = []
+        note_say(f"Modifications de « {Path(path).name} » perdues : {problem}")
+    else:
+        note["since"] = time.monotonic() + 3  # tried again a little later
+        note_say(f"Enregistrement de « {Path(path).name} » reporté : {problem}")
+
+
+def note_tick():
+    """each frame: the pending changes are written once the debounce time has passed"""
+    if not note["pending"]:
+        return
+    wait = app("note_debounce") - (time.monotonic() - note["since"])
+    if wait <= 0:
+        note_flush()
+    elif context:
+        context[0].request_repaint(after=wait + 0.02)  # nothing else wakes an idle window
+
+
+def note_view(text):
+    """the Properties block above the body of a note; returns the body to draw"""
+    path = reading.value
+    if note["path"] != path:
+        note_open(path)
+    if text.strip():
+        note["seen"] = True  # a file that has had a text is not written over when it reads empty
+    shown = note_apply(text, note["pending"]) if note["pending"] else text
+    changes = note_properties(
+        note_state, shown, types=note["types"], key=path, suggestions=note["suggest"], title="Propriétés",
+        max_height=app("note_max_height"), row_height=app("note_row_height"), type_labels=NOTE_TYPE_LABELS, **NOTE_TEXTS,
+    )
+    if changes:
+        note_queue(changes, shown)
+        shown = note_apply(text, note["pending"])
+    message, until = note["message"]
+    if message and time.monotonic() < until:
+        colored_label(app("danger"), message)
+        context[0].request_repaint(after=until - time.monotonic() + 0.05)
+    add_space(app("note_gap"))
+    return frontmatter_split(shown)[1]
 
 
 def follow_link(url):
@@ -5402,7 +5619,9 @@ def reader():
         # the colors of the language, from the extension (.ps1 is shown with those of the shell)
         code_view(reader_text(), Path(reading.value).suffix, id=f"reader {reading.value}")
         return
-    url = markdown(reader_text(), scrollable=True, id=f"reader {reading.value}", open_links=False,
+    text = reader_text()
+    body = note_view(text) if is_markdown(reading.value) else text
+    url = markdown(body, scrollable=True, id=f"reader {reading.value}", open_links=False,
                    table_width="reformat")
     if url:
         follow_link(url)
@@ -8548,6 +8767,7 @@ def open_in_new_tab():
 
 
 def update_func(ctx):
+    note_tick()
     if not started.value:
         context.append(ctx)
         restore(ctx.load_state())

@@ -94,6 +94,7 @@ an example. They are generated from the docstrings, see "Keeping the reference u
 |---|---|---|
 | Application and context | [app.md](docs/framework/app.md) | `run_native`, `Context` (clipboard, open_url), `Backdrop`, `pixels_per_point` |
 | Values | [values.md](docs/framework/values.md) | `Str`, `Int`, `Float`, `Bool`, `Date`, `RGB`, `RGBA`, `Response` |
+| Notes | [notes.md](docs/framework/notes.md) | `frontmatter_read` / `frontmatter_write` (the YAML properties of a note, written by editing lines), `frontmatter_types`, `NoteProperties` / `note_properties` (the Properties block of Obsidian) |
 | Text | [text.md](docs/framework/text.md) | headings, labels, code, code_view (syntax highlighting), links, badges, markdown with mermaid, `markdown_to_pdf` (a markdown text to a PDF with the look of `markdown()`: themes, cover, table of contents, bookmarks, header and footer) |
 | Buttons and inputs | [inputs.md](docs/framework/inputs.md) | buttons, checkbox, radio, switch, sliders, text edits, color and date pickers, progress, `Tags`/`tags_edit` (tags with levels and colors), `TagTreeView`/`tag_tree_view` (their tree), `PropertySet`/`property_set` (a property grid like the Properties window of Visual Studio: rows in groups that fold or sorted by name, a filter, a splitter, a description; it returns the changes) |
 | Layout | [layout.md](docs/framework/layout.md) | horizontal/vertical, grid, columns, group, frame, sizes, scroll areas, enable/disable |
@@ -142,7 +143,7 @@ The repository is a Cargo workspace of three crates:
 - `pyegui-core` (`core/`): what does not depend on Python, shared with the Rust applications: `watcher`
   (`Core`), `transfer` (`Transfer`, `drop_operation_for`), `pdf`, `pdf_nav`, `pdf_text`, `pdf_view`
   (`PdfDocument`, `PdfView`, `pdf_view`, `pdf_thumbnail`), `terminal` (`Terminal`, `show`), `tags` (`Tags`, `tags_edit`, the chips), `dock_draw` (outlines of tabs and panes, corners smoothed over one pixel, `snap`), `titlebar` (window buttons, edge resize), `shell` (the layout of `macshell` and `macbar`, the `shell.*` tokens), `markdown`
-  (`show`, `code_view`), `gherkin`, `style`, `window` (native backdrops, blur, corner radius), `icons`, `path` (breadcrumb, combo), `date_range` (`DateRange`, `date_range_picker`), `date_input` (`parse_date`, `parse_range`: dates typed in French, with `rosetta-date`), `human_date` (`human_day`, `human_datetime`, `human_ago`, `human_full_date`: dates said in French), `property_set` (`PropertySetState`, `property_set`, `Property`, `Change`), `columns`, `meta` (meta properties: types, configuration of the lists, the stored form of a value), `grid` (`GridState`, `show`, `arrange`: the data grid that is not tied to files, flat or tree, columns that move, hide and pin, cells edited in place; `DataGrid` / `data_grid` in Python), `table` (the table with sort, filters and pinned columns, drawn by `table(view=...)` and by the Base SQL pane of finder-rs) and `files` (the file views: `FolderView`, `TreeState`, `draw_folder`, `draw_tree`, `Hooks` with Rust closures for badges and extra columns). A module of `src/` that moved to the core keeps only
+  (`show`, `code_view`), `gherkin`, `style`, `window` (native backdrops, blur, corner radius), `icons`, `path` (breadcrumb, combo), `date_range` (`DateRange`, `date_range_picker`), `date_input` (`parse_date`, `parse_range`: dates typed in French, with `rosetta-date`), `human_date` (`human_day`, `human_datetime`, `human_ago`, `human_full_date`: dates said in French), `property_set` (`PropertySetState`, `property_set`, `Property`, `Change`), `frontmatter` (the YAML properties of a markdown note: `split`, `read`, `apply` writes by editing only the lines of the key, `PropType` and the types of `.obsidian/types.json`), `note_properties` (the folding Properties block of a note on `property_set`: `NotePropertiesState`, `note_properties`, `NoteChange`, `edits`), `columns`, `meta` (meta properties: types, configuration of the lists, the stored form of a value), `grid` (`GridState`, `show`, `arrange`: the data grid that is not tied to files, flat or tree, columns that move, hide and pin, cells edited in place; `DataGrid` / `data_grid` in Python), `table` (the table with sort, filters and pinned columns, drawn by `table(view=...)` and by the Base SQL pane of finder-rs) and `files` (the file views: `FolderView`, `TreeState`, `draw_folder`, `draw_tree`, `Hooks` with Rust closures for badges and extra columns). A module of `src/` that moved to the core keeps only
   its wrappers (see `src/watcher.rs`, `src/terminal.rs`, `src/pdf_view.rs`); options read from kwargs become
   a struct of the core (`TerminalOptions`, `MarkdownOptions`, `PdfViewOptions`...). Still in `src/` because
   they hold Python callbacks: `dock`, `tags`, `table`, `tree`, `widgets`, `containers`; `files` and `columns` keep only the Python classes, the kwargs and the conversion of Python functions to closures.
@@ -156,7 +157,7 @@ The repository is a Cargo workspace of three crates:
 
   `python scripts/bundle_finder_macos.py makes dist/Finder.app and dist/Finder.dmg`. The CI builds
   and attaches the executables of Windows (x64, ARM64), macOS (x86_64, aarch64) and Linux to the release.
-  Not done compared with `finder.py`: Windows Explorer integration.
+  Not done compared with `finder.py`: Windows Explorer integration. The Properties block of a markdown note is in `notes.rs` (`NoteEditor`, shown by `viewer.rs`: `note_properties`, debounce 0.6 s, written when the note is left and when the window closes, types in `.obsidian/types.json`).
 
   **Rule: finder-rs conforms to the framework.** It draws with the widgets, styles and tokens of `pyegui-core` and takes its
   look from the style sheets, like `finder.py`. A value drawn by hand, hard-coded, or a widget rebuilt in `finder-rs/` instead of
@@ -190,6 +191,7 @@ The repository is a Cargo workspace of three crates:
 | `files.rs` | `FileListView`, `FileIconView`, `FileTreeView` and their draw functions |
 | `path.rs` | `path_breadcrumb` and `path_combo` |
 | `tags.rs` | `Tags`, `tags_edit`, `TagTreeView` and `tag_tree_view` |
+| `frontmatter.rs` | `frontmatter_*` and `NoteProperties` / `note_properties`: the wrappers of `pyegui_core::frontmatter` and `note_properties` |
 | `property_set.rs` | `PropertySet` and `property_set`: the wrappers (dicts to `Property`, `Change` to tuples) of `pyegui_core::property_set` |
 | `pdf_view.rs` | `PdfDocument`, `PdfView`, `pdf_view`, `pdf_thumbnail`: pages drawn by threads (`craft-pdf` raster), textures kept in a cache with a memory budget, the search thread, selection, rotation |
 | `pdf_text.rs` | the text of a page with the box of every character (an interpreter `Device`), search folding, hit tests, selection rectangles |
