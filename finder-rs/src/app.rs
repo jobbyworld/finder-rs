@@ -978,6 +978,18 @@ impl FinderApp {
             rules.active = true;
             rules.regions = look.regions.iter().map(|(name, values)| (name.clone(), Look::region_tokens(values))).collect();
         });
+        if let Some(dock) = look.regions.get("dock") {
+            let radius = dock.get("tab_radius").and_then(|value| value.as_f64()).map(|value| value as f32);
+            let outline = dock.get("tab_outline").and_then(|value| value.as_str()).and_then(pyegui_core::tabs::TabOutline::parse);
+            pyegui_core::tabs::update_tokens(dark, false, |tokens| {
+                if let Some(radius) = radius {
+                    tokens.radius = Some(radius);
+                }
+                if let Some(outline) = outline {
+                    tokens.outline = Some(outline);
+                }
+            });
+        }
     }
 
     /// The items the views show: made from their paths, kept while they and the listings stay the
@@ -2354,9 +2366,42 @@ impl FinderApp {
         add(&mut rows, "sheet.bars", "Fond des barres", &boxes, Kind::Color { alpha: true }, hex(sheet_of("topbar")), "layout.topbar.sheet, layout.bottombar.sheet");
         let dock_group = format!("Dock ({theme})");
         let dock = pyegui_core::layout::resolve_for("dock", Some(dark));
+        let dock_look = look.regions.get("dock");
         add(&mut rows, "dock.margin", "Marge autour du dock", &dock_group, range(0.0, 40.0), format!("{:.0}", margin_of(&dock)), "layout.dock.margin");
         add(&mut rows, "dock.gap", "Écart entre les panes", &dock_group, range(0.0, 20.0), format!("{:.0}", dock.gap), "layout.dock.gap");
-        add(&mut rows, "dock.inner_margin", "Trait du pane au contenu", &dock_group, range(0.0, 30.0), format!("{:.0}", dock.inner_margin), "layout.dock.inner_margin");
+        add(&mut rows, "dock.rounding", "Rayon des panes du dock", &dock_group, range(0.0, 40.0), format!("{:.0}", dock.rounding), "layout.dock.rounding : rayon commun des panes");
+        add(&mut rows, "dock.inner_margin", "Marge intérieure du pane", &dock_group, range(0.0, 30.0), format!("{:.0}", dock.inner_margin), "layout.dock.inner_margin : espace entre le contour et le contenu (padding)");
+        let tab_tokens = pyegui_core::tabs::tokens(dark, false);
+        let tab_outline = dock_look
+            .and_then(|values| values.get("tab_outline"))
+            .and_then(|value| value.as_str())
+            .and_then(pyegui_core::tabs::TabOutline::parse)
+            .or(tab_tokens.outline)
+            .unwrap_or(pyegui_core::tabs::TabOutline::Joined);
+        let tab_look = pyegui_core::tabs::look(
+            &visuals_of(dark),
+            false,
+            pyegui_core::tabs::TabSet { outline: Some(tab_outline), ..Default::default() },
+        );
+        let tab_radius = dock_look
+            .and_then(|values| values.get("tab_radius"))
+            .and_then(|value| value.as_f64())
+            .map(|value| value as f32)
+            .or(tab_tokens.radius)
+            .unwrap_or(tab_look.radius);
+        add(&mut rows, "dock.tab_radius", "Rayon des onglets", &dock_group, range(0.0, 40.0), format!("{tab_radius:.0}"), "tabs.radius");
+        let options = [
+            ("separate", "Bord droit (séparé)"),
+            ("joined", "Bord arrondi (joint au pane)"),
+        ]
+        .into_iter()
+        .map(|(id, label)| PropOption { id: id.into(), label: label.into(), color: None })
+        .collect();
+        let mut p = Property::new("dock.tab_outline", "Contour des onglets", Kind::Choice { options, multiple: false, open: false });
+        p.group = dock_group.clone();
+        p.selected = vec![tab_outline.name().to_owned()];
+        p.description = "tabs.outline : contour droit séparé ou contour arrondi joint au pane".to_owned();
+        rows.push(p);
         let tab_outline = |kind: &str| {
             let active = kind == "active";
             let (w, c) = self.outline(&visuals_of(dark), active);
@@ -2469,6 +2514,7 @@ impl FinderApp {
             let r = pyegui_core::layout::resolve_for(region, Some(dark));
             let margin = r.margin.map_or(r.gap, |m| f32::from(m.left.max(m.right).max(m.top).max(m.bottom)));
             tokens.insert(format!("layout.{region}.margin"), json!(margin));
+            tokens.insert(format!("layout.{region}.rounding"), json!(r.rounding));
             if region == "dock" {
                 tokens.insert("layout.dock.gap".into(), json!(r.gap));
                 tokens.insert("layout.dock.inner_margin".into(), json!(r.inner_margin));
@@ -2476,7 +2522,6 @@ impl FinderApp {
                 tokens.insert(format!("layout.{region}.outline_width"), json!(r.outline.width));
                 tokens.insert(format!("layout.{region}.outline_color"), json!(hex(r.outline.color)));
                 tokens.insert(format!("layout.{region}.outline_shown"), json!(r.outline_parts.shown != Some(false)));
-                tokens.insert(format!("layout.{region}.rounding"), json!(r.rounding));
             }
             if let Some(sheet) = r.sheet_set(dark) {
                 tokens.insert(format!("layout.{region}.sheet"), json!(hex(sheet)));
@@ -2486,6 +2531,22 @@ impl FinderApp {
             let (w, c) = self.outline(&visuals_of(dark), kind == "active");
             tokens.insert(format!("tabs.{kind}_stroke"), json!([w, hex(c)]));
         }
+        let tab_tokens = pyegui_core::tabs::tokens(dark, false);
+        let tab_outline = self.looks[dark as usize]
+            .regions
+            .get("dock")
+            .and_then(|dock| dock.get("tab_outline"))
+            .and_then(|value| value.as_str())
+            .and_then(pyegui_core::tabs::TabOutline::parse)
+            .or(tab_tokens.outline)
+            .unwrap_or(pyegui_core::tabs::TabOutline::Joined);
+        let tab_look = pyegui_core::tabs::look(
+            &visuals_of(dark),
+            false,
+            pyegui_core::tabs::TabSet { outline: Some(tab_outline), ..Default::default() },
+        );
+        tokens.insert("tabs.radius".into(), json!(tab_tokens.radius.unwrap_or(tab_look.radius)));
+        tokens.insert("tabs.outline".into(), json!(tab_outline.name()));
         // the shape of the boxes is the same in both themes
         let shared: Vec<(String, Value)> = tokens
             .iter()
@@ -2497,6 +2558,8 @@ impl FinderApp {
                     || k.ends_with(".rounding")
                     || k.as_str() == "layout.dock.gap"
                     || k.as_str() == "layout.dock.inner_margin"
+                    || k.as_str() == "tabs.radius"
+                    || k.as_str() == "tabs.outline"
             })
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
@@ -2645,9 +2708,30 @@ impl FinderApp {
                     }
                 }
             }
+            "dock.tab_radius" => {
+                for theme_look in &mut self.looks {
+                    theme_look.regions.entry("dock".to_owned()).or_default().insert("tab_radius".to_owned(), serde_json::json!(number()));
+                }
+                self.apply_theme(&ctx);
+                return;
+            }
+            "dock.tab_outline" => {
+                for theme_look in &mut self.looks {
+                    theme_look.regions.entry("dock".to_owned()).or_default().insert("tab_outline".to_owned(), serde_json::json!(value));
+                }
+                self.apply_theme(&ctx);
+                return;
+            }
             _ if id.starts_with("dock.tab_") => {
                 let json = if id.ends_with("_color") { serde_json::json!(if value.len() == 9 { value.clone() } else { format!("{value}ff") }) } else { serde_json::json!(number()) };
                 look.regions.entry("dock".to_owned()).or_default().insert(id[5..].to_owned(), json);
+            }
+            "dock.rounding" => {
+                for theme_look in &mut self.looks {
+                    theme_look.regions.entry("dock".to_owned()).or_default().insert("rounding".to_owned(), serde_json::json!(number()));
+                }
+                self.apply_theme(&ctx);
+                return;
             }
             _ if id.starts_with("dock.") => {
                 look.regions.entry("dock".to_owned()).or_default().insert(id[5..].to_owned(), serde_json::json!(number()));

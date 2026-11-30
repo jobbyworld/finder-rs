@@ -2114,7 +2114,8 @@ blue_folders = Bool(not MACOS)  # Windows: the folders in the blue of the Finder
 BACKGROUND_TYPES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
 LAYOUT_REGIONS = ("sidebar", "topbar", "bottombar", "dock")  # the regions of the layout that the panel changes
 SHELL_KEYS = ("background", "window_shadow", "tint", "opacity", "blur", "luminance", "contrast", "saturation", "transparency", "controls_offset")
-REGION_KEYS = ("margin", "outline_shown", "outline_width", "outline_color", "rounding", "sheet", "gap", "inner_margin")
+TAB_REGION_KEYS = ("tab_radius", "tab_outline")
+REGION_KEYS = ("margin", "outline_shown", "outline_width", "outline_color", "rounding", "sheet", "gap", "inner_margin") + TAB_REGION_KEYS
 EFFECTS = ("opacity", "blur", "luminance", "contrast", "saturation", "transparency")
 BACKDROP_MODES = (("liquid_glass", "Glass"), ("liquid_glass_clear", "Glass clear"), ("vibrancy", "Vibrancy"))
 WINDOWS_BACKDROP_MODES = (
@@ -2195,6 +2196,13 @@ class Look:
             for r in LAYOUT_REGIONS:
                 if isinstance(saved["regions"].get(r), dict):
                     self.regions[r] = {k: v for k, v in saved["regions"][r].items() if k in REGION_KEYS}
+        dock_values = self.regions["dock"]
+        if "tab_radius" in dock_values and (
+            isinstance(dock_values["tab_radius"], bool) or not isinstance(dock_values["tab_radius"], (int, float))
+        ):
+            dock_values.pop("tab_radius")
+        if dock_values.get("tab_outline") not in ("separate", "joined"):
+            dock_values.pop("tab_outline", None)
         for i, value in enumerate(saved.get("outline") or []):
             if i < 2 and numbers(value, 4):
                 r, g, b, a = value
@@ -2852,7 +2860,12 @@ def apply_layout_tokens(ctx):
         theme_name = "dark" if dark else "light"
         tokens = (style_sheet(sheet_name.value) or {}).get(theme_name) or {}
         given = {}
-        for key, value in (("layout.dock.gap", app("unified_gap")), ("layout.dock.margin", app("unified_gap")), ("layout.dock.inner_margin", app("pane_margin"))):
+        for key, value in (
+            ("layout.dock.gap", app("unified_gap")),
+            ("layout.dock.margin", app("unified_gap")),
+            ("layout.dock.inner_margin", app("pane_margin")),
+            ("layout.dock.rounding", app("dock_rounding")),
+        ):
             if key not in tokens and "layout." + key.split(".")[2] not in tokens:
                 given[key] = value
         if given:
@@ -2867,9 +2880,21 @@ def apply_user_values(ctx):
     # between the boxes the window is seen (the background of macshell), not the panel color of the theme, which
     # would draw a rectangle around each box
     ctx.set_layout(merge=True, background=(0, 0, 0, 0), **{r: None for r in LAYOUT_REGIONS})
-    rules = {r: dict(v) for r, v in look.regions.items() if v}
+    rules = {
+        r: {k: v for k, v in values.items() if k not in TAB_REGION_KEYS}
+        for r, values in look.regions.items()
+        if any(k not in TAB_REGION_KEYS for k in values)
+    }
     if rules:
         ctx.set_layout(merge=True, **rules)
+    dock_values = look.regions["dock"]
+    tab_tokens = {}
+    if "tab_radius" in dock_values:
+        tab_tokens["tabs.radius"] = float(dock_values["tab_radius"])
+    if "tab_outline" in dock_values:
+        tab_tokens["tabs.outline"] = dock_values["tab_outline"]
+    if tab_tokens:
+        ctx.set_style_tokens("dark" if look.dark else "light", tab_tokens)
 
 
 def apply_dock_style():
@@ -2877,6 +2902,8 @@ def apply_dock_style():
     look = current_look()
     dock.reset_style()
     dock.set_style(
+        tab_bar_height=TOP_H,
+        tab_title_spacing=10,
         tab_style="pill" if pill_tabs.value else "classic",
         resize_stroke=(1, (0, 0, 0, 0)),
     )
@@ -3007,17 +3034,25 @@ def save_to_sheet():
                 tokens[f"layout.{region}.outline_width"] = float(lv["outline_width"])
                 tokens[f"layout.{region}.outline_color"] = lv["outline_color"]
                 tokens[f"layout.{region}.outline_shown"] = bool(lv["outline_shown"])
-                tokens[f"layout.{region}.rounding"] = float(lv["rounding"])
             else:
                 tokens["layout.dock.gap"] = float(lv.get("gap", 4.0))
                 tokens["layout.dock.inner_margin"] = float(lv.get("inner_margin", 8.0))
+            tokens[f"layout.{region}.rounding"] = float(lv["rounding"])
             if lv.get("sheet"):
                 tokens[f"layout.{region}.sheet"] = lv["sheet"]
             else:
                 tokens.pop(f"layout.{region}.sheet", None)
+        tab_style = ctx.style_snapshot(side)["tabs"]
+        tokens["tabs.radius"] = float(tab_style["radius"])
+        tokens["tabs.outline"] = tab_style["outline"]
         other = data.setdefault("light" if side == "dark" else "dark", {})  # the shape of the boxes is the same in both
         for key, value in tokens.items():
-            if key == "shell.controls.offset" or key.startswith("layout.dock.") and key.endswith(("margin", "gap", "inner_margin")) or key.endswith((".margin", ".outline_width", ".outline_shown", ".rounding")):
+            if (
+                key == "shell.controls.offset"
+                or key.startswith("layout.dock.") and key.endswith(("margin", "gap", "inner_margin"))
+                or key.endswith((".margin", ".outline_width", ".outline_shown", ".rounding"))
+                or key in ("tabs.radius", "tabs.outline")
+            ):
                 other[key] = value
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -3030,6 +3065,9 @@ def save_to_sheet():
     look.shell.clear()
     for rules in look.regions.values():
         rules.clear()
+    other_look = looks[0 if look.dark else 1]
+    for key in ("rounding", "tab_radius", "tab_outline"):
+        other_look.regions["dock"].pop(key, None)
     sheet_name.value = name
     look_applied["style"] = None
     save_status.value = f"Feuille enregistrée: {name}"
@@ -3112,9 +3150,27 @@ def look_properties():
     dock_group = f"Dock ({theme_name})"
     dv = ctx.layout_values("dock")
     m = dv.get("margin")
+    dock_values = look.regions["dock"]
+    tab_style = ctx.style_snapshot("dark" if look.dark else "light")["tabs"]
     add("dock.margin", "Marge autour du dock", dock_group, "range", f"{float(max(m) if m else dv.get('gap', 8.0)):.0f}", "layout.dock.margin", min=0, max=40, integer=True, unit=" pt")
     add("dock.gap", "Écart entre les panes", dock_group, "range", f"{float(dv.get('gap', 4.0)):.0f}", "layout.dock.gap", min=0, max=20, integer=True, unit=" pt")
-    add("dock.inner_margin", "Trait du pane au contenu", dock_group, "range", f"{float(dv.get('inner_margin', 8.0)):.0f}", "layout.dock.inner_margin", min=0, max=30, integer=True, unit=" pt")
+    add("dock.rounding", "Rayon des panes du dock", dock_group, "range", f"{float(dv['rounding']):.0f}", "layout.dock.rounding : rayon commun des panes", min=0, max=40, integer=True, unit=" pt")
+    add("dock.inner_margin", "Marge intérieure du pane", dock_group, "range", f"{float(dv.get('inner_margin', 8.0)):.0f}", "layout.dock.inner_margin : espace entre le contour et le contenu (padding)", min=0, max=30, integer=True, unit=" pt")
+    tab_radius = dock_values.get("tab_radius", tab_style["radius"])
+    add("dock.tab_radius", "Rayon des onglets", dock_group, "range", f"{float(tab_radius):.0f}", "tabs.radius", min=0, max=40, integer=True, unit=" pt")
+    tab_outline = dock_values.get("tab_outline", tab_style["outline"])
+    add(
+        "dock.tab_outline",
+        "Contour des onglets",
+        dock_group,
+        "choice",
+        tab_outline,
+        "tabs.outline : contour droit séparé ou contour arrondi joint au pane",
+        options=[
+            dict(id="separate", label="Bord droit (séparé)"),
+            dict(id="joined", label="Bord arrondi (joint au pane)"),
+        ],
+    )
     add("sheet.dock", "Contenu du dock", dock_group, "color", dv.get("sheet") or "#00000000", "layout.dock.sheet", alpha=True)
     outlines = f"Contours ({theme_name})"
     for k, name in enumerate(("Contour actif", "Contour inactif")):
@@ -3193,6 +3249,13 @@ def apply_look_change(change):
                 look.regions[region].pop("sheet", None)
             else:
                 look.regions[region]["sheet"] = value if len(value) == 9 else value + "ff"
+    elif id in ("dock.rounding", "dock.tab_radius"):
+        key = "rounding" if id == "dock.rounding" else "tab_radius"
+        for theme_look in looks:
+            theme_look.regions["dock"][key] = float(value)
+    elif id == "dock.tab_outline":
+        for theme_look in looks:
+            theme_look.regions["dock"]["tab_outline"] = value
     elif id.startswith("dock."):
         look.regions["dock"][id[5:]] = float(value)
     elif id == "save.name":
@@ -3211,6 +3274,7 @@ def apply_look_change(change):
     elif id == "reset":
         look.reset()
         context[0].set_shell(reset=True)
+        look_applied["style"] = None
     elif id == "terminal.opacity":
         term_opacity.value = float(value) / 100
 
@@ -8099,7 +8163,8 @@ def make_dock():
 def dock_options():
     return dict(
         tab_menu=tab_menu,
-        tab_bar_height=26,
+        tab_bar_height=TOP_H,
+        tab_title_spacing=10,
         pane_stroke=app("edge"),
         active_tab_stroke=app("edge"),
         inactive_tab_stroke=app("edge"),
