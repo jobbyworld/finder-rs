@@ -182,6 +182,11 @@ struct Saved {
     /// the size of the texts of the interface (the body, 14 by default) and of the terminal (13)
     font_size: f32,
     terminal_font_size: f32,
+    file_name_font_size: Option<f32>,
+    tab_title_font_size: Option<f32>,
+    section_font_size: Option<f32>,
+    breadcrumb_font_size: Option<f32>,
+    info_font_size: Option<f32>,
     /// the widths of the columns of the list and of the tree, by view and column key
     column_widths: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f32>>,
     /// the meta properties shown as columns (ids of `meta_defs`)
@@ -226,6 +231,11 @@ impl Default for Saved {
             font_terminal: None,
             font_size: 14.0,
             terminal_font_size: 13.0,
+            file_name_font_size: None,
+            tab_title_font_size: None,
+            section_font_size: None,
+            breadcrumb_font_size: None,
+            info_font_size: None,
             column_widths: Default::default(),
             meta_columns: Vec::new(),
             hidden_columns: Default::default(),
@@ -267,6 +277,11 @@ pub struct FinderApp {
     pub font_terminal: Option<PathBuf>,
     pub font_size: f32,
     pub terminal_font_size: f32,
+    file_name_font_size: Option<f32>,
+    tab_title_font_size: Option<f32>,
+    section_font_size: Option<f32>,
+    breadcrumb_font_size: Option<f32>,
+    info_font_size: Option<f32>,
     pub column_widths: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f32>>,
     pub meta_columns: Vec<i64>,
     pub meta_seen: Vec<i64>,
@@ -582,6 +597,11 @@ impl FinderApp {
             font_terminal: self.font_terminal.clone(),
             font_size: self.font_size,
             terminal_font_size: self.terminal_font_size,
+            file_name_font_size: self.file_name_font_size,
+            tab_title_font_size: self.tab_title_font_size,
+            section_font_size: self.section_font_size,
+            breadcrumb_font_size: self.breadcrumb_font_size,
+            info_font_size: self.info_font_size,
             column_widths: self.column_widths.clone(),
             meta_columns: self.meta_columns.clone(),
             meta_seen: self.meta_seen.clone(),
@@ -635,6 +655,11 @@ impl FinderApp {
             font_terminal: saved.font_terminal,
             font_size: saved.font_size.clamp(9.0, 24.0),
             terminal_font_size: saved.terminal_font_size.clamp(8.0, 30.0),
+            file_name_font_size: saved.file_name_font_size.filter(|v| v.is_finite()).map(|v| v.clamp(8.0, 24.0)),
+            tab_title_font_size: saved.tab_title_font_size.filter(|v| v.is_finite()).map(|v| v.clamp(8.0, 24.0)),
+            section_font_size: saved.section_font_size.filter(|v| v.is_finite()).map(|v| v.clamp(8.0, 24.0)),
+            breadcrumb_font_size: saved.breadcrumb_font_size.filter(|v| v.is_finite()).map(|v| v.clamp(8.0, 24.0)),
+            info_font_size: saved.info_font_size.filter(|v| v.is_finite()).map(|v| v.clamp(8.0, 18.0)),
             column_widths: saved.column_widths.clone(),
             meta_columns: saved.meta_columns.clone(),
             meta_seen: saved.meta_seen.clone(),
@@ -968,6 +993,21 @@ impl FinderApp {
         self.terminals.apply_sheet();
         dock::apply_dock_defaults();
         self.apply_user_look(shown);
+        for dark in [false, true] {
+            if let Some(size) = self.file_name_font_size {
+                pyegui_core::files::update_name_size(dark, Some(size));
+            }
+            if let Some(size) = self.tab_title_font_size {
+                pyegui_core::tabs::update_tokens(dark, false, |t| t.font_size = Some(size));
+                pyegui_core::tabs::update_tokens(dark, true, |t| t.font_size = Some(size));
+            }
+            if let Some(size) = self.section_font_size {
+                pyegui_core::section::update_tokens(dark, |t| t.font_size = Some(size));
+            }
+            if let Some(size) = self.breadcrumb_font_size {
+                pyegui_core::path::update_breadcrumb_size(dark, Some(size));
+            }
+        }
     }
 
     /// What the user chose for the shell and for the boxes in this theme goes to the core (the style sheet gives the rest)
@@ -2216,9 +2256,10 @@ impl FinderApp {
         use pyegui_core::property_set::{property_set, PropertySetOptions};
         // wider and in a smaller text, like the panel of finder.py (set_text_scale(0.85))
         ui.set_width(460.0);
+        let appearance_style = ui.style().clone();
         pyegui_core::style::scale_text(ui, 0.85);
         let dark = ui.visuals().dark_mode;
-        let rows = self.appearance_rows(dark);
+        let rows = self.appearance_rows(dark, &appearance_style);
         let mut options = PropertySetOptions::new(egui::Id::unique("appearance-set"));
         options.key = if dark { "dark" } else { "light" }.to_owned();
         options.description = false;
@@ -2239,7 +2280,7 @@ impl FinderApp {
         }
     }
 
-    fn appearance_rows(&self, dark: bool) -> Vec<pyegui_core::property_set::Property> {
+    fn appearance_rows(&self, dark: bool, style: &egui::Style) -> Vec<pyegui_core::property_set::Property> {
         use pyegui_core::property_set::{to_hex, Kind, PropOption, Property};
         let look = &self.looks[dark as usize];
         let theme = if dark { "thème sombre" } else { "thème clair" };
@@ -2288,8 +2329,25 @@ impl FinderApp {
             p.unit = " pt".to_owned();
             rows.push(p);
         };
-        size_row("font.ui_size", "Taille", self.font_size, 9.0, 24.0);
+        size_row("font.ui_size", "Taille générale", self.font_size, 9.0, 24.0);
         size_row("font.terminal_size", "Taille du terminal", self.terminal_font_size, 8.0, 30.0);
+        let body_size = egui::TextStyle::Body.resolve(style).size;
+        let file_name_size = self.file_name_font_size.or(pyegui_core::files::name_size(dark)).unwrap_or(body_size);
+        let tab_title_size = self
+            .tab_title_font_size
+            .or(pyegui_core::tabs::tokens(dark, false).font_size)
+            .unwrap_or_else(|| egui::TextStyle::Small.resolve(style).size);
+        let section_size = self
+            .section_font_size
+            .or(pyegui_core::section::tokens(dark).font_size)
+            .unwrap_or_else(|| pyegui_core::section::look(style).font_size);
+        let breadcrumb_size = self.breadcrumb_font_size.or(pyegui_core::path::breadcrumb_size(dark)).unwrap_or(body_size);
+        let info_size = self.info_font_size.unwrap_or(body_size);
+        size_row("font.files_size", "Noms de fichiers et dossiers", file_name_size, 8.0, 24.0);
+        size_row("font.tabs_size", "Titres des onglets", tab_title_size, 8.0, 24.0);
+        size_row("font.sections_size", "Sections de la barre latérale", section_size, 8.0, 24.0);
+        size_row("font.breadcrumb_size", "Fil d’Ariane", breadcrumb_size, 8.0, 24.0);
+        size_row("font.info_size", "Informations des barres inférieures", info_size, 8.0, 18.0);
         // the shell and the boxes of the theme shown, with the names of the tokens (the same rows as examples/finder.py)
         let shell = pyegui_core::shell::effective(dark);
         let back = format!("Fond ({theme})");
@@ -2645,6 +2703,23 @@ impl FinderApp {
                 self.font_size = number() as f32;
                 self.apply_theme(&ctx);
             }
+            "font.files_size" => {
+                self.file_name_font_size = Some(number() as f32);
+                self.apply_theme(&ctx);
+            }
+            "font.tabs_size" => {
+                self.tab_title_font_size = Some(number() as f32);
+                self.apply_theme(&ctx);
+            }
+            "font.sections_size" => {
+                self.section_font_size = Some(number() as f32);
+                self.apply_theme(&ctx);
+            }
+            "font.breadcrumb_size" => {
+                self.breadcrumb_font_size = Some(number() as f32);
+                self.apply_theme(&ctx);
+            }
+            "font.info_size" => self.info_font_size = Some(number() as f32),
             "font.terminal_size" => self.terminal_font_size = number() as f32,
             "shell.background" => {
                 look.image_wanted = value == "image";
@@ -2933,7 +3008,7 @@ impl FinderApp {
         if let Some(free) = free_space(&anchor) {
             ui.add_space(4.0);
             ui.add(glyphs::image(glyphs::DRIVE, 16.0, ui.visuals().text_color()));
-            ui.weak(format!("{:.0} Go libres", free as f64 / 1e9));
+            self.info_text(ui, format!("{:.0} Go libres", free as f64 / 1e9));
         }
     }
 
@@ -3291,6 +3366,16 @@ impl FinderApp {
         }
     }
 
+    fn info_text(&self, ui: &mut egui::Ui, text: impl Into<egui::RichText>) {
+        ui.scope(|ui| {
+            if let Some(size) = self.info_font_size {
+                let body_size = egui::TextStyle::Body.resolve(ui.style()).size;
+                pyegui_core::style::scale_text(ui, size / body_size);
+            }
+            ui.weak(text);
+        });
+    }
+
     fn status_bar(&self, ui: &mut egui::Ui) {
         let folders = self.items.iter().filter(|e| e.is_dir).count();
         let files = self.items.len() - folders;
@@ -3301,12 +3386,12 @@ impl FinderApp {
         if let Some(error) = lock(&self.core).error() {
             text += &format!(" — ⚠ surveillance indisponible: {error}");
         }
-        ui.weak(text);
+        self.info_text(ui, text);
         if let Some((paths, cut)) = &self.clipboard {
-            ui.weak(format!("{} {}", paths.len(), if *cut { "coupé(s)" } else { "copié(s)" }));
+            self.info_text(ui, format!("{} {}", paths.len(), if *cut { "coupé(s)" } else { "copié(s)" }));
         }
         if self.transfer.running() > 0 {
-            ui.weak(format!("{} en cours", self.transfer.running()));
+            self.info_text(ui, format!("{} en cours", self.transfer.running()));
             ui.add(egui::ProgressBar::new(self.transfer.progress() as f32).desired_width(100.0).animate(true));
         }
     }
@@ -3329,6 +3414,11 @@ impl eframe::App for FinderApp {
             font_terminal: self.font_terminal.clone(),
             font_size: self.font_size,
             terminal_font_size: self.terminal_font_size,
+            file_name_font_size: self.file_name_font_size,
+            tab_title_font_size: self.tab_title_font_size,
+            section_font_size: self.section_font_size,
+            breadcrumb_font_size: self.breadcrumb_font_size,
+            info_font_size: self.info_font_size,
             column_widths: self.column_widths.clone(),
             meta_columns: self.meta_columns.clone(),
             meta_seen: self.meta_seen.clone(),

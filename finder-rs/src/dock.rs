@@ -232,7 +232,7 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
             Pane::Central(n) => self.app.tab_title(*n),
             _ => pane.title().to_string(),
         };
-        RichText::new(title).small().strong().into()
+        RichText::new(title).strong().into()
     }
 
     fn is_tab_bar_visible(&self, tile_id: TileId, _tabs: &egui_tiles::Tabs) -> bool {
@@ -297,9 +297,12 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
         use egui::Sense;
         use pyegui_core::tab_paint;
         let text = self.tab_title_for_tile(tiles, tile_id);
-        let font_id = egui::TextStyle::Button.resolve(ui.style());
-        let galley = text.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, font_id);
         let look = self.tab_look(ui.visuals(), tiles, tile_id, state);
+        let mut font_id = egui::TextStyle::Small.resolve(ui.style());
+        if let Some(size) = look.font_size {
+            font_id.size = size;
+        }
+        let galley = text.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, font_id);
         let x_margin = tab_paint::x_margin(&look, ui.available_height(), 0.0);
         let icon = match tiles.get(tile_id) {
             Some(Tile::Pane(p)) => Some(p.icon(self.app)),
