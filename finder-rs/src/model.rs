@@ -14,20 +14,63 @@ pub enum SortKey {
     Kind,
 }
 
-/// The folders visited, with a position for back and forward
+/// How a file is shown in the viewer of a note
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum NoteMode {
+    #[default]
+    Render,
+    Edit,
+    Source,
+}
+
+/// The file open in the viewer at a stop of the history: where to come back to
+#[derive(Clone, PartialEq, Debug)]
+pub struct ViewState {
+    pub path: PathBuf,
+    pub mode: NoteMode,
+    /// the vertical scroll offset of the rendered note
+    pub scroll: f32,
+    /// the tab of a `.base` shown (an index of its views)
+    pub base_view: usize,
+}
+
+impl ViewState {
+    pub fn new(path: PathBuf) -> Self {
+        ViewState { path, mode: NoteMode::Render, scroll: 0.0, base_view: 0 }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Stop {
+    folder: PathBuf,
+    view: Option<ViewState>,
+}
+
+/// The folders visited, and the file the viewer showed there (a note reached by a link), with a position for
+/// back and forward
 #[derive(Default)]
 pub struct History {
-    folders: Vec<PathBuf>,
+    stops: Vec<Stop>,
     index: usize,
 }
 
 impl History {
     pub fn new(start: PathBuf) -> Self {
-        History { folders: vec![start], index: 0 }
+        History { stops: vec![Stop { folder: start, view: None }], index: 0 }
     }
 
     pub fn current(&self) -> &Path {
-        &self.folders[self.index]
+        &self.stops[self.index].folder
+    }
+
+    /// The file the viewer showed at the current stop
+    pub fn current_view(&self) -> Option<&ViewState> {
+        self.stops[self.index].view.as_ref()
+    }
+
+    /// What the viewer shows when the current stop is left (None: no file open): coming back reopens it
+    pub fn remember(&mut self, view: Option<ViewState>) {
+        self.stops[self.index].view = view;
     }
 
     /// Goes to a folder: what was forward is forgotten. The same folder twice is one visit
@@ -35,8 +78,23 @@ impl History {
         if folder == self.current() {
             return;
         }
-        self.folders.truncate(self.index + 1);
-        self.folders.push(folder);
+        self.push(Stop { folder, view: None });
+    }
+
+    /// Goes to a file shown in the viewer (a link followed). False, and nothing is added, when the current stop is
+    /// already this file
+    pub fn visit_view(&mut self, folder: PathBuf, view: ViewState) -> bool {
+        let here = &self.stops[self.index];
+        if here.folder == folder && here.view.as_ref().is_some_and(|v| v.path == view.path) {
+            return false;
+        }
+        self.push(Stop { folder, view: Some(view) });
+        true
+    }
+
+    fn push(&mut self, stop: Stop) {
+        self.stops.truncate(self.index + 1);
+        self.stops.push(stop);
         self.index += 1;
     }
 
@@ -45,7 +103,7 @@ impl History {
     }
 
     pub fn can_forward(&self) -> bool {
-        self.index + 1 < self.folders.len()
+        self.index + 1 < self.stops.len()
     }
 
     pub fn back(&mut self) {
@@ -57,6 +115,18 @@ impl History {
     pub fn forward(&mut self) {
         if self.can_forward() {
             self.index += 1;
+        }
+    }
+
+    /// After a move: when the file of the stop is gone, only the file is dropped: the stop stays, open on its folder.
+    /// True when that happened
+    pub fn skip_missing(&mut self, exists: impl Fn(&Path) -> bool) -> bool {
+        match self.stops[self.index].view.as_ref() {
+            Some(view) if !exists(&view.path) => {
+                self.stops[self.index].view = None;
+                true
+            }
+            _ => false,
         }
     }
 }
@@ -162,6 +232,51 @@ mod tests {
         assert!(!h.can_forward());
         h.back();
         assert_eq!(h.current(), Path::new("/a"));
+    }
+
+    #[test]
+    fn history_follows_notes_back_and_forward() {
+        let mut h = History::new("/v".into());
+        // a note was open at /v: a link to /v/sub/b.md is followed
+        h.remember(Some(ViewState { path: "/v/a.md".into(), mode: NoteMode::Edit, scroll: 120.0, base_view: 0 }));
+        assert!(h.visit_view("/v/sub".into(), ViewState::new("/v/sub/b.md".into())));
+        // the same target twice is one stop
+        assert!(!h.visit_view("/v/sub".into(), ViewState::new("/v/sub/b.md".into())));
+        assert!(h.can_back() && !h.can_forward());
+        h.back();
+        assert_eq!(h.current(), Path::new("/v"));
+        let v = h.current_view().unwrap();
+        assert_eq!((v.path.as_path(), v.mode, v.scroll), (Path::new("/v/a.md"), NoteMode::Edit, 120.0));
+        h.forward();
+        assert_eq!(h.current_view().unwrap().path, Path::new("/v/sub/b.md"));
+        // a folder visit leaves the note: the viewer is closed there
+        h.remember(None);
+        h.visit("/w".into());
+        h.back();
+        assert!(h.current_view().is_none());
+        // a link from a stop in the middle forgets what was forward
+        h.back();
+        assert!(h.visit_view("/v/sub".into(), ViewState::new("/v/sub/c.md".into())));
+        assert!(!h.can_forward());
+    }
+
+    #[test]
+    fn history_keeps_the_stop_of_a_note_that_is_gone() {
+        let mut h = History::new("/v".into());
+        h.remember(Some(ViewState::new("/v/a.md".into())));
+        h.visit_view("/v/x".into(), ViewState::new("/v/x/b.md".into()));
+        h.visit_view("/v/y".into(), ViewState::new("/v/y/c.md".into()));
+        h.back();
+        // b is gone: the stop stays on its folder, the history does not go further back
+        assert!(h.skip_missing(|p| p != Path::new("/v/x/b.md")));
+        assert_eq!((h.current(), h.current_view()), (Path::new("/v/x"), None));
+        assert!(h.can_back() && h.can_forward());
+        h.back();
+        assert_eq!(h.current_view().unwrap().path, Path::new("/v/a.md"));
+        assert!(!h.skip_missing(|_| true));
+        h.forward();
+        h.forward();
+        assert_eq!(h.current_view().unwrap().path, Path::new("/v/y/c.md"));
     }
 
     #[test]

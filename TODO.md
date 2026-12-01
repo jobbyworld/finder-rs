@@ -205,3 +205,52 @@ Next: the presets of 3.
   Options: crop the transparent margins of the PNG in `native_icon_png` (`src/icons.rs`, fixes it for
   every user of `file_icon`, but the icons may change scale a little), or tighten the spacing
   around the icon in the example only.
+
+# Obsidian notes and bases: what is left
+
+Branches: `feat/obsidian-properties` (PR 50, properties block), `feat/obsidian-note-view` (PR 51, embeds, modes,
+breadcrumb), `feat/obsidian-base` (`.base` files, in progress). Decisions: embeds are read only, PDF files are not
+drawn (a link opens them), a missing `[[link]]` creates its note only after a confirmation.
+
+## Bases (`.base`), tranche 3
+
+* core: parser, filters, formulas, `base_view`, `note_body` draws `![[x.base]]` (done: `base`, `base_expr`, `base_view` in the core, `BaseView` / `base_view` / `base_parse` / `base_eval` in Python)
+* `finder.py` and `finder-rs`: open a `.base` from the file list in the viewer, cell edits written with the guarded
+  queue of the notes, the open view kept in the history
+* review (data loss on cell edits, formula errors shown), commit, push, PR
+* formulas: only a subset of the functions of Obsidian; cards and list views are simple; summaries and `columnSize`
+  are read but not drawn
+
+## Not seen on screen (only tests, scripts or captures)
+
+* real clicks in `finder.py` and `finder-rs`: the Vue / Édition / Source control of the top bar, the breadcrumb (last
+  segment click, Enter, Escape, `⌘L`, red path), the conflict banner and its two buttons, the confirmed creation of a
+  note, Précédent / Suivant over the followed links, the scroll area of the rendered note
+* `finder.py` Source mode, the properties block collapsed, rename of a property, fast typing in a text field, CRLF
+* Windows and Linux (only macOS was run); `file://` images with spaces in the path on Windows
+
+## Known problems
+
+* the properties block once emptied the lists `tags` and `test` of a note on a first launch, not reproduced; guards
+  were added (a list change needs a click or a key inside the block, nothing on the first frame of a note) but the
+  cause is unknown: keep notes in a copy or under git until it is understood
+* `sheet::tests::gap_and_inner_margin_tokens_by_region_then_global` fails once in a while when the tests of the core
+  run together (shared global state), it passes alone
+* an embed in the middle of a sentence splits the paragraph in two blocks of markdown
+* `VaultIndex` scans on the interface thread (capped at 20 000 files and 16 levels, a folder without `.obsidian`
+  only gives its direct files): an asynchronous scan would remove the pause on a big vault
+* `types_set` rewrites `types.json` without comments; `Entry` comments at the end of a line are lost when the value
+  of that key changes
+* the chips of a list in the properties block have no cross (the cells of a base do: `chips_edit` of the core could replace them)
+
+## Requests to the framework (`docs/requests/`)
+
+* `markdown_scroll_to_anchor.md`: scroll to a heading or a block (`[[note#Heading]]`, `![[note#^id]]` open the note
+  at the top today, and the scroll position of the viewer cannot be kept by `finder.py`)
+* `text_edit_multiline_size.md`: width, rows and font of `text_edit_multiline` (`finder.py` uses `code_editor`)
+
+## Ideas
+
+* `[[#Heading]]` links inside a note, backlinks panel, a search of the vault in the Notes panes
+* a `Notes` pane in the dock of the Finder: the properties of the selected note and the bases of the vault
+* the `finder-rs` Appearance panel and the sheets for the new tokens of the notes (`note_*` keys)

@@ -34,11 +34,18 @@ pub struct BreadcrumbOptions {
     pub icons: bool,
     /// needed when there are several in the same ui
     pub id: String,
+    /// a click on the last element (the folder or the file itself) turns the breadcrumb into a field with the
+    /// whole path selected: Enter goes to the path (see [`Elements::clicked`]), Escape or a click elsewhere gives
+    /// it up. The last element has the pointing hand. Default true
+    pub edit_on_last_click: bool,
+    /// a small "…" button at the end that does the same (the old way). Its width is part of `max_width`: the
+    /// breadcrumb never draws wider, the button included. Default false
+    pub edit_button: bool,
 }
 
 impl Default for BreadcrumbOptions {
     fn default() -> Self {
-        BreadcrumbOptions { root: None, max_width: f32::INFINITY, icons: true, id: String::new() }
+        BreadcrumbOptions { root: None, max_width: f32::INFINITY, icons: true, id: String::new(), edit_on_last_click: true, edit_button: false }
     }
 }
 
@@ -61,8 +68,98 @@ impl Default for ComboOptions {
 /// response of each of its elements, to read the other buttons and show a context menu
 #[derive(Default)]
 pub struct Elements {
+    /// the path clicked, or typed in the field and found on the disk (Enter)
     pub clicked: Option<String>,
     pub hits: Vec<(String, egui::Response)>,
+    /// the breadcrumb is a field at the end of this frame
+    pub editing: bool,
+    /// the field was opened during this frame (the click on the last element or on the button): not a navigation
+    pub edit_started: bool,
+    /// the field was closed during this frame: by Enter on a path that exists (`clicked` has it), by Escape or
+    /// by a click elsewhere
+    pub edit_finished: bool,
+    /// Enter was pressed on a path that does not exist: the field stays open, its text in the error color
+    pub invalid: bool,
+}
+
+/// What the field of the path keeps between frames, in the memory of egui under the id of the breadcrumb
+#[derive(Clone)]
+struct EditState {
+    text: String,
+    /// 0 nothing to do, 1 take the focus, 2 take the focus and select all the text
+    focus: u8,
+    error: bool,
+}
+
+/// Opens the field of the breadcrumb `id` of this ui with `text` selected (the same as a click on its last
+/// element). `id` is the one of [`BreadcrumbOptions::id`]
+pub fn begin_edit(ui: &egui::Ui, id: &str, text: &str) {
+    let key = ui.make_persistent_id(("path_breadcrumb", id.to_owned()));
+    ui.data_mut(|d| d.insert_temp(key, EditState { text: text.to_owned(), focus: 2, error: false }));
+    ui.ctx().request_repaint();
+}
+
+/// Whether the field of the breadcrumb `id` of this ui is open
+pub fn is_editing(ui: &egui::Ui, id: &str) -> bool {
+    let key = ui.make_persistent_id(("path_breadcrumb", id.to_owned()));
+    ui.data(|d| d.get_temp::<EditState>(key)).is_some()
+}
+
+/// Closes the field of the breadcrumb `id` without going anywhere
+pub fn end_edit(ui: &egui::Ui, id: &str) {
+    let key = ui.make_persistent_id(("path_breadcrumb", id.to_owned()));
+    ui.data_mut(|d| d.remove::<EditState>(key));
+}
+
+/// Draws the field of the path. Enter on a path that exists (a folder or a file) gives it back in `clicked`
+fn edit_field(ui: &mut egui::Ui, key: Id, mut st: EditState, width: f32) -> Elements {
+    let field = key.with("field");
+    let mut out = Elements { editing: true, ..Elements::default() };
+    let mut edit = egui::TextEdit::singleline(&mut st.text).id(field).desired_width(width);
+    if st.error {
+        edit = edit.text_color(ui.visuals().error_fg_color);
+    }
+    let was_focused = st.focus == 0;
+    let mut output = edit.show(ui);
+    if st.focus != 0 {
+        output.response.request_focus();
+        if st.focus == 2 {
+            output.state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+                egui::text::CCursor::new(0),
+                egui::text::CCursor::new(st.text.chars().count()),
+            )));
+            output.state.store(ui.ctx(), field);
+        }
+        st.focus = 0;
+    }
+    if output.response.changed() {
+        st.error = false;
+    }
+    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    let mut done = false;
+    if enter && (output.response.has_focus() || output.response.lost_focus()) {
+        let typed = expand(Path::new(st.text.trim()));
+        if !st.text.trim().is_empty() && std::fs::metadata(&typed).is_ok() {
+            out.clicked = Some(typed.to_string_lossy().into_owned());
+            done = true;
+        } else {
+            // a path that does not exist stays to be fixed: the field took no more focus than the Enter gave away
+            st.error = true;
+            st.focus = 1;
+            out.invalid = true;
+        }
+    } else if escape || (output.response.lost_focus() && was_focused) {
+        done = true;
+    }
+    if done {
+        ui.data_mut(|d| d.remove::<EditState>(key));
+        out.editing = false;
+        out.edit_finished = true;
+    } else {
+        ui.data_mut(|d| d.insert_temp(key, st));
+    }
+    out
 }
 
 /// The name shown for the root of the disk: the name of the volume on macOS, like the Finder
@@ -192,6 +289,9 @@ pub fn breadcrumb(ui: &mut egui::Ui, path: &Path, options: &BreadcrumbOptions) -
     let with_icons = options.icons;
     let id = ui.make_persistent_id(("path_breadcrumb", options.id.clone()));
     let available = options.max_width.min(ui.available_width());
+    if let Some(st) = ui.data(|d| d.get_temp::<EditState>(id)) {
+        return edit_field(ui, id, st, available.max(40.0));
+    }
 
     let steps = steps(&path, root.as_deref());
     if steps.is_empty() {
@@ -200,6 +300,9 @@ pub fn breadcrumb(ui: &mut egui::Ui, path: &Path, options: &BreadcrumbOptions) -
     let height = ui.spacing().interact_size.y.max(breadcrumb_font(ui).size + 4.0).max(20.0);
     let side = 16.0;
     let (pad, gap) = (5.0, 4.0);
+    // the button "…", part of the room given: what the steps get is what is left
+    let button_w = if options.edit_button { breadcrumb_galley(ui, "…", 100.0, ui.visuals().text_color()).size().x + pad * 2.0 } else { 0.0 };
+    let available = (available - button_w).max(0.0);
     let text_color = ui.visuals().text_color();
     let weak = ui.visuals().weak_text_color();
     let separator = breadcrumb_galley(ui, "›", 100.0, weak);
@@ -240,19 +343,27 @@ pub fn breadcrumb(ui: &mut egui::Ui, path: &Path, options: &BreadcrumbOptions) -
         total = available.max(0.0);
     }
 
-    let (rect, _) = ui.allocate_exact_size(vec2(total, height), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(total + button_w, height), Sense::hover());
     let mut out = Elements::default();
+    let edit_text = path.to_string_lossy().into_owned();
     let mut x = rect.left();
     for (i, ((step, name), width)) in steps.iter().zip(&widths).enumerate().skip(first) {
         let item = Rect::from_min_size(pos2(x, rect.top()), vec2(*width, height));
         x += width;
         let response = ui.interact(item, id.with(i), Sense::click());
-        if response.clicked() {
+        let is_last = i == steps.len() - 1;
+        if is_last && options.edit_on_last_click {
+            // the folder or the file itself: it is not a place to go to, it is the path to edit
+            response.clone().on_hover_cursor(egui::CursorIcon::PointingHand);
+            if response.clicked() {
+                begin_edit(ui, &options.id, &edit_text);
+                out.edit_started = true;
+            }
+        } else if response.clicked() {
             out.clicked = Some(step.to_string_lossy().into_owned());
         }
         out.hits.push((step.to_string_lossy().into_owned(), response.clone()));
         let shortened = *width < full[i] - 0.5;
-        let is_last = i == steps.len() - 1;
         let color = if is_last { ui.visuals().strong_text_color() } else { text_color };
 
         // a shortened folder under the mouse is drawn in full above its neighbours
@@ -288,6 +399,20 @@ pub fn breadcrumb(ui: &mut egui::Ui, path: &Path, options: &BreadcrumbOptions) -
             x += sep_w;
         }
     }
+    if options.edit_button {
+        let item = Rect::from_min_size(pos2(rect.right() - button_w, rect.top()), vec2(button_w, height));
+        let response = ui.interact(item, id.with("edit"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        if response.hovered() {
+            ui.painter().rect_filled(item, 5.0, ui.visuals().widgets.hovered.weak_bg_fill);
+        }
+        let dots = breadcrumb_galley(ui, "…", 100.0, text_color);
+        ui.painter().galley(pos2(item.left() + pad, item.center().y - dots.size().y / 2.0), dots, text_color);
+        if response.clicked() {
+            begin_edit(ui, &options.id, &edit_text);
+            out.edit_started = true;
+        }
+    }
+    out.editing = out.edit_started;
     out
 }
 
@@ -374,3 +499,161 @@ pub fn combo(ui: &mut egui::Ui, path: &Path, options: &ComboOptions) -> Elements
     out
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Run {
+        ctx: egui::Context,
+        pos: egui::Pos2,
+    }
+
+    impl Run {
+        fn new() -> Self {
+            Run { ctx: egui::Context::default(), pos: pos2(0.0, 0.0) }
+        }
+
+        /// One frame; `start` opens the field with that text first. Returns what the breadcrumb gave and its width
+        fn frame(&mut self, events: Vec<egui::Event>, path: &Path, options: &BreadcrumbOptions, start: Option<&str>) -> (Elements, f32) {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 100.0))),
+                events,
+                ..Default::default()
+            };
+            let (mut out, mut width) = (Elements::default(), 0.0);
+            let mut output = self.ctx.run_ui(input, |ui| {
+                if let Some(text) = start {
+                    begin_edit(ui, &options.id, text);
+                }
+                let before = ui.min_rect().width();
+                out = breadcrumb(ui, path, options);
+                width = ui.min_rect().width() - before;
+            });
+            output.textures_delta.clear();
+            (out, width)
+        }
+
+        fn click(&mut self, at: egui::Pos2, path: &Path, options: &BreadcrumbOptions) -> Elements {
+            use egui::{Event, PointerButton};
+            let mods = egui::Modifiers::NONE;
+            self.pos = at;
+            self.frame(vec![Event::PointerMoved(at)], path, options, None);
+            self.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: mods }], path, options, None);
+            self.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: mods }], path, options, None).0
+        }
+
+        fn key(&mut self, key: egui::Key, path: &Path, options: &BreadcrumbOptions) -> Elements {
+            let e = egui::Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+            self.frame(vec![e], path, options, None).0
+        }
+    }
+
+    fn temp() -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("pyegui-path-{}", std::process::id())).join("dossier");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("note.md");
+        std::fs::write(&file, "x").unwrap();
+        (dir, file)
+    }
+
+    fn options() -> BreadcrumbOptions {
+        BreadcrumbOptions { icons: false, ..Default::default() }
+    }
+
+    #[test]
+    fn a_click_on_the_last_element_edits_the_path_and_another_navigates() {
+        let (dir, file) = temp();
+        for path in [&dir, &file] {
+            let o = options();
+            let mut run = Run::new();
+            let (out, _) = run.frame(vec![], path, &o, None);
+            run.frame(vec![], path, &o, None);
+            let (first, last) = (out.hits[out.hits.len() - 2].1.rect, out.hits.last().unwrap().1.rect);
+            assert!(out.hits.last().unwrap().0.ends_with(path.file_name().unwrap().to_str().unwrap()));
+            // a folder of the path: navigates
+            let out = run.click(first.center(), path, &o);
+            assert_eq!(out.clicked.as_deref(), Some(out.hits[out.hits.len() - 2].0.as_str()));
+            assert!(!out.edit_started && !is_editing_after(&run, &o));
+            // the last element: the field, no navigation
+            let out = run.click(last.center(), path, &o);
+            assert!(out.clicked.is_none() && out.edit_started && out.editing);
+            let (out, _) = run.frame(vec![], path, &o, None);
+            assert!(out.editing && out.hits.is_empty());
+            // Escape gives it up
+            run.frame(vec![], path, &o, None);
+            let out = run.key(egui::Key::Escape, path, &o);
+            assert!(out.edit_finished && !out.editing && out.clicked.is_none());
+            assert!(!run.frame(vec![], path, &o, None).0.editing);
+        }
+    }
+
+    fn is_editing_after(run: &Run, o: &BreadcrumbOptions) -> bool {
+        let mut editing = false;
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 100.0))), ..Default::default() };
+        let mut output = run.ctx.run_ui(input, |ui| editing = is_editing(ui, &o.id));
+        output.textures_delta.clear();
+        editing
+    }
+
+    #[test]
+    fn enter_goes_to_an_existing_folder_or_file_and_refuses_the_rest() {
+        let (dir, file) = temp();
+        let o = options();
+        let shown = dir.join("sous");
+        for (typed, ok) in [(file.to_string_lossy().into_owned(), true), (dir.to_string_lossy().into_owned(), true), (shown.to_string_lossy().into_owned(), false), (String::new(), false), ("   ".into(), false)] {
+            let mut run = Run::new();
+            run.frame(vec![], &dir, &o, Some(&typed));
+            run.frame(vec![], &dir, &o, None);
+            let out = run.key(egui::Key::Enter, &dir, &o);
+            if ok {
+                assert_eq!(out.clicked.as_deref(), Some(typed.as_str()));
+                assert!(out.edit_finished && !out.invalid);
+            } else {
+                // nothing happens but the error, and the field stays
+                assert!(out.clicked.is_none() && out.invalid && out.editing && !out.edit_finished, "{typed:?}");
+                let (again, _) = run.frame(vec![], &dir, &o, None);
+                assert!(again.editing);
+                let out = run.key(egui::Key::Escape, &dir, &o);
+                assert!(out.edit_finished);
+            }
+        }
+    }
+
+    #[test]
+    fn the_button_is_inside_max_width_and_the_last_click_costs_nothing() {
+        let (_, file) = temp();
+        let long = file.join("a-very-long-folder-name/another-long-folder-name/and-a-last-one-that-is-long");
+        for (button, max) in [(false, 300.0), (true, 300.0), (true, 120.0), (false, 120.0)] {
+            let o = BreadcrumbOptions { edit_button: button, max_width: max, icons: false, ..Default::default() };
+            let mut run = Run::new();
+            let (_, width) = run.frame(vec![], &long, &o, None);
+            let (_, width2) = run.frame(vec![], &long, &o, None);
+            assert!(width2 <= max + 0.01, "button {button}: {width} {width2} > {max}");
+        }
+        // without the button the steps get all of the room; with it, less
+        let fits = |button: bool| {
+            let o = BreadcrumbOptions { edit_button: button, max_width: 5000.0, icons: false, ..Default::default() };
+            let mut run = Run::new();
+            let short = Path::new("/a/b");
+            run.frame(vec![], short, &o, None);
+            run.frame(vec![], short, &o, None).1
+        };
+        assert!(fits(true) > fits(false), "{} {}", fits(true), fits(false));
+        // the button opens the field
+        let o = BreadcrumbOptions { edit_button: true, edit_on_last_click: false, icons: false, ..Default::default() };
+        let mut run = Run::new();
+        let (out, w) = run.frame(vec![], &file, &o, None);
+        run.frame(vec![], &file, &o, None);
+        let last = out.hits.last().unwrap().1.rect;
+        let out = run.click(pos2(last.right() + 3.0, last.center().y), &file, &o);
+        assert!(out.edit_started, "{w}");
+        // without edit_on_last_click the last element navigates
+        let mut run = Run::new();
+        let o = BreadcrumbOptions { edit_on_last_click: false, icons: false, ..Default::default() };
+        let (out, _) = run.frame(vec![], &file, &o, None);
+        run.frame(vec![], &file, &o, None);
+        let out = run.click(out.hits.last().unwrap().1.rect.center(), &file, &o);
+        assert!(out.clicked.is_some() && !out.edit_started);
+    }
+}

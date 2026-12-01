@@ -51,9 +51,18 @@ THEMES = [
      "`frontmatter_read` lists them, `frontmatter_write` changes them by editing only the lines of the keys that "
      "change (comments, order, line endings and body stay as they are), `note_properties` draws the folding "
      "Properties block above the text and returns the changes to give to `frontmatter_write`. "
-     "The types of the properties come from `.obsidian/types.json` of the vault.",
+     "The types of the properties come from `.obsidian/types.json` of the vault. "
+     "The sub documents of Obsidian are read only: `VaultIndex` finds a file by its name as Obsidian does, "
+     "`embeds_parse` and `wikilinks_parse` find the `![[...]]` and `[[...]]`, `note_extract` cuts a section or a block, "
+     "`note_body` draws the body of a note with its embeds in boxes (a note, a section, a block, an image, a PDF as a link, "
+     "a base as a table of its views) and returns what was clicked, and `body_with_front` puts an edited body back under the "
+     "properties of the note. The Bases of Obsidian (`.base` files): `BaseView` and `base_view` draw one (tabs of its views, "
+     "a table with the groups, cards or a list; the filters, the formulas and the sort of the file; an edited cell is "
+     "returned, never written), `base_parse` reads the file and `base_eval` evaluates one formula, for scripts. The toolbar of `base_view` edits the base itself (columns, sort, group, filters, formulas, views): it returns the edits and `base_apply` writes them into the text of the file, line by line; `base_validate` lists the errors of a text with their line, for a Source mode.",
      ["frontmatter_split", "frontmatter_read", "frontmatter_write", "frontmatter_types", "frontmatter_types_set",
-      "frontmatter_vault", "NoteProperties", "note_properties"]),
+      "frontmatter_vault", "NoteProperties", "note_properties",
+      "VaultIndex", "embeds_parse", "wikilinks_parse", "note_extract", "note_body", "body_with_front", "sanitize_note_name",
+      "BaseView", "base_view", "base_parse", "base_eval", "base_apply", "base_validate"]),
     ("layout", "Layout, sizes and scrolling",
      "Update functions can be nested: a function given to `horizontal`, `group`, `frame`... "
      "draws in a child ui with its own layout and style. Panels must be added before any other "
@@ -73,7 +82,7 @@ THEMES = [
      "panels of the layout rules: boxes with the same gap, rounding, outline and sheet, laid out for "
      "you (see `Context.set_layout`).",
      ["sidebar_panel", "sidebar_section", "topbar_panel", "bottombar_panel", "window_controls", "Viewport", "window_drag_area", "left_panel", "right_panel", "top_panel",
-      "bottom_panel", "window", "modal", "SettingsWindow", "settings_window", "tooltip",
+      "bottom_panel", "window", "floating", "modal", "SettingsWindow", "settings_window", "tooltip",
       "tooltip_ui", "context_menu", "menu_bar", "menu_button", "menu_image_button",
       "menu_image_text_button", "close_menu"]),
     ("shell", "Shell: the window of a quick app",
@@ -94,6 +103,16 @@ THEMES = [
      "frame.",
      ["table", "TableView", "table_ui", "DataGrid", "data_grid", "tree_view", "TreeView", "TreeNode", "plot", "PlotLine",
       "PlotPoints", "PlotBars", "PlotRule"]),
+    ("vues", "Views of the database (.vues files)",
+     "A `.vues` file gives a target (the files and folders of the Finder database `tags.db` that a filter keeps) and "
+     "views of it: a table, a calendar, a kanban (see [docs/vues-format.md](../vues-format.md)). `VuesFile` is the state of "
+     "one file: `query` turns the target and the filters of the view shown into one SQL query with bound parameters, the "
+     "app runs it on its own connection and gives the rows to `set_rows` (what does not translate into SQL is evaluated "
+     "there, then the sort and the limit). `vues_view` draws the file: a tab per view, the toolbar (target, settings, sort, "
+     "filters, formulas, view) and the view; it writes nothing and returns the cells, tags and configuration changed. "
+     "`vues_apply` writes the changes of the configuration into the text, line by line; `vues_parse` and `vues_validate` "
+     "read it.",
+     ["VuesFile", "vues_view", "vues_parse", "vues_apply", "vues_validate"]),
     ("docking", "Docking tabs",
      "A `Dock` holds panes shown as tabs that the user can resize, rearrange by dragging and "
      "close. Create it once, add the panes, then show it with `dock_area` every frame.",
@@ -113,12 +132,12 @@ THEMES = [
      "next frame. Give the same watcher to all the views of an app. `path_breadcrumb` and "
      "`path_combo` show where a folder is and go to one of its ancestors.",
      ["FileListView", "FileIconView", "FileTreeView", "file_list_view", "file_icon_view",
-      "file_tree_view", "FileWatcher", "path_breadcrumb", "path_combo",
+      "file_tree_view", "FileWatcher", "path_breadcrumb", "path_breadcrumb_edit", "path_breadcrumb_editing", "path_combo",
       "FileTransfer", "drop_operation", "same_volume"]),
     ("images", "Images and icons",
      "Images are given as uri: `file://` followed by a path, or an `http(s)` url. SVG icons stay "
      "sharp at any size and can be tinted.",
-     ["image", "image_button_clicked", "image_and_text_clicked", "file_icon", "set_blue_folders", "ImageView", "image_view"]),
+     ["image", "image_button_clicked", "image_and_text_clicked", "file_icon", "set_blue_folders", "set_file_icon", "ImageView", "image_view"]),
     ("pdf", "PDF",
      "What a PDF says about itself, read by the Rust code of pyegui (the `craft-pdf` reader): `pdf_info` "
      "gives the pages, the version, the metadata, the dates and what the file forbids, with the GIL "

@@ -133,6 +133,15 @@ pub static ACTIONS: &[Action] = &[
         let folder = target_directory(app);
         app.index_folder(folder);
     }},
+    // the target folder is in no vault yet (neither it nor a folder above holds a `.obsidian`)
+    Action { category: "Outils", label: "Créer un coffre Obsidian", icon: "folder-plus", shortcut: None, enabled: |a| pyegui_core::frontmatter::find_vault(&target_directory(a).join("x")).is_none(), run: |app, _| {
+        let folder = target_directory(app);
+        app.make_vault(&folder);
+    }},
+    Action { category: "Outils", label: "Créer une vue (.vues)", icon: "folder-plus", shortcut: None, enabled: always, run: |app, _| {
+        let folder = target_directory(app);
+        app.make_vues(&folder);
+    }},
     Action { category: "Outils", label: "Dossiers ignorés par l'indexation…", icon: "gear", shortcut: None, enabled: always, run: |app, _| app.index_ignore_edit = Some(String::new()) },
     Action { category: "Chemin", label: "Copier le chemin", icon: "copy", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::C)), enabled: has_selection, run: |app, ctx| {
         let text = app.selected_paths().iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>().join("\n");
@@ -143,6 +152,7 @@ pub static ACTIONS: &[Action] = &[
     }},
     Action { category: "Navigation", label: "Précédent", icon: "chevron-left", shortcut: cmd(Key::ArrowLeft), enabled: |a| a.history.can_back(), run: |app, _| app.back() },
     Action { category: "Navigation", label: "Suivant", icon: "chevron-right", shortcut: cmd(Key::ArrowRight), enabled: |a| a.history.can_forward(), run: |app, _| app.forward() },
+    Action { category: "Navigation", label: "Saisir un chemin", icon: "rename", shortcut: cmd(Key::L), enabled: always, run: |app, _| app.path_edit_request = true },
     Action { category: "Navigation", label: "Dossier parent", icon: "folder-up", shortcut: cmd(Key::ArrowUp), enabled: |a| a.folder().parent().is_some(), run: |app, _| app.parent() },
     Action { category: "Affichage", label: "Arbre", icon: "tree", shortcut: cmd(Key::Num1), enabled: always, run: |app, _| app.view = ViewMode::Tree },
     Action { category: "Affichage", label: "Liste", icon: "list", shortcut: cmd(Key::Num2), enabled: always, run: |app, _| app.view = ViewMode::List },

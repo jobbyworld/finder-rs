@@ -83,3 +83,6 @@ docs/_build/
 
 # uv
 uv.lock
+
+# Obsidian opens the repository as a vault
+.obsidian/

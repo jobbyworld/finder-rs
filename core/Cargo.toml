@@ -13,7 +13,7 @@ doctest = false
 [dependencies]
 egui = "0.37.0"
 notify = "8.2"
-egui_extras = { version = "0.37.0", features = ["all_loaders"] }
+egui_extras = { version = "0.37.0", features = ["all_loaders", "datepicker", "serde"] }
 egui_ltreeview = "0.10.0"
 egui_commonmark = "0.26.0"
 mermaid-svg = "0.7"
@@ -34,6 +34,10 @@ harfrust = { version = "0.12", optional = true }
 window-vibrancy = "0.8.1"
 raw-window-handle = "0.6.2"
 yaml-rust2 = "0.11"
+# regular expressions of the formulas of the bases: JavaScript ones, with look-around
+fancy-regex = "0.16"
+# the date of the date picker of egui_extras
+jiff = "0.2.42"
 
 [features]
 default = ["pdf"]
@@ -49,3 +53,6 @@ objc2-core-graphics = { version = "0.3.2", default-features = false, features = 
 windows-core = "0.62"
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }

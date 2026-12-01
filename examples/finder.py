@@ -69,6 +69,20 @@ def dlog(category, message):
 
 from pyegui import (
     NoteProperties,
+    BaseView,
+    base_view,
+    base_apply,
+    VuesFile,
+    vues_view,
+    vues_apply,
+    vues_parse,
+    vues_validate,
+    base_validate,
+    VaultIndex,
+    sanitize_note_name,
+    note_body,
+    body_with_front,
+    code_editor,
     note_properties,
     frontmatter_split,
     frontmatter_write,
@@ -152,6 +166,7 @@ from pyegui import (
     menu_image_button,
     modal,
     path_breadcrumb,
+    path_breadcrumb_edit,
     path_combo,
     pdf_thumbnail,
     pdf_view,
@@ -168,6 +183,7 @@ from pyegui import (
     window_controls,
     window_drag_area,
     set_blue_folders,
+    set_file_icon,
     scroll_area_both,
     scroll_area_vertical,
     scroll_to_rect,
@@ -2261,9 +2277,7 @@ def accent_value():
         return given
     return "#%02x%02x%02x" % rgb_of(accent_rgb) if accent_custom.value else ACCENTS[accent_name.value]
 show_hidden = Bool(False)  # the hidden items (a name with a dot, a hidden flag), faded when shown
-path_editing = Bool(False)  # the path bar is a text field holding the full path
-path_text = Str("")
-path_edit = {"focus": False, "error": False}  # the focus is asked at the first frame of the field
+path_edit_asked = [False]  # Cmd+L: the path bar opens its field at its next frame (the breadcrumb edits itself)
 ZONES = ["sidebar", "content", "dock"]  # F6 goes through them, left to right
 focus_zone = Str(
     "content"
@@ -2580,12 +2594,37 @@ def record_visit():
     threading.Thread(target=work, daemon=True).start()
 
 
+# the .vues shown when a folder of the history was left, by the place of that folder in `history`: (the file, its view and
+# its mode). Précédent and Suivant bring the preview back with the folder
+history_views = {}
+
+
+def remember_view():
+    """what the viewer shows if it is a .vues: (the file, (its view, its mode)), else None"""
+    path = reading.value
+    if path and is_vues(path):
+        return path, (vues_entry(path)["vf"].view, base_modes.get(path, 0))
+    return None
+
+
+def restore_view():
+    """the .vues that was shown when the folder now shown was left, shown again"""
+    shown = history_views.get(position.value)
+    if shown and not reading.value and Path(shown[0]).is_file() and Path(shown[0]).parent == current():
+        trail_show(shown[0], shown[1])
+
+
 def go(folder):
     folder = Path(folder)
+    shown = remember_view() if not trail["go"] else None
     close_reader()  # moving to a folder shows its files
     tag_filter.value = 0  # leaving a tag view
     if folder == current() or not is_dir_within(folder):
         return
+    for place in [k for k in history_views if k > position.value]:
+        del history_views[place]  # the stops after this one are dropped with the history
+    if shown:
+        history_views[position.value] = shown
     del history[position.value + 1 :]
     history.append(folder)
     position.value = len(history) - 1
@@ -2596,13 +2635,16 @@ def go(folder):
 
 
 def back():
-    if reading.value:  # back from the viewer to the files first
+    if reading.value:  # back from the viewer to the files first, after the notes followed by links
+        if trail_step(-1):
+            return
         leave_reader()
         return
     if position.value > 0:
         position.value -= 1
         deselect()
         record_visit()
+        restore_view()
 
 
 def up():
@@ -2614,11 +2656,20 @@ def up():
         scroll_target.value = str(child)
 
 
+def can_forward():
+    return trail_can(1) or position.value < len(history) - 1
+
+
 def forward():
+    if trail_step(1):
+        return
     if position.value < len(history) - 1:
+        if reading.value:
+            close_reader()
         position.value += 1
         deselect()
         record_visit()
+        restore_view()
 
 
 def open_file(path):
@@ -2659,6 +2710,7 @@ def popup_open():
         or meta_open["manager"]
         or meta_open["rules"]
         or delete_ask["paths"]
+        or create_ask["file"]
     )
 
 
@@ -2796,6 +2848,13 @@ APP_STYLE = {
     "note_row_height": 28,
     "note_debounce": 0.6,  # seconds after the last edit of a property before the note is written
     "note_gap": 8,  # space under the Properties block
+    "note_refresh": 1.5,  # seconds at least between two walks of the vault after the disk changed
+    "note_embed_refresh": 1.0,  # seconds between two reads of the embedded files
+    "note_embed_depth": 5,  # how many notes can be embedded in one another
+    "note_modes_gap": 8,  # space between the modes of a note (Vue, Édition, Source) and the views of the files, in the topbar
+    "note_edit_gap": 6,  # space between the bar of the note (Rendu / Édition) and what follows
+    "note_edit_line_height": 15,  # points of one line of the body editor, to count its rows
+    "note_edit_rows_margin": 24,  # points kept under the editor of the body
     "note_scan_files": 300,  # at most this many notes are read for the tags offered (more: none offered)
     "terminal": None,  # the colors of the terminals, see Terminal.set_colors; the One Light / One Dark ones when None
 }
@@ -3607,7 +3666,7 @@ def restore(saved):
         history[:] = [folder]
     if start_file is not None and not opened_start["done"]:  # `finder.py <file>`: the file of the first window
         opened_start["done"] = True
-        if is_markdown(start_file) or is_code(start_file) or is_image(start_file) or is_pdf(start_file):
+        if viewable(start_file):
             open_reader(start_file)
         else:
             select_path(start_file)
@@ -3622,25 +3681,8 @@ def set_hidden(show):
 
 
 def edit_path():
-    """the path bar becomes a field holding the full path of the selected item or of the folder"""
-    path_text.value = selected.value if len(picked) == 1 else str(current())
-    path_edit.update(focus=True, error=False)
-    path_editing.value = True
-
-
-def apply_path():
-    """enters the folder typed in the path bar, or shows the file in its folder; False if it does not exist"""
-    text = path_text.value.strip()
-    if not text:
-        return False
-    path = Path(text).expanduser()
-    if is_dir_within(path):
-        go(path)
-    elif path.exists() and is_dir_within(path.parent):
-        go_or_select(path)
-    else:
-        return False
-    return True
+    """the path bar becomes a field holding the full path (opened by path_bar at its next frame)"""
+    path_edit_asked[0] = True
 
 
 def set_theme(value):
@@ -4918,12 +4960,6 @@ def drives():
     ]
 
 
-# what is learned about the bars, as drawn
-widths = {
-    "edit": 41,  # the "…" that ends the path bar, with its spacing (40.1 measured)
-}
-
-
 TOOLBAR_FIXED = 550  # what the toolbar keeps for the navigation, the name, the view and the panes
 COUNT_MIN_ROW = 560  # the width of the bottom band from which the count of items is shown
 SEARCH_WIDTH, SEARCH_MIN = (
@@ -4981,7 +5017,7 @@ def toolbar():
     if show_search:
         # what the right part takes (panes, search, view), and the left part before the name (navigation,
         # system open, and the toggle of the sidebar when it is hidden; macshell keeps the room of the window buttons)
-        right_of = 2 * 34 + 12 + search_width + 8 + (3 * 32 + 8 if show_view else 0)
+        right_of = 2 * 34 + 12 + search_width + 8 + (3 * 32 + 8 if show_view else 0) + (3 * 32 + 8 if note_modes_shown() else 0)
         left_of = 3 * 34 + 8 + 34 + 8 + (0 if show_sidebar.value else 36)
         name = (Path(reading.value) if reading.value else current()).name or str(current())
         if row - left_of - right_of < text_width(name, size=15) + 60:  # the name, its icon, its chevron and its spacing
@@ -4996,7 +5032,7 @@ def toolbar():
         step = segmented_buttons(
             [
                 {"icon": svg("chevron-left"), "enabled": bool(reading.value) or position.value > 0, "tooltip": "Précédent"},
-                {"icon": svg("chevron-right"), "enabled": position.value < len(history) - 1, "tooltip": "Suivant"},
+                {"icon": svg("chevron-right"), "enabled": can_forward(), "tooltip": "Suivant"},
                 {"icon": svg("close"), "tooltip": "Fermer"}
                 if reading.value
                 else {"icon": svg("chevron-up"), "enabled": not at_root, "tooltip": "Dossier parent"},
@@ -5040,6 +5076,29 @@ def toolbar():
         window_drag_area(fill_height=True)  # the free space of the bar moves the window, a double click maximizes it
 
     def right():
+        if note_modes_shown() and (is_base(reading.value) or is_vues(reading.value)):  # a base or a .vues: Vue and Source
+            mode = segmented_buttons(
+                [
+                    {"icon": svg("eye"), "on": base_modes.get(reading.value, 0) == 0, "tooltip": "Vue"},
+                    {"icon": svg("code"), "on": base_modes.get(reading.value, 0) == 1, "tooltip": "Source"},
+                ],
+                id="base-modes",
+            )
+            if mode is not None:
+                mode_request["to"] = mode
+            add_space(app("note_modes_gap"))
+        elif note_modes_shown():  # a markdown note in the viewer: its modes, left of the views of the files
+            mode = segmented_buttons(
+                [
+                    {"icon": svg("eye"), "on": edit_pick.value == 0, "tooltip": "Vue"},
+                    {"icon": svg("pencil"), "on": edit_pick.value == 1, "tooltip": "Édition"},
+                    {"icon": svg("code"), "on": edit_pick.value == 2, "tooltip": "Source"},
+                ],
+                id="note-modes",
+            )
+            if mode is not None:
+                mode_request["to"] = mode  # applied by reader(), which draws after the bar: no typing is lost
+            add_space(app("note_modes_gap"))
         if show_view:
             shown_view = segmented_buttons(
                 [
@@ -5272,7 +5331,7 @@ def after_view(v):
     opened = [p for p in (entry(Path(p)) for p in v.activated) if p]
     if len(opened) == 1 and opened[0]["is_dir"]:
         open_item(opened[0])  # into the folder
-    elif len(opened) == 1 and (is_markdown(opened[0]["path"]) or is_code(opened[0]["path"]) or is_image(opened[0]["path"]) or is_pdf(opened[0]["path"])):
+    elif len(opened) == 1 and viewable(opened[0]["path"]):
         open_reader(opened[0]["path"])  # shown here, in the central view
     elif opened:
         action_open()  # the files with their app, like the Open button
@@ -5299,6 +5358,14 @@ def is_markdown(path):
 
 def is_pdf(path):
     return Path(path).suffix.lower() == ".pdf"
+
+
+def is_base(path):
+    return Path(path).suffix.lower() == ".base"
+
+
+def is_vues(path):
+    return Path(path).suffix.lower() == ".vues"
 
 
 # the source files shown by the viewer of the central view, with their colors (code_view)
@@ -5349,6 +5416,10 @@ def leave_reader():
 
 def close_reader():
     note_flush(final=True)
+    if reading.value and (is_base(reading.value) or is_vues(reading.value)):
+        base_leave(reading.value)
+    if not trail["go"]:
+        trail.update(items=[], pos=-1)  # a way out of the notes followed by links
     if reading.value:
         watcher.unwatch(reading.value)
         reading.value = ""
@@ -5373,6 +5444,11 @@ NOTE_TYPE_LABELS = {
     "text": "Texte", "multitext": "Liste", "number": "Nombre", "checkbox": "Case à cocher",
     "date": "Date", "datetime": "Date et heure", "tags": "Étiquettes", "aliases": "Alias",
 }
+NOTE_INDEX_LIMIT = 20000  # the files the index of the core knows at most
+NOTE_BODY_TEXTS = dict(
+    base_label="Base", missing_text="Introuvable", circular_text="Intégration circulaire",
+    too_deep_text="Intégration trop profonde",
+)
 NOTE_TEXTS = dict(
     add_label="Ajouter une propriété", name_hint="Nom de la propriété", rename_label="Renommer",
     remove_label="Supprimer", type_menu_label="Type de propriété", empty_text="Vide",
@@ -5382,7 +5458,11 @@ NOTE_TEXTS = dict(
 note = {
     "path": None, "pending": [], "since": 0.0, "types": {}, "vault": None, "suggest": {}, "loose_types": {},
     "seen": False, "message": ("", 0.0),
+    "editing": False, "base": "", "last": None, "conflict": False, "edit_of": None,
+    "indexes": {}, "vault_version": -1, "vault_last": 0.0,
 }
+body_edit = Str("")  # the body typed in the Édition mode
+edit_pick = Int(0)  # 0 Rendu, 1 Édition
 note_state = NoteProperties()
 atexit.register(lambda: note_flush(final=True))  # what was typed last is written when the window closes
 
@@ -5396,6 +5476,9 @@ def note_say(text):
 def note_apply(text, changes):
     """the text with the changes written (the ones that cannot be were refused when they were queued)"""
     for change in changes:
+        if change[0] == "body":
+            text = body_with_front(text, change[1])
+            continue
         try:
             text = frontmatter_write(text, [change])
         except ValueError:
@@ -5440,6 +5523,9 @@ def note_open(path):
     note["vault"] = vault
     note["types"] = frontmatter_types(vault) if vault else dict(note["loose_types"])
     note["suggest"] = note_suggestions(vault or str(Path(path).parent))
+    note.update(editing=False, base="", last=None, conflict=False, edit_of=None)
+    mode_request.clear()  # a mode asked for another note is not applied to this one
+    edit_pick.value = 0
 
 
 def note_set_type(key, type_):
@@ -5492,14 +5578,44 @@ def note_read(path):
     return texts[0] if texts[0] == texts[1] else None
 
 
+def note_norm(text):
+    return text.replace("\r\n", "\n")
+
+
+def note_aside(path, body, suffix=None):
+    """a body that could not be written is kept in a file next to the note, so that what was typed is never lost:
+    created with O_EXCL, and numbered (` 2`, ` 3`...) when the name is taken, never written over another file"""
+    target = Path(path)
+    stem = f"{target.stem} (saisie non enregistrée {time.strftime('%H%M%S')})"
+    if suffix:  # a draft of a .base must not be a .base: `Tasks.base (saisie non enregistrée 101530).txt`
+        stem = f"{target.name} (saisie non enregistrée {time.strftime('%H%M%S')})"
+    try:
+        for number in range(1, 1000):
+            aside = target.with_name(f"{stem}{'' if number == 1 else f' {number}'}{suffix or target.suffix}")
+            try:
+                fd = os.open(aside, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+            except FileExistsError:
+                continue
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+                handle.write(body)
+            note_say(f"Saisie de « {target.name} » gardée dans « {aside.name} »")
+            return aside
+        raise OSError("trop de fichiers de saisie")
+    except OSError as error:
+        print(f"note: saisie perdue : {error}\n{body}", file=sys.stderr)
+
+
 def note_flush(final=False):
     """writes the changes waiting to the note they were made on. Nothing is written when the file looks
     half-written (empty while it was not, read twice differently, a front matter that is not closed): the changes
-    wait and are tried again, unless `final` (the note is left): then they are dropped with a message"""
+    wait and are tried again, unless `final` (the note is left): then they are dropped with a message.
+    The body typed is written only when the body of the disk is still the one it was typed from (else the disk
+    changed meanwhile: the person chooses, and on `final` the body goes to a file next to the note)"""
     if not note["pending"] or not note["path"]:
         return
     path = note["path"]
     problem = None
+    body = next((c for c in note["pending"] if c[0] == "body"), None)
     try:
         disk = note_read(path)
         if disk is None:
@@ -5509,7 +5625,19 @@ def note_flush(final=False):
         elif disk.startswith("---") and frontmatter_split(disk)[0] is None:
             problem = "le front matter n'est pas fermé"
         else:
-            text = note_apply(disk, note["pending"])
+            todo = list(note["pending"])
+            if body:
+                disk_body = note_norm(frontmatter_split(disk)[1])
+                if disk_body == body[1]:
+                    todo.remove(body)  # already what was typed
+                    note["base"] = disk_body
+                    body = None
+                elif disk_body != note["base"]:
+                    todo.remove(body)  # the disk changed under the typing: not written over
+                    note["conflict"] = True
+                    if not final:
+                        note_say("Le fichier a changé sur le disque : votre saisie est gardée, choisissez")
+            text = note_apply(disk, todo)
             if text != disk:
                 target = os.path.realpath(path)  # a link is followed: it stays a link
                 temp = target + ".tmp-finder"
@@ -5521,12 +5649,20 @@ def note_flush(final=False):
                 finally:
                     if os.path.exists(temp):
                         os.remove(temp)
-            note["pending"] = []
+            if body and not note["conflict"]:
+                note["base"] = body[1]
+            kept = [body] if body and note["conflict"] else []
+            if final and kept:
+                note_aside(path, kept[0][1])
+                kept = []
+            note["pending"] = kept
             reading_cache["path"] = None  # read again with the new properties
             return
     except (OSError, UnicodeDecodeError) as error:
         problem = str(error)
     if final:
+        if body:
+            note_aside(path, body[1])
         note["pending"] = []
         note_say(f"Modifications de « {Path(path).name} » perdues : {problem}")
     else:
@@ -5536,8 +5672,8 @@ def note_flush(final=False):
 
 def note_tick():
     """each frame: the pending changes are written once the debounce time has passed"""
-    if not note["pending"]:
-        return
+    if not [c for c in note["pending"] if not (c[0] == "body" and note["conflict"])]:
+        return  # a body that waits for the person to choose (the disk changed) is not tried again
     wait = app("note_debounce") - (time.monotonic() - note["since"])
     if wait <= 0:
         note_flush()
@@ -5545,8 +5681,38 @@ def note_tick():
         context[0].request_repaint(after=wait + 0.02)  # nothing else wakes an idle window
 
 
-def note_view(text):
-    """the Properties block above the body of a note; returns the body to draw"""
+def note_root(path):
+    """the folder whose files the embeds and the links of a note are looked for in: its vault, else its folder"""
+    return frontmatter_vault(str(path)) or str(Path(path).parent)
+
+
+def note_index(path):
+    """the VaultIndex of the vault of the note: made once per vault, walked again after the disk changed (the
+    watcher says it, at most once in `note_refresh` seconds)"""
+    root = note_root(path)
+    now = time.monotonic()
+    entry = note["indexes"].get(root)
+    if entry is None:
+        watcher.watch(root)
+        entry = note["indexes"][root] = {"index": VaultIndex(root), "version": watcher.version, "time": now}
+    elif watcher.version != entry["version"]:
+        entry["index"].refresh(min_interval=app("note_refresh"))
+        entry["version"] = watcher.version
+    return entry["index"]
+
+
+def note_queue_body(new_body):
+    """the body typed: one change waits, the last one; none when it is back to what the disk has"""
+    pending = note["pending"]
+    pending[:] = [c for c in pending if c[0] != "body"]
+    if new_body != note["base"]:
+        pending.append(("body", new_body))
+        note["since"] = time.monotonic()
+
+
+def note_view(text, props=True):
+    """the Properties block above the body of a note (in the Vue mode only, like finder-rs); returns the text to draw
+    (the whole file, with what waits to be written)"""
     path = reading.value
     if note["path"] != path:
         note_open(path)
@@ -5556,7 +5722,7 @@ def note_view(text):
     changes = note_properties(
         note_state, shown, types=note["types"], key=path, suggestions=note["suggest"], title="Propriétés",
         max_height=app("note_max_height"), row_height=app("note_row_height"), type_labels=NOTE_TYPE_LABELS, **NOTE_TEXTS,
-    )
+    ) if props else None
     if changes:
         note_queue(changes, shown)
         shown = note_apply(text, note["pending"])
@@ -5565,7 +5731,263 @@ def note_view(text):
         colored_label(app("danger"), message)
         context[0].request_repaint(after=until - time.monotonic() + 0.05)
     add_space(app("note_gap"))
-    return frontmatter_split(shown)[1]
+    return shown
+
+
+def note_edit_start(text, shown):
+    """enters the Édition mode: the body typed so far (if a change waits) or the one of the disk"""
+    note.update(editing=True, base=note_norm(frontmatter_split(text)[1]))
+    body_edit.value = note["last"] = note_norm(frontmatter_split(shown)[1])
+
+
+def note_edit_stop():
+    note["editing"] = False
+    note_flush()  # the body typed goes to the file now
+
+
+def note_conflict_bar(text):
+    """the message and the two choices while the disk changed under a body that waits (Rendu or Édition). The conflict
+    is over when the disk is back to what the typing started from, or equal to the typing"""
+    disk_body = note_norm(frontmatter_split(text)[1])
+    waiting = next((c[1] for c in note["pending"] if c[0] == "body"), None)
+    mine = waiting if waiting is not None else (body_edit.value if note["editing"] else None)
+    if note["conflict"] and (mine is None or disk_body in (note["base"], mine)):
+        note["conflict"] = False
+        if mine is not None and disk_body == mine:
+            note["base"] = disk_body
+    if not note["conflict"]:
+        return
+    colored_label(app("danger"), "Le fichier a changé sur le disque : votre saisie est gardée, non enregistrée.")
+
+    def choices():
+        if button_clicked("Écraser avec ma saisie"):
+            note["base"] = disk_body  # what is typed is written over the new text, the person said so
+            note["conflict"] = False
+            note["since"] = 0.0
+        if button_clicked("Recharger le fichier"):
+            note["base"] = body_edit.value = note["last"] = disk_body
+            note["pending"][:] = [c for c in note["pending"] if c[0] != "body"]
+            note["conflict"] = False
+
+    horizontal(choices)
+
+
+def note_edit_body(text):
+    """the multiline field of the body; what is typed is queued to be written, never written at once"""
+    disk_body = note_norm(frontmatter_split(text)[1])
+    typed = body_edit.value != note["base"]
+    if disk_body != note["base"]:
+        if typed:
+            note["conflict"] = True  # the file changed elsewhere while there is a typing: neither is lost
+        else:
+            note["base"] = body_edit.value = note["last"] = disk_body  # nothing typed: the new text is shown
+    elif not typed:
+        note["conflict"] = False
+    note_conflict_bar(text)
+
+    def editor():
+        code_editor(body_edit, desired_width=float("inf"),
+                    desired_rows=max(6, int((available_height() - app("note_edit_rows_margin")) / app("note_edit_line_height"))))
+
+    scroll_area_vertical(editor)
+    if body_edit.value != note["last"]:
+        note["last"] = body_edit.value
+        note_queue_body(body_edit.value)
+
+
+mode_request = {}  # the mode chosen in the topbar, until reader() applies it
+
+
+def note_modes_shown():
+    return bool(reading.value) and (is_markdown(reading.value) or is_base(reading.value) or is_vues(reading.value))
+
+
+def viewable(path):
+    return is_markdown(path) or is_code(path) or is_image(path) or is_pdf(path) or is_base(path) or is_vues(path)
+
+
+# The notes followed by links (a [[link]], the title of an embed, a created note) are a trail next to the history of the
+# folders: Précédent / Suivant walk it while a note is shown, then fall back to the history of the folders. An item is
+# the note and the mode it was left in (Rendu or Édition). Another way of opening a file or of leaving the viewer
+# starts a new trail.
+trail = {"items": [], "pos": -1, "go": False}
+
+
+def trail_here():
+    items = trail["items"]
+    return bool(reading.value and items and 0 <= trail["pos"] < len(items) and items[trail["pos"]]["path"] == reading.value)
+
+
+def trail_can(step):
+    return trail_here() and 0 <= trail["pos"] + step < len(trail["items"])
+
+
+def trail_mark():
+    """the mode the note shown is in (or the view of the base shown), kept in its item"""
+    if trail_here():
+        if is_base(reading.value):
+            trail["items"][trail["pos"]]["edit"] = (base_state(reading.value).view, base_modes.get(reading.value, 0))
+        elif is_vues(reading.value):
+            trail["items"][trail["pos"]]["edit"] = (vues_entry(reading.value)["vf"].view, base_modes.get(reading.value, 0))
+        else:
+            trail["items"][trail["pos"]]["edit"] = edit_pick.value if note["path"] == reading.value else 0
+
+
+def trail_show(path, edit=0):
+    """the note in the viewer, selected in its folder (the trail is kept while it does)"""
+    path = Path(path)
+    trail["go"] = True
+    try:
+        if path.parent != current():
+            go(path.parent)
+        select_path(path)
+        scroll_target.value = str(path)
+        open_reader(path)
+        note["want_mode"] = edit if is_markdown(path) else 0
+        if is_base(path) or is_vues(path):
+            view_, mode_ = edit if isinstance(edit, tuple) else (edit, 0)
+            if is_base(path):
+                base_state(path).view = view_  # the view and the mode the base was left on
+            else:
+                vues_entry(path)["vf"].view = view_
+            base_modes[str(path)] = mode_
+    finally:
+        trail["go"] = False
+
+
+def trail_step(step):
+    """Précédent (-1) or Suivant (+1) in the notes followed by links; False when there is none that way. A note that
+    is gone is skipped with a message. What waits to be written for the note left goes first (open_reader flushes)"""
+    if not trail_can(step):
+        return False
+    trail_mark()
+    items, pos = trail["items"], trail["pos"]
+    i = pos + step
+    while 0 <= i < len(items):
+        if Path(items[i]["path"]).exists():
+            trail["pos"] = i
+            trail_show(items[i]["path"], items[i]["edit"])
+            return True
+        note_say(f"« {Path(items[i]['path']).name} » n'existe plus : ignorée")
+        del items[i]
+        if step < 0:
+            pos -= 1
+            i -= 1
+    trail["pos"] = pos
+    return False
+
+
+def open_target(path, anchor=None):
+    """what a click on a box or a link [[...]] of a note opens: the file is selected in its folder and shown in the
+    viewer (a note, a source, an image, a PDF) and put in the trail; another kind stays selected. The anchor (a title,
+    a block) is not followed: the markdown view cannot scroll to it yet"""
+    path = Path(path)
+    if not path.exists():
+        return
+    if path.is_dir():
+        go(path)  # a folder is opened: its files are shown
+        return
+    if not viewable(path):
+        if path.parent != current():
+            go(path.parent)
+        select_path(path)
+        scroll_target.value = str(path)
+        return
+    if reading.value == str(path):
+        return  # the same note: no duplicate in the trail
+    if not trail_here():
+        trail.update(items=[{"path": reading.value, "edit": 0}] if reading.value else [], pos=0 if reading.value else -1)
+    trail_mark()
+    del trail["items"][trail["pos"] + 1 :]
+    trail["items"].append({"path": str(path), "edit": 0})
+    trail["pos"] = len(trail["items"]) - 1
+    trail_show(path)
+
+
+create_ask = {"file": None, "name": "", "fresh": False}  # the note a link points at, to create once confirmed
+NOTE_FORBIDDEN = set('\\:*?"<>|#^[]')
+
+
+def note_create_target(name):
+    """(the file to create, the problem): next to the note shown, or under the vault when the name has a path
+    (`dossier/nom`); the name is cleaned by the core (`sanitize_note_name`: no `..`, no forbidden character, no
+    reserved name), and what leaves its folder is refused"""
+    clean = sanitize_note_name(name)
+    if clean is None:
+        return None, "nom refusé"
+    folder, filename = clean
+    base = Path(note_root(reading.value)) if folder else Path(reading.value).parent
+    file = base / folder / filename if folder else base / filename
+    try:
+        if os.path.commonpath([os.path.realpath(base), os.path.realpath(file)]) != os.path.realpath(base):
+            return None, "nom refusé (hors du dossier)"
+    except ValueError:
+        return None, "nom refusé"
+    return file, None
+
+
+def note_create_ask(name):
+    file, problem = note_create_target(name)
+    if problem:
+        note_say(f"« {name} » : {problem}")
+    elif file.exists():
+        open_target(file)  # never written over: it is opened
+    else:
+        create_ask.update(file=file, name=name, fresh=True)
+
+
+def note_create_do():
+    """creates the empty note (never over a file: O_EXCL), refreshes the index and opens it"""
+    file = Path(create_ask["file"])
+    create_ask["file"] = None
+    try:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.close(os.open(file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644))
+        except FileExistsError:
+            pass  # created meanwhile: opened as it is
+    except OSError as error:
+        note_say(f"Note non créée : {error}")
+        return
+    entry = note["indexes"].get(note_root(reading.value))
+    if entry:
+        entry["index"].refresh()
+        entry.update(version=watcher.version, time=time.monotonic())
+    open_target(file)
+
+
+def create_dialog():
+    """the question of a link to a note that does not exist: nothing is created without the answer"""
+
+    def form():
+        set_width(420)
+        heading(f"Créer la note « {create_ask['name']} » ?")
+        file = Path(create_ask["file"])
+        label(f"Dossier : {file.parent}")
+        label(f"Fichier : {file.name}")
+        first = create_ask["fresh"]
+        create_ask["fresh"] = False
+
+        def buttons():
+            if button_clicked("Annuler"):
+                create_ask["file"] = None
+            if create_ask["file"] and button_clicked("Créer", request_focus=first):
+                note_create_do()
+
+        horizontal(buttons)
+
+    if modal("create-note", form, rounding=app("dialog_rounding"), inner_margin=14, fill=dialog_fill()):
+        create_ask["file"] = None
+
+
+def note_clicks(clicks):
+    for kind, target, anchor in clicks:
+        if kind == "open":
+            open_target(target, anchor)
+        elif kind == "url":
+            context[0].open_url(target)
+        elif kind == "missing":
+            note_create_ask(target)
 
 
 def follow_link(url):
@@ -5582,6 +6004,594 @@ def follow_link(url):
         open_reader(target)
     elif target.exists():
         context[0].open_url(target.as_uri())
+
+
+# The Bases of Obsidian (.base): one BaseView per base opened (it keeps the view chosen), drawn by the core. A cell edit
+# comes back as a ("change", ...) event and is written at once to the note it belongs to (the person edited a cell: it
+# is the only way a note is written from here), through base_write.
+BASE_TEXTS = {
+    "loading": "Lecture des notes…", "no_rows": "Aucune note ne correspond",
+    "foreign_view": "Vue de type {kind}, affichée en tableau", "empty_group": "(vide)", "count": "{n} notes",
+    "excluded": "{n} notes écartées par un filtre en erreur", "properties": "Propriétés", "sort": "Trier",
+    "group": "Grouper", "filters": "Filtres", "formulas": "Formules", "view_options": "Vue",
+    "new_note": "Nouvelle note", "new_note_hint": "Nom de la note", "invalid_note_name": "Nom de note invalide",
+    "create": "Créer", "cancel": "Annuler", "add": "Ajouter", "remove": "Retirer", "hide": "Masquer",
+    "add_property": "Ajouter une propriété", "add_sort": "Ajouter un tri", "ascending": "Croissant",
+    "descending": "Décroissant", "none": "Aucun", "all_of": "Toutes les conditions",
+    "any_of": "Au moins une condition", "none_of": "Aucune des conditions",
+    "condition_hint": 'Expression, ex. status == "todo"', "add_condition": "Ajouter une condition",
+    "add_group": "Ajouter un groupe", "view_filters": "Filtres de cette vue",
+    "global_filters": "Filtres de toutes les vues", "show_column": "Afficher la colonne",
+    "invalid_name": "Nom invalide", "name_exists": "Ce nom existe déjà", "delete_formula": "Supprimer la formule",
+    "add_formula": "Ajouter une formule", "formula_name_hint": "Nom", "formula_expr_hint": "Formule",
+    "preview_busy": "Calcul…", "view_name": "Nom de la vue", "view_type": "Type", "type_table": "Tableau",
+    "type_cards": "Cartes", "type_list": "Liste", "limit": "Limite", "no_limit": "Sans limite",
+    "duplicate": "Dupliquer", "copy_suffix": " (copie)", "new_view": "Nouvelle vue", "new_view_name": "Vue",
+    "delete_view": "Supprimer la vue", "confirm_delete": "Supprimer ?", "add_item_hint": "Ajouter…",
+    "remove_item": "Retirer",
+}
+base_views = {}
+base_modes = {}  # path -> 0 Vue, 1 Source
+base_src = {}  # path -> the Source mode: text (Str), raw (the disk text it came from), saved (what was last saved), eol, conflict
+base_errors = {"text": None, "list": []}
+
+
+def base_put(path, text, before):
+    """writes the whole file through a temp file and os.replace, unless the file moved (mtime, size) since `before`, the
+    stat taken before it was read. Returns None when written, else the reason it was not"""
+    target = os.path.realpath(path)  # a link is followed: it stays a link
+    temp = target + ".tmp-finder"
+    try:
+        with open(temp, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+        shutil.copymode(target, temp)
+        after = os.stat(path)
+        if (after.st_mtime_ns, after.st_size) != (before.st_mtime_ns, before.st_size):
+            return "le fichier a changé sur le disque, recommencez"
+        os.replace(temp, target)
+        return None
+    except OSError as error:
+        return str(error)
+    finally:
+        if os.path.exists(temp):
+            os.remove(temp)
+
+
+def base_config_write(path, edits):
+    """the edits of the toolbar applied to the .base as the disk has it now (read twice), written only if it did not move
+    meanwhile. Returns True when written (or nothing to write)"""
+    name = Path(path).name
+    try:
+        before = os.stat(path)
+        disk = note_read(path)
+        if disk is None or not disk.strip():
+            note_say(f"« {name} » non modifiée : " + ("le fichier change pendant la lecture" if disk is None else "le fichier est vide"))
+            return False
+        try:
+            text = base_apply(disk, edits)
+        except ValueError as error:
+            note_say(f"« {name} » non modifiée : {error}")
+            return False
+        if text == disk:
+            return True
+        problem = base_put(path, text, before)
+        if problem:
+            note_say(f"« {name} » non modifiée : {problem}")
+            return False
+        reading_cache["path"] = None
+        return True
+    except (OSError, UnicodeDecodeError) as error:
+        note_say(f"« {name} » non modifiée : {error}")
+        return False
+
+
+def base_create(base_path, name, folder, props):
+    """the note asked by the button of the base: created next to the base (or under `folder` of the vault), never over a
+    file (O_EXCL), with the properties the filters imply. Returns the file or None"""
+    clean = sanitize_note_name(name)
+    if clean is None:
+        note_say(f"« {name} » : nom refusé")
+        return None
+    sub, filename = clean
+    root = Path(note_root(base_path))
+    where = root / folder / sub if folder else (root / sub if sub else Path(base_path).parent)
+    file = where / filename
+    try:
+        if os.path.commonpath([os.path.realpath(root), os.path.realpath(file)]) != os.path.realpath(root):
+            note_say(f"« {name} » : nom refusé (hors du dossier)")
+            return None
+    except ValueError:
+        note_say(f"« {name} » : nom refusé")
+        return None
+    shown = filename.removesuffix(".md")
+    if file.exists():
+        note_say(f"La note « {shown} » existe déjà")
+        return None
+    text = ""
+    try:
+        for key, value, kind in props:
+            text = frontmatter_write(text, [("set", key, value, kind)])
+        file.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    except FileExistsError:
+        note_say(f"La note « {shown} » existe déjà")
+        return None
+    except (OSError, ValueError) as error:
+        note_say(f"Note non créée : {error}")
+        return None
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+    except OSError as error:
+        try:
+            os.close(fd)  # (already closed when the write itself failed)
+        except OSError:
+            pass
+        try:
+            os.remove(file)  # no empty note is left behind
+        except OSError:
+            pass
+        note_say(f"Note non créée : {error}")
+        return None
+    return file
+
+
+def source_validate(path, text):
+    """the errors of the text of a .base or of a .vues, as (line, column, message)"""
+    return vues_validate(text) if is_vues(path) else base_validate(text)
+
+
+def source_changed(path):
+    """the file was written by the Source mode: the view reads it again"""
+    if is_vues(path):
+        vues_entry(path)["stat"] = None
+    else:
+        base_state(path).invalidate()
+
+
+def base_source_load(path):
+    """the Source mode shows the file as the disk has it (what was typed and not saved is kept when there is some)"""
+    src = base_src.get(path)
+    if src and src["text"].value != src["saved"]:
+        return src
+    if src and src.get("loaded"):
+        return src
+    try:
+        raw = note_read(path)
+    except (OSError, UnicodeDecodeError) as error:
+        note_say(f"« {Path(path).name} » : {error}")
+        raw = None
+    if raw is None:
+        raw = ""
+    text = raw.replace("\r\n", "\n")
+    base_src[path] = {"text": Str(text), "raw": raw, "saved": text, "eol": "\r\n" if "\r\n" in raw else "\n",
+                      "conflict": False, "loaded": True}
+    return base_src[path]
+
+
+def base_source_save(path, force=False):
+    """writes the text typed. Only when the disk is still the text it was typed from (else a conflict: the person chooses)"""
+    src = base_src[path]
+    name = Path(path).name
+    try:
+        before = os.stat(path)
+        disk = note_read(path)
+        if disk is None:
+            note_say(f"« {name} » non enregistrée : le fichier change pendant la lecture")
+            return False
+        if not force and disk != src["raw"]:
+            src["conflict"] = True
+            return False
+        new = src["text"].value.replace("\n", src["eol"])
+        problem = base_put(path, new, before)
+        if problem:
+            note_say(f"« {name} » non enregistrée : {problem}")
+            return False
+    except (OSError, UnicodeDecodeError) as error:
+        note_say(f"« {name} » non enregistrée : {error}")
+        return False
+    src.update(raw=new, saved=src["text"].value, conflict=False)
+    reading_cache["path"] = None
+    source_changed(path)
+    return True
+
+
+def base_leave(path):
+    """the base is left: a Source typed and not saved is written if the disk did not change, else kept in a file next to it"""
+    src = base_src.get(path)
+    base_modes.pop(path, None)
+    if src and src["text"].value != src["saved"]:
+        text = src["text"].value
+        if source_validate(path, text) or not base_source_save(path):  # a text with errors is never written over the file
+            note_aside(path, text, suffix=".txt")
+    base_src.pop(path, None)
+
+
+def base_source_view(path):
+    """the Source mode: the YAML of the base in the code editor, the errors under it, a save button"""
+    src = base_src[path]
+    dirty = src["text"].value != src["saved"]
+    if not dirty and watcher.changed(path):
+        base_src.pop(path, None)  # another program saved it: read again
+        src = base_source_load(path)
+    if src["conflict"]:
+        colored_label(app("danger"), "Le fichier a changé sur le disque : votre saisie est gardée, non enregistrée.")
+
+        def choices():
+            if button_clicked("Écraser avec ma saisie"):
+                base_source_save(path, force=True)
+            if button_clicked("Recharger le fichier"):
+                base_src.pop(path, None)
+                base_source_load(path)
+
+        horizontal(choices)
+        if path not in base_src:
+            return
+        src = base_src[path]
+
+    def bar():
+        if button_clicked("Enregistrer", enabled=dirty and not src["conflict"]):
+            base_source_save(path)
+        if dirty:
+            weak("Non enregistré")
+
+    horizontal(bar)
+    value = src["text"].value
+    if base_errors["text"] != (is_vues(path), value):
+        base_errors.update(text=(is_vues(path), value), list=source_validate(path, value))
+    errors = base_errors["list"][:6]
+    line = app("note_edit_line_height")
+    rows = max(6, int((available_height() - app("note_edit_rows_margin") - len(errors) * line) / line))
+
+    def editor():
+        code_editor(src["text"], desired_width=float("inf"), desired_rows=rows)
+
+    scroll_area_vertical(editor)
+    for line_no, col, message in errors:
+        colored_label(app("danger"), f"Ligne {line_no}, col {col} : {message}")
+
+
+
+
+def base_state(path):
+    return base_views.setdefault(str(path), BaseView())
+
+
+def base_props(text):
+    """the properties of a note as {key: value}, to compare what a write changed"""
+    return {p["key"]: p["value"] for p in frontmatter_read(text)["properties"]}
+
+
+def base_same(a, b):
+    """two values of a property as the same one: an absent key, an empty text and an empty list are all the empty value;
+    a list is compared item by item (a block list and a flow list read the same)"""
+    def norm(v):
+        if v is None or v == "" or v == []:
+            return None
+        if isinstance(v, list):
+            return [norm(x) for x in v]
+        return v
+    a, b = norm(a), norm(b)
+    return a == b and isinstance(a, bool) == isinstance(b, bool)
+
+
+def base_write(path, key, value, kind, previous):
+    """writes one property of a note edited in a base. Applied to the text the disk has now (never to the text the cell
+    was drawn from), read twice, and refused (with a message, nothing written) when the file looks half-written, when
+    the front matter is not closed, when the value of `key` on the disk is no more the one the cell showed (`previous`),
+    when the file changed while it was written, or when the write would touch another property than `key`.
+    Returns True when written"""
+    path = str(path)
+    name = Path(path).name
+    if note["path"] == path:
+        note_flush()  # what waits for this note goes first
+    try:
+        before = os.stat(path)
+        disk = note_read(path)
+        if disk is None:
+            note_say(f"« {name} » non modifiée : le fichier change pendant la lecture")
+            return False
+        if not disk.strip():
+            note_say(f"« {name} » non modifiée : le fichier est vide")
+            return False
+        if disk.startswith("---") and frontmatter_split(disk)[0] is None:
+            note_say(f"« {name} » non modifiée : le front matter n'est pas fermé")
+            return False
+        if not base_same(base_props(disk).get(key), previous):
+            note_say(f"« {name} » non modifiée : la note a changé depuis l'affichage de la cellule")
+            return False
+        try:
+            text = frontmatter_write(disk, [("set", key, value, kind)])
+        except ValueError as error:
+            note_say(f"Propriété « {key} » non modifiée : {error}")
+            return False
+        old, new = base_props(disk), base_props(text)
+        if any(new.get(k) != v for k, v in old.items() if k != key) or set(new) - set(old) - {key}:
+            note_say(f"« {name} » non modifiée : l'écriture aurait changé une autre propriété")
+            return False
+        if text == disk:
+            return True
+        target = os.path.realpath(path)  # a link is followed: it stays a link
+        temp = target + ".tmp-finder"
+        try:
+            with open(temp, "w", encoding="utf-8", newline="") as handle:
+                handle.write(text)
+            shutil.copymode(target, temp)
+            after = os.stat(path)
+            if (after.st_mtime_ns, after.st_size) != (before.st_mtime_ns, before.st_size):
+                note_say(f"« {name} » non modifiée : le fichier a changé sur le disque, recommencez")
+                return False
+            os.replace(temp, target)
+        finally:
+            if os.path.exists(temp):
+                os.remove(temp)
+        return True
+    except (OSError, UnicodeDecodeError) as error:
+        note_say(f"« {name} » non modifiée : {error}")
+        return False
+
+
+def base_reader():
+    """the base in the central view: its tabs and its view, drawn by the core; nothing is written unless a cell was edited"""
+    path = reading.value
+    state = base_state(path)
+    index = note_index(path)
+    message, until = note["message"]
+    if message and time.monotonic() < until:
+        colored_label(app("danger"), message)
+        context[0].request_repaint(after=until - time.monotonic() + 0.05)
+    if index.truncated:
+        weak(f"Index tronqué : seuls les {NOTE_INDEX_LIMIT:,} premiers fichiers sont connus".replace(",", " "))
+    wanted = mode_request.pop("to", None)
+    if wanted is not None:
+        base_modes[path] = 1 if wanted == 1 else 0
+        src = base_src.get(path)
+        if wanted == 1 and src and src["text"].value == src["saved"]:
+            base_src.pop(path)  # Source shows the file as it is now
+    if base_modes.get(path, 0) == 1:
+        base_source_load(path)
+        base_source_view(path)
+        return
+    events = base_view(state, path, index, id=f"base {path}", refresh=app("note_embed_refresh"), texts=BASE_TEXTS)
+    edits = [e[1] for e in events if e[0] == "config"]
+    if edits:
+        if not base_config_write(path, edits):
+            state.drop_overlay()  # refused: the view shows what the disk has, not the edit
+        state.invalidate()
+    for event in events:
+        if event[0] == "open":
+            open_target(event[1])
+        elif event[0] == "change":
+            if len(event) != 6:
+                note_say("Modification refusée : événement de cellule sans valeur précédente")
+                continue
+            _, target, key, value, kind, previous = event
+            if base_write(target, key, value, kind, previous):
+                state.invalidate()
+            else:
+                state.invalidate()  # the cell shows what the disk has again
+        elif event[0] == "rejected":
+            note_say(f"Valeur refusée pour « {event[2]} » : {event[3]}")
+        elif event[0] == "create":
+            _, name, folder, props = event
+            file = base_create(path, name, folder, props)
+            if file:
+                entry = note["indexes"].get(note_root(path))
+                if entry:
+                    entry["index"].refresh()
+                    entry.update(version=watcher.version, time=time.monotonic())
+                state.invalidate()
+                open_target(file)
+    if events:
+        context[0].request_repaint()
+
+
+# The .vues files (docs/vues-format.md): views over this database. One VuesFile per file opened (it keeps the view
+# chosen, the query and its rows). The core builds the SQL of the target and of the view, run here read on the
+# connection of the TagStore; the meta values and the tags of each row are the ones the panes show (inheritance
+# included). The core writes nothing: a cell is a meta value, a card moved between tags is an own tag, a change of
+# the configuration is written into the file with the same guarded write as a .base.
+vues_files = {}
+VUES_REFRESH = 10.0  # seconds between two readings of the rows of a .vues shown
+
+VUES_TEMPLATE = """# Vues : un modèle à corriger (un tableau, un calendrier et un kanban sur les fichiers de ce dossier)
+# Le format est décrit dans docs/vues-format.md
+version: 1
+target:
+  roots: ["."]       # le dossier de ce fichier ; "~/Documents" ou un chemin absolu marchent aussi
+  kind: files        # files, folders ou all
+  recursive: false   # true : avec les sous-dossiers
+  # filters: 'file.ext == "pdf"'
+views:
+  - type: table
+    name: Tableau
+    order: [file.name, file.ext, file.size, file.mtime]
+    sort:
+      - property: file.mtime
+        direction: desc
+    # groupBy:
+    #   property: file.ext
+  - type: calendar
+    name: Calendrier
+    date: file.mtime
+  - type: kanban
+    name: Kanban
+    # column: meta.Statut   # une propriété à choix, créée dans le panneau Propriétés
+"""
+
+
+def vues_entry(path):
+    return vues_files.setdefault(str(path), {"vf": VuesFile(str(path)), "stat": None, "text": "", "version": None})
+
+
+def vues_roots(path, text):
+    """the roots of the target in the stored form of the base: "." and the relative ones from the folder of the file,
+    "~" from the home folder"""
+    try:
+        roots = vues_parse(text)["target"]["roots"]
+    except ValueError:
+        return []
+    folder = Path(path).parent
+    out = []
+    for r in roots:
+        r = r.strip()
+        p = Path(os.path.expanduser(r)) if r.startswith("~") else Path(r)
+        if not p.is_absolute():
+            p = folder / p
+        key = tag_key(p)
+        if key not in out:
+            out.append(key)
+    return out
+
+
+def vues_metas(path):
+    """the meta values of a row as the core wants them: name -> stored text, own or inherited (a formula: its text)"""
+    out = {}
+    for d in meta_refresh()["defs"]:
+        if d["type"] == "formula":
+            out[d["name"]] = meta_formula(d, path)
+            continue
+        resolved = meta_resolved(d, path)
+        if resolved and resolved[0] in ("own", "inherited"):
+            out[d["name"]] = resolved[1]
+    return out
+
+
+def vues_tags(path):
+    """the tags of a row as paths "Parent/Child": all of them (own, of the folders above, the parents), and the own ones"""
+    found = tags_of(path)
+    every = ["/".join(tag_path(t["id"])) for t, _ in found]
+    own = ["/".join(tag_path(t["id"])) for t, how in found if how == "own"]
+    return every, own
+
+
+def vues_config_write(path, edits):
+    """the edits of the toolbar applied to the .vues as the disk has it now (read twice), written only if it did not
+    move meanwhile"""
+    name = Path(path).name
+    try:
+        before = os.stat(path)
+        disk = note_read(path)
+        if disk is None or not disk.strip():
+            note_say(f"« {name} » non modifiée : " + ("le fichier change pendant la lecture" if disk is None else "le fichier est vide"))
+            return False
+        try:
+            text = vues_apply(disk, edits)
+        except ValueError as error:
+            note_say(f"« {name} » non modifiée : {error}")
+            return False
+        if text == disk:
+            return True
+        problem = base_put(path, text, before)
+        if problem:
+            note_say(f"« {name} » non modifiée : {problem}")
+            return False
+        return True
+    except (OSError, UnicodeDecodeError) as error:
+        note_say(f"« {name} » non modifiée : {error}")
+        return False
+
+
+def vues_reader():
+    """a .vues in the central view: its tabs, its toolbar and its view, drawn by the core"""
+    path = reading.value
+    entry = vues_entry(path)
+    vf = entry["vf"]
+    wanted = mode_request.pop("to", None)
+    if wanted is not None:
+        base_modes[path] = 1 if wanted == 1 else 0
+        src = base_src.get(path)
+        if wanted == 1 and src and src["text"].value == src["saved"]:
+            base_src.pop(path)  # Source shows the file as it is now
+    if base_modes.get(path, 0) == 1:
+        message, until = note["message"]
+        if message and time.monotonic() < until:
+            colored_label(app("danger"), message)
+            context[0].request_repaint(after=until - time.monotonic() + 0.05)
+        base_source_load(path)
+        base_source_view(path)
+        return
+    try:
+        stat = os.stat(path)
+        key = (stat.st_mtime_ns, stat.st_size)
+        if entry["stat"] != key:
+            text = note_read(path)
+            if text is not None:
+                entry.update(stat=key, text=text)
+    except (OSError, UnicodeDecodeError) as error:
+        colored_label(app("danger"), f"« {Path(path).name} » illisible : {error}")
+        return
+    text = entry["text"]
+    message, until = note["message"]
+    if message and time.monotonic() < until:
+        colored_label(app("danger"), message)
+        context[0].request_repaint(after=until - time.monotonic() + 0.05)
+    if entry["version"] != tags.version:  # a value, a tag or a property changed: the rows are read again
+        vf.set_meta(tags.db.execute("SELECT id, name, type, config FROM meta_defs").fetchall())
+        vf.set_tags(tags.db.execute("SELECT id, name, parent_id FROM tags").fetchall())
+        entry["version"] = tags.version
+    # the index is written by threads that tell nothing: the rows are read again when the disk changed, and every
+    # VUES_REFRESH seconds
+    now = time.monotonic()
+    if entry.get("watched") != watcher.version or now - entry.get("checked", 0.0) > VUES_REFRESH:
+        entry.update(watched=watcher.version, checked=now)
+        vf.invalidate()
+    context[0].request_repaint(after=VUES_REFRESH)
+    if vf.needs_query(text):
+        try:
+            sql, params = vf.query(text, roots=vues_roots(path, text), sep=os.sep, fold_paths=os.name == "nt")
+            started = time.monotonic()
+            rows = tags.db.execute(sql, params).fetchall()
+            vf.set_rows(rows, metas=vues_metas, tags=vues_tags)
+            dlog("sqlite", f"vues: {len(rows)} rows read, {vf.row_count} kept, {time.monotonic() - started:.3f} s")
+        except (ValueError, sqlite3.Error) as error:
+            dlog("sqlite", f"vues: {error}")  # a file that does not read: the view says why
+    events = vues_view(vf, text, id=f"vues {path}")
+    if events:
+        dlog("vues", f"{Path(path).name}: {events}")
+    edits = [e[1] for e in events if e[0] == "config"]
+    if edits and vues_config_write(path, edits):
+        entry["stat"] = None  # read again at the next frame
+    for event in events:
+        kind = event[0]
+        if kind == "cell":
+            _, target, def_id, name, value, new_def = event
+            if new_def is not None:
+                current = tags.meta_def(new_def[0])
+                if current:
+                    tags.update_meta({**current, "config": meta_config(new_def[3])})
+            tags.set_meta_value(target, def_id, value)
+        elif kind == "tags":
+            _, target, remove, add = event
+            for t in remove:
+                tags.untag(target, t)
+            if add is not None:
+                tags.tag(target, add)
+        elif kind == "rejected":
+            note_say(f"Valeur refusée pour « {event[2]} » : {event[4]}")
+        elif kind == "open":
+            open_target(event[1])
+    if events:
+        context[0].request_repaint()
+
+
+def make_vues():
+    """a new .vues in the target folder (the selected one, or the current one): a table, a calendar and a kanban of
+    its files, opened at once. Never over a file"""
+    folder = target_directory()
+    for n in range(1, 100):
+        file = folder / ("Vues.vues" if n == 1 else f"Vues {n}.vues")
+        try:
+            with open(file, "x", encoding="utf-8", newline="\n") as handle:
+                handle.write(VUES_TEMPLATE)
+        except FileExistsError:
+            continue
+        except OSError as error:
+            print(f"make_vues: {file}: {error}", file=sys.stderr)
+            return
+        refresh(folder)
+        open_target(file)
+        return
 
 
 def reader():
@@ -5615,16 +6625,59 @@ def reader():
         # fitted to the room; the wheel zooms, a drag moves it, a double click fits it again
         image_view(image_state, Path(reading.value).as_uri())
         return
+    if is_base(reading.value):
+        base_reader()
+        return
+    if is_vues(reading.value):
+        vues_reader()
+        return
     if is_code(reading.value):
         # the colors of the language, from the extension (.ps1 is shown with those of the shell)
         code_view(reader_text(), Path(reading.value).suffix, id=f"reader {reading.value}")
         return
     text = reader_text()
-    body = note_view(text) if is_markdown(reading.value) else text
-    url = markdown(body, scrollable=True, id=f"reader {reading.value}", open_links=False,
-                   table_width="reformat")
-    if url:
-        follow_link(url)
+    if not is_markdown(reading.value):
+        url = markdown(text, scrollable=True, id=f"reader {reading.value}", open_links=False, table_width="reformat")
+        if url:
+            follow_link(url)
+        return
+    if note["path"] != reading.value:
+        note_open(reading.value)
+    if note.get("want_mode"):  # a note reached by Précédent / Suivant that was left in a mode
+        edit_pick.value = note.pop("want_mode")
+        if edit_pick.value == 1:
+            note_edit_start(text, note_apply(text, note["pending"]))
+    wanted = mode_request.pop("to", None)  # the modes are chosen in the topbar, drawn before this
+    if wanted is not None and wanted != edit_pick.value:
+        edit_pick.value = wanted
+        if wanted == 1:
+            note_edit_start(text, note_apply(text, note["pending"]))
+        elif note["editing"]:
+            note_edit_stop()  # what was typed goes to the file first
+        if wanted == 2:
+            note_flush()  # Source shows the file as the disk has it
+        text = reader_text()
+    shown = note_view(text, props=edit_pick.value == 0)
+    add_space(app("note_edit_gap"))
+    if edit_pick.value == 2:
+        note_conflict_bar(text)
+        code_view(text, ".md", id=f"source {reading.value}")  # the file as it is, front matter included, read only
+        return
+    if note["editing"]:
+        note_edit_body(text)
+        return
+    note_conflict_bar(text)  # a body left in conflict when Vue came back
+    index = note_index(reading.value)
+    if index.truncated:
+        weak(f"Index tronqué : seuls les {NOTE_INDEX_LIMIT:,} premiers fichiers sont connus".replace(",", " "))
+
+    def body():  # note_body draws no scroll area of its own: the rendered note scrolls here
+        note_clicks(note_body(
+            index, shown, reading.value, id=f"reader {reading.value}",
+            max_depth=app("note_embed_depth"), refresh=app("note_embed_refresh"), open_links=True, **NOTE_BODY_TEXTS,
+        ))
+
+    scroll_area_vertical(body, persist_id=f"note scroll {reading.value}")
 
 
 def pdf_session():
@@ -6042,6 +7095,24 @@ def new_folder():
     refresh(current())
     select_path(target)
     start_rename(target)
+
+
+def can_make_vault():
+    """the target folder is in no Obsidian vault yet (neither it nor a folder above holds a .obsidian)"""
+    return frontmatter_vault(str(target_directory() / "x")) is None
+
+
+def make_vault():
+    """makes the target folder (the selected one, or the current one) an Obsidian vault: an empty .obsidian folder,
+    the only thing the notes and the bases look for (links, embeds and bases then see the whole tree)"""
+    folder = target_directory()
+    try:
+        (folder / ".obsidian").mkdir()
+    except OSError as error:
+        print(f"make_vault: {folder}: {error}", file=sys.stderr)
+        return
+    note["indexes"].clear()  # an index of this folder made before was not a vault: it only held its direct files
+    refresh(folder)
 
 
 def trash_windows(paths):
@@ -6866,7 +7937,7 @@ def export_markdown_pdf():
 # category, label, icon, shortcut, enabled, run. "Cmd" is the command key on macOS and ctrl elsewhere
 ACTIONS = [
     ("Navigation", "Précédent", "chevron-left", "Cmd+ArrowLeft", lambda: bool(reading.value) or position.value > 0, lambda: back()),
-    ("Navigation", "Suivant", "chevron-right", "Cmd+ArrowRight", lambda: position.value < len(history) - 1, lambda: forward()),
+    ("Navigation", "Suivant", "chevron-right", "Cmd+ArrowRight", can_forward, lambda: forward()),
     ("Ouvrir", "Nouvelle fenêtre", "dock", "Cmd+N", lambda: True, lambda: new_window(new_target())),
     ("Ouvrir", "Nouvel onglet", "dock", "Cmd+Shift+T", lambda: True, lambda: new_tab()),
     ("Ouvrir", "Ouvrir", "open", "Cmd+ArrowDown", has_selection, action_open),
@@ -6997,6 +8068,15 @@ ACTIONS = [
         lambda: True,  # while one runs, the new one waits in the queue
         index_folder_action,
     ),
+    (
+        "Outils",
+        "Créer un coffre Obsidian",
+        "folder-plus",
+        None,
+        can_make_vault,
+        make_vault,
+    ),
+    ("Outils", "Créer une vue (.vues)", "folder-plus", None, lambda: True, make_vues),
     (
         "Outils",
         "Dossiers ignorés par l'indexation…",
@@ -7200,13 +8280,13 @@ ACTIONS = [
 
 
 def action_keys():
-    if delete_ask["paths"]:
+    if delete_ask["paths"] or create_ask["file"]:
         return  # the question has its own keys
     # the side buttons of a mouse go back and forward, like in a browser
     if mouse_button_pressed("back") and (reading.value or position.value > 0):
         back()
         return
-    if mouse_button_pressed("forward") and position.value < len(history) - 1:
+    if mouse_button_pressed("forward") and can_forward():
         forward()
         return
     for _, _, _, shortcut, enabled, run in ACTIONS:
@@ -7516,12 +8596,30 @@ def go_or_select(path):
         scroll_target.value = str(path)
 
 
+def path_bar_go(path):
+    """what a click on a folder of the path bar or a path typed in it does: a folder is entered (the viewer is closed),
+    a file is shown in its folder, selected and opened in the viewer when it can be (with the trail and the guarded
+    writes of open_target)"""
+    path = Path(path)
+    if path.is_dir():
+        go(path)
+    elif path.exists():
+        open_target(path)
+
+
+def path_bar_path():
+    """what the path bar shows: the file open in the viewer, else the selected item or the folder"""
+    if reading.value and os.path.exists(reading.value):  # a file renamed or deleted elsewhere: the folder
+        return reading.value
+    return selected.value if len(picked) == 1 else str(current())
+
+
 def path_menu(path):
     """the menu of a folder of the path bar or of the title"""
     strong(place_name(Path(path)))
     separator()
     if button_clicked("Ouvrir"):
-        go_or_select(path)
+        path_bar_go(path)
         close_menu()
     if button_clicked("Copier le chemin"):
         context[0].copy_text(path)
@@ -7534,45 +8632,19 @@ def path_bar():
     sticks to the edge, the path takes what is left, nothing moves from a frame to the next"""
     count = len(visible_entries())
     text = index_status() or f"{count} item{'s' if count != 1 else ''}"
-    if path_editing.value and path_edit["error"]:
-        text = "Chemin introuvable"
     with_text = available_width() >= COUNT_MIN_ROW  # the count goes first when narrow
 
     def center():
         # the folders down to the selected item, the parents shortened when the room is missing;
         # available_width() is what is left between the two sides
-        here = selected.value if len(picked) == 1 else str(current())
-        if path_editing.value:
-            def field():
-                set_width(max(available_width(), 100))
-                # at the first frame: the focus and the whole path selected, to paste over it
-                text_edit_singleline(
-                    path_text, request_focus=path_edit["focus"], select_all=path_edit["focus"]
-                )
-                path_edit["focus"] = False
-
-            horizontal_centered(field)  # centered like the search
-            if key_pressed("Escape", when_typing=True):
-                path_editing.value = False
-            elif key_pressed("Enter", when_typing=True):
-                path_edit["error"] = not apply_path()
-                path_editing.value = path_edit["error"]  # a path that does not exist stays to be fixed
-        else:
-            path_breadcrumb(
-                here,
-                max_width=available_width() - widths["edit"],
-                on_click=go_or_select,
-                context_menu=path_menu,
-            )
-            # the last element of the path: its full text, to type or paste a path
-            before_edit = available_width()
-            if small_button_clicked("…"):
-                edit_path()
-            # the button and its spacing, as drawn: learned, it depends on the font and the style
-            drawn = before_edit - available_width()
-            if drawn > 0.5 and abs(drawn - widths["edit"]) > 0.5:
-                widths["edit"] = drawn
-                context[0].request_repaint()
+        here = path_bar_path()
+        if path_edit_asked[0]:
+            path_edit_asked[0] = False
+            path_breadcrumb_edit(here, id="path")
+        # a click on the last element opens the field of the breadcrumb itself (Enter goes to a path that exists)
+        clicked = path_breadcrumb(here, max_width=available_width(), id="path", context_menu=path_menu)
+        if clicked:
+            path_bar_go(clicked)
 
     def right():
         # in reading order, placed against the right edge: the count, the theme, the dock toggle
@@ -8554,7 +9626,7 @@ PER_WINDOW = [
     "find_name", "find_ext", "find_scope", "find_folders", "find_pages_min", "find_pages_max", "find_protect",
     "find_pdf_text", "find_auto", "find_state", *FIND_EXTRA,
     "history", "position", "selected", "picked", "anchor", "scroll_target", "view", "search", "show_sidebar",
-    "bg_open", "path_editing", "path_text", "path_edit", "focus_zone", "show_dock", "renaming",
+    "bg_open", "focus_zone", "show_dock", "renaming",
     "integration_note", "new_name", "palette_open", "palette_query", "palette_index", "palette_pointer", "focus_outline",
     "reading", "reading_cache", "zoom_pick", "image_state", "pdf_reader", "pdf_query", "pdf_searched",
     "pdf_password", "pdf_dark", "pdf_continuous", "pdf_grid", "pdf_tool", "pdf_thumb_size", "pdf_preview",
@@ -8595,7 +9667,6 @@ def make_window(folder):
         "history": [folder], "position": Int(0), "selected": Str(""), "picked": set(), "anchor": Str(""),
         "scroll_target": Str(""), "view": Int(view.value), "search": Str(""),
         "show_sidebar": Bool(show_sidebar.value), "bg_open": Bool(False),
-        "path_editing": Bool(False), "path_text": Str(""), "path_edit": {"focus": False, "error": False},
         "focus_zone": Str("content"), "show_dock": Bool(show_dock.value),
         "renaming": Str(""), "integration_note": Str(""), "new_name": Str(""),
         "palette_open": Bool(False), "palette_query": Str(""), "palette_index": Int(0),
@@ -8747,7 +9818,7 @@ def open_path_in_new_tab(path):
         return
     if not path.exists():
         return
-    if not (is_markdown(path) or is_code(path) or is_image(path) or is_pdf(path)):
+    if not viewable(path):
         open_file(str(path))
         tags.opened(path)
         return
@@ -8826,6 +9897,8 @@ def window_frame(ctx):
         rename_dialog()
     if delete_ask["paths"]:
         delete_dialog()
+    if create_ask["file"]:
+        create_dialog()
     if integration_note.value:
         integration_dialog()
     if index_ignore_open.value:
@@ -8873,6 +9946,7 @@ if __name__ == "__main__":
 
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID)
     set_blue_folders(blue_folders.value)  # restore() changes it again when the user chose otherwise
+    set_file_icon("vues", str(Path(__file__).parent / "app_icon" / "vues.svg"))  # the icon of the .vues files, instead of the generic one
     pyegui.preload_markdown_fonts()  # the fonts of the mermaid diagrams, loaded while the window opens
     run_native(
         "Finder",

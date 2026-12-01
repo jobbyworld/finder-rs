@@ -23,6 +23,29 @@ fn set_blue_folders(enabled: bool) {
     icons_set_blue(enabled);
 }
 
+/// A hook for the icon of the files of an extension: the SVG file is shown instead of the icon of the system for these
+/// files, in the file views, the cards and the columns of the views of the database (the icon is drawn in its own
+/// colors). Call it once, before the first frame
+///
+/// Args:
+///     extension (str): the extension, with or without the dot ("vues", ".vues")
+///
+///     svg (str): path of an SVG file, or None to take the hook off
+///
+/// Example::
+///
+///     set_file_icon("vues", "app_icon/vues.svg")
+#[pyfunction]
+#[pyo3(signature = (extension, svg=None))]
+fn set_file_icon(extension: &str, svg: Option<&str>) -> PyResult<()> {
+    let bytes = match svg {
+        Some(path) => Some(std::fs::read(path).map_err(|e| pyo3::exceptions::PyOSError::new_err(format!("{path}: {e}")))?),
+        None => None,
+    };
+    pyegui_core::icons::set_extension_icon(extension, bytes);
+    Ok(())
+}
+
 /// Returns the native icon of a file or folder, as the file manager of the platform shows it,
 /// to draw with image(). Returns None when the platform has no icon to give: draw your own then.
 ///
@@ -52,5 +75,6 @@ unsafe fn file_icon(path: &str, size: f32) -> PyResult<Option<String>> {
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(file_icon, m)?)?;
     m.add_function(wrap_pyfunction!(set_blue_folders, m)?)?;
+    m.add_function(wrap_pyfunction!(set_file_icon, m)?)?;
     Ok(())
 }

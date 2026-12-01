@@ -7,7 +7,7 @@ use eframe::egui;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use pyegui_core::path::{breadcrumb, combo, BreadcrumbOptions, ComboOptions};
+use pyegui_core::path::{begin_edit, breadcrumb, combo, is_editing, BreadcrumbOptions, ComboOptions};
 use crate::{current_ui, kwarg, run_nested_call, UI};
 
 /// The functions called on the mouse events of a path widget, read from its keyword args
@@ -93,6 +93,16 @@ impl<'py> Events<'py> {
 ///
 ///     id (str): id of the breadcrumb, needed if there are several in the same ui
 ///
+///     edit_on_last_click (bool): a click on the last element (the folder or the file itself, shown with the
+///         pointing hand) turns the breadcrumb into a text field with the whole path selected, to type or paste a
+///         path. Enter goes to it if it exists on the disk, a folder or a file (it is returned like a click, and
+///         ``on_click`` is called), a path that does not exist stays in the field in the error color, Escape or a
+///         click elsewhere gives up. The other elements still return their path. The field is drawn by the
+///         breadcrumb, with the width of ``max_width``: the app has nothing to keep. Default is True
+///
+///     edit_button (bool): adds a small "…" button at the end that opens the field too (the old way). Its width
+///         is inside ``max_width``: do not take it off yourself. Default is False
+///
 ///     on_click (callable): called with the path of the element clicked
 ///
 ///     on_double_click (callable): called with the path of the element double clicked (after
@@ -106,15 +116,19 @@ impl<'py> Events<'py> {
 ///     context_menu (callable): called with the path of the element right-clicked, inside a menu:
 ///         build the menu in it, like for file_list_view
 ///
-/// Returns the path clicked during this frame, None otherwise: the return value or on_click,
-/// whichever reads better.
+/// The path may be a file: the last element is the file, a folder before it goes to that folder.
+///
+/// Returns the path clicked or typed during this frame, None otherwise: the return value or on_click,
+/// whichever reads better. The click on the last element that opens the field returns nothing. To know whether
+/// the field is open (to hide a shortcut, say) see `path_breadcrumb_editing`, to open it from a key see
+/// `path_breadcrumb_edit`.
 ///
 /// Example::
 ///
 ///     folder = Str(str(Path.home() / "Documents"))
 ///
 ///     def update_func(ctx):
-///         clicked = path_breadcrumb(folder.value)
+///         clicked = path_breadcrumb(folder.value, max_width=available_width())
 ///         if clicked:
 ///             folder.value = clicked
 ///
@@ -134,11 +148,19 @@ unsafe fn path_breadcrumb(path: PathBuf, kwargs: Option<&Bound<'_, PyDict>>) -> 
         icons: kwarg::<bool>(kwargs, "icons")?.unwrap_or(true),
         max_width: kwarg::<f32>(kwargs, "max_width")?.unwrap_or(f32::INFINITY),
         id: kwarg::<String>(kwargs, "id")?.unwrap_or_default(),
+        edit_on_last_click: kwarg::<bool>(kwargs, "edit_on_last_click")?.unwrap_or(true),
+        edit_button: kwarg::<bool>(kwargs, "edit_button")?.unwrap_or(false),
     };
     let ui = current_ui(&UI)?;
     let out = breadcrumb(ui, &path, &options);
     for (path, response) in &out.hits {
-        events.see(response, path, true);
+        // the click that opens the field is not a click on the path
+        events.see(response, path, !(out.edit_started && response.clicked()));
+    }
+    if let (Some(typed), Some(function)) = (&out.clicked, &events.on_click) {
+        if out.hits.is_empty() {
+            events.calls.push((function.clone(), typed.clone()));
+        }
     }
     events.run(ui)?;
     Ok(out.clicked)
@@ -205,8 +227,44 @@ unsafe fn path_combo(path: PathBuf, kwargs: Option<&Bound<'_, PyDict>>) -> PyRes
     Ok(out.clicked)
 }
 
+/// Opens the text field of a `path_breadcrumb` of the current ui, with the path selected (what a click on its last
+/// element does): for a shortcut such as Cmd+L.
+///
+/// Args:
+///     path (str): the text of the field, usually the path shown
+///
+///     id (str): the ``id`` given to the breadcrumb (default "")
+///
+/// Example::
+///
+///     if key_pressed("Cmd+L"):
+///         path_breadcrumb_edit(current_path)
+#[pyfunction]
+#[pyo3(signature = (path, id=""))]
+unsafe fn path_breadcrumb_edit(path: &str, id: &str) -> PyResult<()> {
+    begin_edit(current_ui(&UI)?, id, path);
+    Ok(())
+}
+
+/// Whether the text field of a `path_breadcrumb` of the current ui is open.
+///
+/// Args:
+///     id (str): the ``id`` given to the breadcrumb (default "")
+///
+/// Example::
+///
+///     if not path_breadcrumb_editing():
+///         show_the_shortcuts()
+#[pyfunction]
+#[pyo3(signature = (id=""))]
+unsafe fn path_breadcrumb_editing(id: &str) -> PyResult<bool> {
+    Ok(is_editing(current_ui(&UI)?, id))
+}
+
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(path_breadcrumb, m)?)?;
     m.add_function(wrap_pyfunction!(path_combo, m)?)?;
+    m.add_function(wrap_pyfunction!(path_breadcrumb_edit, m)?)?;
+    m.add_function(wrap_pyfunction!(path_breadcrumb_editing, m)?)?;
     Ok(())
 }

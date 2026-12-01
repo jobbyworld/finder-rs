@@ -5,6 +5,7 @@
 
 mod actions;
 mod app;
+mod basewrite;
 mod cards;
 mod dock;
 mod glyphs;
@@ -13,6 +14,7 @@ mod indexsearch;
 mod metastore;
 mod metaui;
 mod model;
+mod notelinks;
 mod notes;
 mod openapps;
 mod tagsui;
@@ -23,6 +25,7 @@ mod sqlpane;
 mod terminals;
 mod viewer;
 mod views;
+mod vuesbody;
 
 use eframe::egui;
 
