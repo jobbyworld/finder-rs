@@ -15,10 +15,10 @@ use std::hash::{Hash, Hasher};
 use std::time::{Duration, Instant};
 
 use chrono::NaiveDateTime;
-use egui::{ComboBox, Frame, RichText, ScrollArea, TextEdit, Ui};
+use egui::{Frame, RichText, ScrollArea, TextEdit, Ui};
 
 use crate::base::{self, Base, ViewResult};
-use crate::base_config::{self, menu, ConfigState, ToolbarInput};
+use crate::base_config::{self, menu, ConfigState, MenuCombo, ToolbarInput};
 use crate::base_edit::BaseEdit;
 use crate::meta::{MetaDef, MetaType};
 use crate::tabs::{self, TabViewOptions};
@@ -177,7 +177,7 @@ fn date_fields(v: &Vues, defs: &[MetaDef]) -> Vec<String> {
 fn field_combo(ui: &mut Ui, id: (&str, usize, &str), current: Option<&str>, choices: &[String], v: &Vues, none: Option<&str>) -> Option<Option<String>> {
     let mut picked = None;
     let shown = current.map(|c| v.title_of(c)).or(none.map(str::to_owned)).unwrap_or_default();
-    ComboBox::from_id_salt(id).selected_text(shown).width(170.0).show_ui(ui, |ui| {
+    MenuCombo::new(id).selected_text(shown).width(170.0).show_ui(ui, |ui| {
         ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
             if let Some(n) = none {
                 if ui.selectable_label(current.is_none(), n).clicked() && current.is_some() {
@@ -279,18 +279,18 @@ const SUMMARIES: &[&str] = &["count", "sum", "average", "min", "max", "range", "
 fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: usize, defs: &[MetaDef], tags: &[TagNode], t: &VuesTexts, out: &mut Vec<VuesEdit>) {
     let Some(w) = v.views.get(view) else { return };
     let all = catalog(v, defs);
-    let grid = |ui: &mut Ui, f: &mut dyn FnMut(&mut Ui)| {
-        egui::Grid::new(("vues-settings", view)).num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| f(ui));
+    let grid = |ui: &mut Ui, n: u8, f: &mut dyn FnMut(&mut Ui)| {
+        egui::Grid::new(("vues-settings", view, n)).num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| f(ui));
     };
     match &w.layout {
         Layout::Table(tl) => {
             ui.label(RichText::new(&t.summaries_title).strong());
-            grid(ui, &mut |ui| {
+            grid(ui, 1, &mut |ui| {
                 for id in &tl.order {
                     ui.label(v.title_of(id));
                     let current = tl.summaries.iter().find(|(k, _)| k == id).map(|(_, s)| s.clone());
                     let label = |s: &str| t.summaries.iter().find(|(k, _)| k == s).map_or(s.to_owned(), |(_, l)| l.clone());
-                    ComboBox::from_id_salt(("vues-summary", view, id.as_str())).selected_text(current.as_deref().map(label).unwrap_or_else(|| t.toolbar.none.clone())).show_ui(ui, |ui| {
+                    MenuCombo::new(("vues-summary", view, id.as_str())).selected_text(current.as_deref().map(label).unwrap_or_else(|| t.toolbar.none.clone())).show_ui(ui, |ui| {
                         if ui.selectable_label(current.is_none(), &t.toolbar.none).clicked() && current.is_some() {
                             out.push(VuesEdit::SetSummary { view, id: id.clone(), summary: None });
                         }
@@ -307,7 +307,7 @@ fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: usize, defs:
         Layout::Calendar(c) => {
             let dates = date_fields(v, defs);
             let colors: Vec<String> = defs.iter().filter(|d| d.ty == MetaType::Choice).map(|d| format!("meta.{}", d.name)).chain(v.formulas.iter().map(|(k, _)| format!("formula.{k}"))).collect();
-            grid(ui, &mut |ui| {
+            grid(ui, 2, &mut |ui| {
                 for (key, label, current, choices, none) in [
                     (CalendarKey::Date, &t.date, c.date.as_deref(), &dates, None),
                     (CalendarKey::End, &t.end, c.end.as_deref(), &dates, Some(t.toolbar.none.as_str())),
@@ -355,9 +355,9 @@ fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: usize, defs:
             }
             let current = k.column.as_ref().map(|c| c.to_text());
             let title_of = |key: &str| sources.iter().find(|(s, _)| s == key).map_or_else(|| v.title_of(key), |(_, l)| l.clone());
-            grid(ui, &mut |ui| {
+            grid(ui, 3, &mut |ui| {
                 ui.label(&t.columns_by);
-                ComboBox::from_id_salt(("vues-kanban-col", view)).selected_text(current.as_deref().map(title_of).unwrap_or_default()).width(200.0).show_ui(ui, |ui| {
+                MenuCombo::new(("vues-kanban-col", view)).selected_text(current.as_deref().map(title_of).unwrap_or_default()).width(200.0).show_ui(ui, |ui| {
                     for (s, label) in &sources {
                         if ui.selectable_label(current.as_deref() == Some(s.as_str()), label).clicked() && current.as_deref() != Some(s.as_str()) {
                             out.push(VuesEdit::SetColumnSource { view, source: ColumnSource::parse(s) });
@@ -388,7 +388,7 @@ fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: usize, defs:
                 if ui.checkbox(&mut all_on, &t.all_columns).changed() {
                     out.push(VuesEdit::SetColumns { view, columns: if all_on { None } else { Some(labels.clone()) } });
                 }
-                grid(ui, &mut |ui| {
+                grid(ui, 4, &mut |ui| {
                     for l in &labels {
                         let mut on = k.columns.as_ref().is_none_or(|c| c.iter().any(|x| x.to_lowercase() == l.to_lowercase()));
                         if ui.add_enabled(k.columns.is_some(), egui::Checkbox::new(&mut on, l)).changed() {

@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 use egui::containers::menu::MenuButton;
-use egui::{ComboBox, RichText, ScrollArea, TextEdit, Ui};
+use egui::{RichText, ScrollArea, TextEdit, Ui};
 
 use crate::base::{Base, Filter, SortKey, ViewResult};
 use crate::base_edit::{delete_formula_edits, valid_formula_name, BaseEdit};
@@ -102,13 +102,62 @@ pub fn menu(ui: &mut Ui, title: &str, content: impl FnOnce(&mut Ui)) {
     MenuButton::new(title).config(crate::style::menu_config().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)).ui(ui, content);
 }
 
+/// A list of choices for the content of a menu. egui's `ComboBox` opens its list in a layer of its own, and for the menu
+/// around it a click on a choice is a click elsewhere: the menu closes. This one opens its list in the menu itself, under
+/// its button, and closes it when a choice is clicked; the calls are the ones of `ComboBox`.
+pub struct MenuCombo {
+    id: egui::Id,
+    text: String,
+    width: f32,
+}
+
+impl MenuCombo {
+    pub fn new(id: impl std::hash::Hash + std::fmt::Debug) -> Self {
+        MenuCombo { id: egui::Id::new(id), text: String::new(), width: 160.0 }
+    }
+
+    pub fn selected_text(mut self, text: impl Into<String>) -> Self {
+        self.text = text.into();
+        self
+    }
+
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
+    pub fn show_ui(self, ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+        let id = ui.make_persistent_id(self.id);
+        let open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+        ui.vertical(|ui| {
+            let arrow = if open { "▴" } else { "▾" };
+            let button = ui.add(egui::Button::new(format!("{}  {arrow}", self.text)).min_size(egui::vec2(self.width, 0.0)));
+            if button.clicked() {
+                ui.data_mut(|d| d.insert_temp(id, !open));
+                ui.ctx().request_repaint();
+            }
+            if open {
+                let list = egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.set_min_width(self.width - 14.0);
+                    content(ui);
+                });
+                // a click on a choice closes the list
+                if !button.clicked() && ui.input(|i| i.pointer.any_click()) && list.response.contains_pointer() {
+                    ui.data_mut(|d| d.insert_temp(id, false));
+                    ui.ctx().request_repaint();
+                }
+            }
+        });
+    }
+}
+
 fn error_text(ui: &Ui, text: &str) -> RichText {
     RichText::new(text).color(ui.visuals().error_fg_color)
 }
 
 fn property_combo(ui: &mut Ui, id: egui::Id, current: &str, available: &[String], base: &Base) -> Option<String> {
     let mut picked = None;
-    ComboBox::from_id_salt(id).selected_text(base.title_of(current)).width(160.0).show_ui(ui, |ui| {
+    MenuCombo::new(id).selected_text(base.title_of(current)).width(160.0).show_ui(ui, |ui| {
         ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
             for p in available {
                 if ui.selectable_label(p == current, base.title_of(p)).clicked() && p != current {
@@ -227,7 +276,7 @@ fn sort_menu(ui: &mut Ui, i: &ToolbarInput, out: &mut ToolbarOutput) {
         sort.remove(n);
         changed = true;
     }
-    ComboBox::from_id_salt("base-sort-add").selected_text(&i.texts.add_sort).width(160.0).show_ui(ui, |ui| {
+    MenuCombo::new("base-sort-add").selected_text(&i.texts.add_sort).width(160.0).show_ui(ui, |ui| {
         ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
             for p in &available {
                 if ui.selectable_label(false, i.base.title_of(p)).clicked() {
@@ -249,7 +298,7 @@ fn group_menu(ui: &mut Ui, i: &ToolbarInput, out: &mut ToolbarOutput) {
     ui.horizontal(|ui| {
         let title = current.as_ref().map(|g| i.base.title_of(&g.property)).unwrap_or_else(|| i.texts.none.clone());
         let mut picked: Option<Option<String>> = None;
-        ComboBox::from_id_salt("base-group").selected_text(title).width(160.0).show_ui(ui, |ui| {
+        MenuCombo::new("base-group").selected_text(title).width(160.0).show_ui(ui, |ui| {
             if ui.selectable_label(current.is_none(), &i.texts.none).clicked() && current.is_some() {
                 picked = Some(None);
             }
@@ -319,7 +368,7 @@ fn group_ui(ui: &mut Ui, f: &mut Filter, depth: usize, t: &BaseTexts, id: egui::
     };
     ui.horizontal(|ui| {
         let before = kind;
-        ComboBox::from_id_salt(id.with("kind")).selected_text([&t.all_of, &t.any_of, &t.none_of][kind]).width(120.0).show_ui(ui, |ui| {
+        MenuCombo::new(id.with("kind")).selected_text([&t.all_of, &t.any_of, &t.none_of][kind]).width(120.0).show_ui(ui, |ui| {
             ui.selectable_value(&mut kind, 0, &t.all_of);
             ui.selectable_value(&mut kind, 1, &t.any_of);
             ui.selectable_value(&mut kind, 2, &t.none_of);
