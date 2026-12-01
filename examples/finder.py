@@ -6826,6 +6826,24 @@ def new_folder():
     start_rename(target)
 
 
+def can_make_vault():
+    """the target folder is in no Obsidian vault yet (neither it nor a folder above holds a .obsidian)"""
+    return frontmatter_vault(str(target_directory() / "x")) is None
+
+
+def make_vault():
+    """makes the target folder (the selected one, or the current one) an Obsidian vault: an empty .obsidian folder,
+    the only thing the notes and the bases look for (links, embeds and bases then see the whole tree)"""
+    folder = target_directory()
+    try:
+        (folder / ".obsidian").mkdir()
+    except OSError as error:
+        print(f"make_vault: {folder}: {error}", file=sys.stderr)
+        return
+    note["indexes"].clear()  # an index of this folder made before was not a vault: it only held its direct files
+    refresh(folder)
+
+
 def trash_windows(paths):
     """sends the items to the Recycle Bin (SHFileOperation with FOF_ALLOWUNDO), so they can be restored"""
     import ctypes
@@ -7778,6 +7796,14 @@ ACTIONS = [
         None,
         lambda: True,  # while one runs, the new one waits in the queue
         index_folder_action,
+    ),
+    (
+        "Outils",
+        "Créer un coffre Obsidian",
+        "folder-plus",
+        None,
+        can_make_vault,
+        make_vault,
     ),
     (
         "Outils",

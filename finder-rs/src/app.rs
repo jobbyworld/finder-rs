@@ -1431,6 +1431,17 @@ impl FinderApp {
         }
     }
 
+    /// Makes `folder` an Obsidian vault: an empty `.obsidian` folder, the only thing the notes and the bases look for
+    /// (links, embeds and bases then see the whole tree instead of the files of the folder only)
+    pub fn make_vault(&mut self, folder: &Path) {
+        if let Err(e) = std::fs::create_dir(folder.join(".obsidian")) {
+            self.notice = Some(format!("Impossible de créer le coffre: {e}"));
+            return;
+        }
+        // an index of this folder made before was not a vault (its direct files only): walk it again now
+        crate::notelinks::refresh(&folder.join("x"), &self.core);
+    }
+
     /// A new folder in the current folder holding the selected items, then its renaming starts
     pub fn group_selection(&mut self) {
         let paths = self.selected_paths();
