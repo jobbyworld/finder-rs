@@ -15,7 +15,7 @@ expression language, so that the parser, the line-by-line edit and the toolbar c
 | an edit writes | the note | the database (`meta_values` with `source = 'user'`, or `items` for the tags), never a file |
 | views | `table`, `cards`, `list` | `table`, `calendar`, `kanban` |
 
-The model, the reading, the line-by-line edit and the check of the file are in `core/src/vues.rs` (`Vues::parse`, `apply` of `VuesEdit`, `validate`), the query in `core/src/vues_query.rs` (§ 8). The views and the apps are not done yet.
+The model, the reading, the line-by-line edit and the check of the file are in `core/src/vues.rs` (`Vues::parse`, `apply` of `VuesEdit`, `validate`), the query in `core/src/vues_query.rs` (§ 8), the table view in `core/src/vues_table.rs` (§ 6.1), the kanban in `core/src/kanban.rs` (the board) and `core/src/vues_kanban.rs` (§ 6.3), the calendar in `core/src/calendar.rs` and `core/src/vues_calendar.rs` (§ 6.2), the file drawn whole (tabs, toolbar) in `core/src/vues_view.rs` (§ 10). The Python bindings and the apps are not done yet.
 
 ## 1. The file
 
@@ -188,8 +188,12 @@ Every view has:
 | `pinned` | `0` | number of columns pinned on the left |
 | `summaries` | | field id to `count`, `sum`, `average`, `min`, `max`, `range`, `empty`, `filled`, shown at the bottom |
 
-A cell of an editable field (§ 4.1) is edited in place with the editor of its type (the ones of the meta
-properties).
+A cell of a `meta.*` field is edited in place with the editor of its type: a text or a number typed in the cell
+(an empty text removes the own value, a text that is not a number or not an option is refused with the reason), a
+bool by its box, a date by its picker, a choice by the list of its options (boxes for a `multiple` one). A new label
+typed in an open list adds the option. The tags are not edited in the table yet. A change of the width, of the sort
+(a click on a title), of the order or of the pinned columns is written back into the file when the mouse is
+released.
 
 ### 6.2 `calendar`
 
@@ -215,8 +219,12 @@ properties).
 | `color` | none | a `choice` field: the color of its option; or a `formula` giving `#rrggbb` |
 | `fields` | `[]` | fields shown under the title (in `week` and `agenda`) |
 
-Dragging an event to another day writes `date` (and moves `end` by the same number of days) when they are editable
-`meta.*` fields; otherwise the event cannot be dragged. A click selects the path, a double click opens it.
+Dragging an event to another day writes `date` (and moves `end` by the same number of days) when they are `meta.*`
+properties of type date; otherwise (a date of the index or of the PDF, a formula) the event is shown and cannot be
+dragged. An event of several days is taken by any of its days and moves by the gap between that day and the day it
+is dropped on. A click selects the path, a double click opens it. The header goes to the previous or next month (or
+week), back to today, and changes the mode, which is written back into the file (`mode`). `color` is a choice (the
+color of its option) or a field or formula that gives `#rrggbb`. An `end` before `date` is left out.
 
 ### 6.3 `kanban`
 
@@ -241,13 +249,19 @@ Dragging an event to another day writes `date` (and moves `end` by the same numb
 | `showEmpty` | `true` | a column *Sans valeur* for the rows with no value |
 | `card.title` | `file.basename` | |
 | `card.fields` | `[]` | fields shown on the card |
-| `card.cover` | none | `thumbnail` (the image or first page of a PDF) |
+| `card.cover` | none | `thumbnail`: the image of an image file (the first page of a PDF is not drawn yet) |
 | `wipLimit` | | column label to a number: the header turns to the error color above it |
+
+*Sans valeur* is the first column. A label of `columns` is matched with the options case ignored; a label that is
+not an option is left out. A row whose value is an option that is not shown is not drawn.
 
 Moving a card to another column writes the value of `column`: the option id in `meta_values` (`source = 'user'`), or
 for `tags.children(...)` the child tag replaces the other children of that parent in the own tags. Moving to
-*Sans valeur* removes the own value. A `multiple` choice cannot make columns (the view says so). The order of the
-cards inside a column comes from `sort` and is not stored: a card cannot be dropped between two others.
+*Sans valeur* removes the own value. A card that is in its column by a value or a tag inherited from a folder can be
+moved (its own value is written), but moving it to *Sans valeur* leaves it where it is: the inherited value stays. A
+`multiple` choice, a field that is not a choice or a parent tag that does not exist cannot make columns (the view
+says so). The order of the cards inside a column comes from `sort` and is not stored: a card cannot be dropped
+between two others.
 
 ## 7. Grouping (version 1.1)
 
@@ -301,7 +315,26 @@ watcher says a root changed.
 | `calendar` without `date`, `kanban` without `column` | the tab shows what is missing and a button to choose it |
 | root that does not exist | ignored, listed in the toolbar |
 
-## 10. Complete example
+## 10. The view of a file
+
+`vues_view` draws a `.vues`: one tab per view (`name`) and a "+" that adds a table, then the toolbar of the active
+view, the count of its rows, the warnings of the file and the errors of the query, then the view. The toolbar is the
+one of the Bases with the menus of the `.vues` first:
+
+| Menu | What it changes |
+|---|---|
+| Cible | `target.roots` (a folder added or removed), `kind`, `recursive`, `limit` |
+| Réglages | a table: its `summaries`; a calendar: `date`, `end`, `title`, `color`, `mode`, `weekStart`, `fields`; a kanban: `column` (a single choice or the children of a tag), the columns shown, `showEmpty`, `card.cover`, `card.title`, `card.fields`, `wipLimit` |
+| Propriétés | the columns of a table (`order`), not shown for a calendar or a kanban |
+| Trier | `sort` |
+| Filtres | the filters of the view, and the ones of all the views (`target.filters`) |
+| Formules | `formulas`, with a preview on the first rows; a formula renamed is renamed everywhere in the file |
+| Vue | `name`, `type` (Tableau, Calendrier, Kanban), `limit`, duplicate, new, delete |
+
+There is no Grouper menu: `groupBy` is for version 1.1. A file of a newer version is drawn read only. Every change is
+returned as a `VuesEdit` for `vues::apply` and shows at once; a change of view tells the app to build the query again.
+
+## 11. Complete example
 
 See [examples/vues/projets.vues](../examples/vues/projets.vues) and
 [examples/vues/factures.vues](../examples/vues/factures.vues).

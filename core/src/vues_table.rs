@@ -1,0 +1,949 @@
+//! The table view of a `.vues` (see `docs/vues-format.md`, § 6.1): the rows of [`crate::vues_query`] drawn with the
+//! data grid of [`crate::grid`], one column per field of `order`, the widths of `columnSize`, the columns pinned at
+//! the left, a line of `summaries` under the grid.
+//!
+//! [`table_view`] **writes nothing**. It returns what the person did ([`TableOutput`]):
+//!
+//! - the cells edited ([`CellEdit`]: the path, the meta property, its new value in the stored form of `meta_values`,
+//!   or None to remove the own value), for the app to write in `tags.db`. Only the `meta.*` fields can be edited: a
+//!   text or a number in the cell, a bool by its box, a date by its picker, a choice by the list of its options. An
+//!   edit gives a change only when the value differs from the one shown: never at the first frame, never from a
+//!   redraw. A text that is not a value of the type is [`Rejected`] with the reason, in French;
+//! - the changes of the configuration ([`VuesEdit`]): a width changed, a column moved or pinned, a click on a title
+//!   that sorts, for the app to apply to the text of the file with [`crate::vues::apply`]. They are given when the
+//!   mouse is released, once;
+//! - the paths opened (double click, Enter) and the selection.
+//!
+//! The rows come from [`crate::vues_query::Query::finish`], already filtered, sorted and cut: the grid keeps their
+//! order. The texts of the cells are computed again only when [`TableInput::version`] changes.
+
+use std::collections::HashMap;
+
+use chrono::{Datelike, NaiveDate, NaiveDateTime};
+use egui::{Align2, Frame, Sense, TextStyle, Ui};
+
+use crate::base::SortKey;
+use crate::base_expr::V;
+use crate::columns::{DataType, HeaderOptions};
+use crate::grid::{self, GridColumn, GridOptions, GridRow, GridState};
+use crate::meta::{self, MetaDef, MetaType};
+use crate::vues::{field, Field, Layout, Vues, VuesEdit};
+use crate::vues_query::{Evaluator, RowData};
+
+/// The texts of the view, in French by default
+#[derive(Clone, Debug)]
+pub struct VuesTexts {
+    pub empty: String,
+    pub yes: String,
+    pub no: String,
+    pub none: String,
+    pub not_a_number: String,
+    pub not_a_date: String,
+    pub not_an_option: String,
+    pub not_editable: String,
+    pub unknown_property: String,
+    /// the column of the cards without a value (kanban)
+    pub no_value: String,
+    /// a kanban without `column`
+    pub no_column: String,
+    /// `{name}`: a multiple choice cannot make the columns of a kanban
+    pub multiple_columns: String,
+    /// `{name}`: the field of the columns is not a choice
+    pub not_a_choice: String,
+    /// `{name}`: the parent tag of `tags.children` does not exist
+    pub unknown_tag: String,
+    /// a calendar without `date`
+    pub no_date: String,
+    /// `{count}`: the rows without a date (calendar)
+    pub undated: String,
+    pub calendar: crate::calendar::CalendarTexts,
+    /// the toolbar shared with the bases (sort, filters, formulas, view)
+    pub toolbar: crate::base_view::BaseTexts,
+    /// the types of the views, as (type, label)
+    pub kinds: Vec<(String, String)>,
+    pub target: String,
+    pub roots: String,
+    pub add_root_hint: String,
+    pub whole_base: String,
+    pub kind_files: String,
+    pub kind_folders: String,
+    pub kind_all: String,
+    pub recursive: String,
+    pub target_limit: String,
+    pub settings: String,
+    pub date: String,
+    pub end: String,
+    pub title: String,
+    pub color: String,
+    pub mode: String,
+    pub week_start: String,
+    pub monday: String,
+    pub sunday: String,
+    pub fields: String,
+    pub columns_by: String,
+    /// `{name}`: the columns made by the children of a tag
+    pub tag_children: String,
+    pub shown_columns: String,
+    pub all_columns: String,
+    pub show_empty: String,
+    pub cover: String,
+    pub wip: String,
+    pub summaries_title: String,
+    /// `{n}`: the rows of the view
+    pub count: String,
+    /// the file is of a newer version
+    pub read_only: String,
+    /// `{count}` and `{total}`: what the limit of the view left out
+    pub more: String,
+    /// the names of the summaries
+    pub summaries: Vec<(String, String)>,
+}
+
+impl Default for VuesTexts {
+    fn default() -> Self {
+        let s = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+        VuesTexts {
+            empty: "Aucun élément".into(),
+            yes: "Oui".into(),
+            no: "Non".into(),
+            none: "(aucune)".into(),
+            not_a_number: "« {text} » n’est pas un nombre".into(),
+            not_a_date: "« {text} » n’est pas une date".into(),
+            not_an_option: "« {text} » n’est pas une option de {name}".into(),
+            not_editable: "cette cellule ne se modifie pas".into(),
+            unknown_property: "propriété inconnue".into(),
+            no_value: "Sans valeur".into(),
+            no_column: "Choisissez la propriété des colonnes (column)".into(),
+            multiple_columns: "« {name} » est un choix multiple : il ne fait pas de colonnes".into(),
+            not_a_choice: "« {name} » n’est pas une liste de choix".into(),
+            unknown_tag: "le tag « {name} » n’existe pas".into(),
+            no_date: "Choisissez le champ de la date (date)".into(),
+            undated: "{count} sans date".into(),
+            calendar: Default::default(),
+            toolbar: crate::base_view::BaseTexts::french(),
+            kinds: vec![s("table", "Tableau"), s("calendar", "Calendrier"), s("kanban", "Kanban")],
+            target: "Cible".into(),
+            roots: "Dossiers".into(),
+            add_root_hint: "Ajouter un dossier (chemin)".into(),
+            whole_base: "Toute la base".into(),
+            kind_files: "Fichiers".into(),
+            kind_folders: "Dossiers".into(),
+            kind_all: "Tout".into(),
+            recursive: "Avec les sous-dossiers".into(),
+            target_limit: "Au plus".into(),
+            settings: "Réglages".into(),
+            date: "Date".into(),
+            end: "Fin".into(),
+            title: "Titre".into(),
+            color: "Couleur".into(),
+            mode: "Affichage".into(),
+            week_start: "La semaine commence le".into(),
+            monday: "lundi".into(),
+            sunday: "dimanche".into(),
+            fields: "Champs".into(),
+            columns_by: "Colonnes".into(),
+            tag_children: "Tags enfants de {name}".into(),
+            shown_columns: "Colonnes affichées".into(),
+            all_columns: "Toutes".into(),
+            show_empty: "Colonne « Sans valeur »".into(),
+            cover: "Vignette des images".into(),
+            wip: "Limite".into(),
+            summaries_title: "Résumés".into(),
+            count: "{n} éléments".into(),
+            read_only: "Fichier d’une version plus récente : lecture seule".into(),
+            more: "{count} sur {total} affichés".into(),
+            summaries: vec![
+                s("count", "Nombre"),
+                s("sum", "Somme"),
+                s("average", "Moyenne"),
+                s("min", "Min"),
+                s("max", "Max"),
+                s("range", "Étendue"),
+                s("empty", "Vides"),
+                s("filled", "Remplis"),
+            ],
+        }
+    }
+}
+
+/// A meta property of a row that the person edited
+#[derive(Clone, PartialEq, Debug)]
+pub struct CellEdit {
+    /// the stored path of the row
+    pub path: String,
+    pub def_id: i64,
+    pub name: String,
+    /// the stored form (`meta_values.value`); None removes the own value
+    pub value: Option<String>,
+    /// the definition with an option added (a new label typed in an open list): the app saves it first
+    pub new_def: Option<MetaDef>,
+}
+
+/// A text typed in a cell that is not a value of its type
+#[derive(Clone, PartialEq, Debug)]
+pub struct Rejected {
+    pub path: String,
+    pub field: String,
+    pub text: String,
+    pub reason: String,
+}
+
+#[derive(Default, Debug)]
+pub struct TableOutput {
+    pub edits: Vec<CellEdit>,
+    pub rejected: Vec<Rejected>,
+    pub config: Vec<VuesEdit>,
+    /// the paths double clicked or opened with Enter
+    pub opened: Vec<String>,
+    /// the selection, when it changed
+    pub selection: Option<Vec<String>>,
+}
+
+/// What the table draws
+pub struct TableInput<'a> {
+    pub vues: &'a Vues,
+    pub view: usize,
+    /// the rows of `Query::finish`
+    pub rows: &'a [RowData],
+    /// how many rows before the limit of the view (`Finished::total`)
+    pub total: usize,
+    pub ev: &'a Evaluator,
+    pub defs: &'a [MetaDef],
+    /// changes when the rows or the definitions change: the texts of the cells are computed again
+    pub version: u64,
+    pub now: NaiveDateTime,
+    /// the cells of the meta properties can be edited (false for a file of a newer version)
+    pub editable: bool,
+    /// tells the views of a ui apart
+    pub id: &'a str,
+    pub max_height: Option<f32>,
+    pub texts: &'a VuesTexts,
+}
+
+/// How a cell is edited
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum EditKind {
+    None,
+    /// typed in the cell (a text, a number)
+    Text,
+    Bool,
+    Date,
+    Choice { multiple: bool },
+}
+
+/// What the table knows of a column
+#[derive(Clone, Debug)]
+pub struct ColumnSpec {
+    pub id: String,
+    pub title: String,
+    pub ty: DataType,
+    pub edit: EditKind,
+    /// the index of the meta property in the definitions
+    pub def: Option<usize>,
+    /// a `meta.*` that is not in the definitions
+    pub unknown: bool,
+    pub format: Option<String>,
+}
+
+fn def_index(defs: &[MetaDef], name: &str) -> Option<usize> {
+    defs.iter().position(|d| d.name == name).or_else(|| defs.iter().position(|d| d.name.to_lowercase() == name.to_lowercase()))
+}
+
+/// The column of a field id
+pub fn column_spec(vues: &Vues, id: &str, defs: &[MetaDef]) -> ColumnSpec {
+    let mut spec = ColumnSpec { id: id.to_owned(), title: vues.title_of(id), ty: DataType::Text, edit: EditKind::None, def: None, unknown: false, format: vues.format_of(id).map(str::to_owned) };
+    match field(id) {
+        Field::Meta(name) => match def_index(defs, &name) {
+            Some(i) => {
+                spec.def = Some(i);
+                let d = &defs[i];
+                spec.ty = match d.ty {
+                    MetaType::Number => DataType::Number,
+                    MetaType::Date => DataType::Date,
+                    _ => DataType::Text,
+                };
+                spec.edit = match d.ty {
+                    MetaType::Text | MetaType::LongText | MetaType::Number => EditKind::Text,
+                    MetaType::Bool => EditKind::Bool,
+                    MetaType::Date => EditKind::Date,
+                    MetaType::Choice => EditKind::Choice { multiple: d.is_multiple() },
+                    MetaType::Formula => EditKind::None,
+                };
+            }
+            None => spec.unknown = true,
+        },
+        Field::File(n) if matches!(n.as_str(), "size" | "openCount") => spec.ty = DataType::Number,
+        Field::File(n) if matches!(n.as_str(), "mtime" | "lastOpened") => spec.ty = DataType::Date,
+        Field::Pdf(n) if n == "pages" => spec.ty = DataType::Number,
+        Field::Pdf(n) if matches!(n.as_str(), "created" | "modified") => spec.ty = DataType::Date,
+        _ => {}
+    }
+    spec
+}
+
+fn number_text(n: f64) -> String {
+    if n.fract() == 0.0 && n.abs() < 1e15 {
+        format!("{}", n as i64)
+    } else {
+        let s = format!("{n:.2}");
+        s.trim_end_matches('0').trim_end_matches('.').to_owned()
+    }
+}
+
+/// The text of a value in a cell. `format`: `size`, `date`, `datetime`, `relative`, `raw` (see the specification)
+pub fn cell_text(v: &V, format: Option<&str>, now: NaiveDateTime, texts: &VuesTexts) -> String {
+    match (v, format) {
+        (V::Null, _) => String::new(),
+        (V::Num(n), Some("size")) => crate::files::human_size(n.max(0.0) as u64),
+        (V::Num(n), _) => number_text(*n),
+        (V::Bool(b), _) => if *b { texts.yes.clone() } else { texts.no.clone() },
+        (V::Date(d, _), Some("relative")) => crate::human_date::human_ago(*d, now),
+        (V::Date(d, _), Some("date")) => d.format("%d/%m/%Y").to_string(),
+        (V::Date(d, _), Some("datetime")) => d.format("%d/%m/%Y %H:%M").to_string(),
+        (V::Date(d, true), _) => d.format("%d/%m/%Y %H:%M").to_string(),
+        (V::Date(d, false), _) => d.format("%d/%m/%Y").to_string(),
+        (V::List(items), _) => items.iter().map(|i| cell_text(i, format, now, texts)).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", "),
+        (other, _) => other.show(),
+    }
+}
+
+pub(crate) fn fill(template: &str, pairs: &[(&str, &str)]) -> String {
+    let mut s = template.to_owned();
+    for (k, v) in pairs {
+        s = s.replace(&format!("{{{k}}}"), v);
+    }
+    s
+}
+
+/// The stored value of a text typed in a cell of a meta property: Ok(None) removes the own value (an empty text),
+/// Err says why the text is not a value of the type. A new label of an open list is added to `def`.
+pub fn stored_from_text(def: &mut MetaDef, text: &str, today: NaiveDate, texts: &VuesTexts) -> Result<Option<String>, String> {
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    let name = def.name.clone();
+    match meta::parse_input(def, text, today) {
+        Some(v) => Ok(Some(v)),
+        None => Err(fill(
+            match def.ty {
+                MetaType::Number => &texts.not_a_number,
+                MetaType::Date => &texts.not_a_date,
+                MetaType::Choice => &texts.not_an_option,
+                _ => &texts.not_editable,
+            },
+            &[("text", text.trim()), ("name", &name)],
+        )),
+    }
+}
+
+/// The text of a summary over the values of a column (None for a name that is not known)
+pub fn summary(name: &str, values: &[V], format: Option<&str>, now: NaiveDateTime, texts: &VuesTexts) -> Option<String> {
+    let filled: Vec<&V> = values.iter().filter(|v| base_is_filled(v)).collect();
+    let nums: Vec<f64> = filled
+        .iter()
+        .filter_map(|v| match v {
+            V::Num(n) => Some(*n),
+            _ => None,
+        })
+        .collect();
+    let dates: Vec<&V> = filled.iter().copied().filter(|v| matches!(v, V::Date(..))).collect();
+    let show_num = |n: f64| cell_text(&V::Num(n), format, now, texts);
+    let min_max = |max: bool| -> Option<String> {
+        if !nums.is_empty() {
+            let n = nums.iter().copied().fold(if max { f64::MIN } else { f64::MAX }, if max { f64::max } else { f64::min });
+            return Some(show_num(n));
+        }
+        let mut d = dates.clone();
+        d.sort_by(|a, b| crate::base_expr::sort_order(a, b));
+        (if max { d.last() } else { d.first() }).map(|v| cell_text(v, format, now, texts))
+    };
+    Some(match name {
+        "count" => values.len().to_string(),
+        "empty" => (values.len() - filled.len()).to_string(),
+        "filled" => filled.len().to_string(),
+        "sum" => show_num(nums.iter().sum()),
+        "average" => {
+            if nums.is_empty() {
+                String::new()
+            } else {
+                show_num(nums.iter().sum::<f64>() / nums.len() as f64)
+            }
+        }
+        "min" => min_max(false).unwrap_or_default(),
+        "max" => min_max(true).unwrap_or_default(),
+        "range" => match (min_max(false), min_max(true)) {
+            (Some(a), Some(b)) if a == b => a,
+            (Some(a), Some(b)) => format!("{a} – {b}"),
+            _ => String::new(),
+        },
+        _ => return None,
+    })
+}
+
+fn base_is_filled(v: &V) -> bool {
+    match v {
+        V::Null => false,
+        V::Str(s) => !s.is_empty(),
+        V::List(l) => !l.is_empty(),
+        _ => true,
+    }
+}
+
+// ---- the state
+
+/// The choice list open under a cell
+#[derive(Clone, Debug)]
+struct ChoiceEditor {
+    row: String,
+    column: usize,
+    anchor: egui::Rect,
+    fresh: bool,
+}
+
+/// What the configuration of the grid was when it was last told
+#[derive(Clone, PartialEq, Debug, Default)]
+struct Snapshot {
+    widths: Vec<(String, f32)>,
+    sort: Option<(String, bool)>,
+    order: Vec<String>,
+    pinned: Vec<String>,
+}
+
+/// The state of a table: the grid (selection, widths...), the cells computed, the list open
+#[derive(Default)]
+pub struct TableState {
+    grid: GridState,
+    /// (version, view) of the cells computed
+    computed: Option<(u64, usize)>,
+    /// the values and the texts of the cells, by row then column
+    values: Vec<Vec<Result<V, String>>>,
+    texts: Vec<Vec<String>>,
+    specs: Vec<ColumnSpec>,
+    editor: Option<ChoiceEditor>,
+    told: Option<(usize, Snapshot)>,
+    /// the cells the person changed, shown at once until the next version of the rows
+    shown: HashMap<(String, usize), (V, String)>,
+}
+
+impl TableState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The ids of the rows selected
+    pub fn selected(&self) -> &[String] {
+        &self.grid.selected
+    }
+}
+
+fn snapshot(grid: &GridState, keys: &[String]) -> Snapshot {
+    let mut widths: Vec<(String, f32)> = grid.columns.widths.iter().map(|(k, w)| (k.clone(), w.round())).collect();
+    widths.sort_by(|a, b| a.0.cmp(&b.0));
+    Snapshot {
+        widths,
+        sort: (!grid.columns.sort_key.is_empty()).then(|| (grid.columns.sort_key.clone(), grid.columns.ascending)),
+        order: grid.columns.ordered(keys),
+        pinned: grid.columns.pinned_left.clone(),
+    }
+}
+
+/// The edits of the configuration between two snapshots of the grid
+fn config_edits(view: usize, before: &Snapshot, after: &Snapshot) -> Vec<VuesEdit> {
+    let mut out = vec![];
+    for (k, w) in &after.widths {
+        if !before.widths.iter().any(|(k2, w2)| k2 == k && w2 == w) {
+            out.push(VuesEdit::SetColumnSize { view, id: k.clone(), width: Some(*w) });
+        }
+    }
+    if after.sort != before.sort {
+        let sort = after.sort.as_ref().map(|(k, asc)| vec![SortKey { property: k.clone(), descending: !asc }]).unwrap_or_default();
+        out.push(VuesEdit::SetSort { view, sort });
+    }
+    if after.pinned != before.pinned || after.order != before.order {
+        let mut order = after.pinned.clone();
+        order.extend(after.order.iter().filter(|k| !after.pinned.contains(k)).cloned());
+        if order != before.order {
+            out.push(VuesEdit::SetOrder { view, order });
+        }
+        if after.pinned.len() != before.pinned.len() {
+            out.push(VuesEdit::SetPinned { view, pinned: after.pinned.len() });
+        }
+    }
+    out
+}
+
+fn compute(state: &mut TableState, input: &TableInput, order: &[String]) {
+    state.specs = order.iter().map(|id| column_spec(input.vues, id, input.defs)).collect();
+    state.values = vec![];
+    state.texts = vec![];
+    for row in input.rows {
+        let note = input.ev.note(row);
+        let mut values = vec![];
+        let mut texts = vec![];
+        for spec in &state.specs {
+            let v = if spec.unknown { Ok(V::Null) } else { input.ev.value(&note, &spec.id) };
+            texts.push(match &v {
+                Ok(v) => cell_text(v, spec.format.as_deref(), input.now, input.texts),
+                Err(e) => format!("⚠ {e}"),
+            });
+            values.push(v);
+        }
+        state.values.push(values);
+        state.texts.push(texts);
+    }
+    state.shown.clear();
+    state.computed = Some((input.version, input.view));
+}
+
+/// Draws the table view. See the module
+pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> TableOutput {
+    let mut out = TableOutput::default();
+    let Some(view) = input.vues.views.get(input.view) else { return out };
+    let layout = match &view.layout {
+        Layout::Table(t) => t.clone(),
+        _ => Default::default(),
+    };
+    let order: Vec<String> = if layout.order.is_empty() { vec!["file.name".into()] } else { layout.order.clone() };
+    if state.computed != Some((input.version, input.view)) || state.specs.len() != order.len() || state.specs.iter().zip(&order).any(|(s, k)| s.id != *k) {
+        compute(state, input, &order);
+    }
+    // the grid starts from the file: widths, sort, pinned columns (once per view)
+    if state.told.as_ref().map(|t| t.0) != Some(input.view) {
+        state.grid = GridState::new("");
+        state.grid.columns.widths.clear();
+        if let Some(k) = view.sort.first() {
+            state.grid.columns.sort_key = k.property.clone();
+            state.grid.columns.ascending = !k.descending;
+        }
+        state.grid.columns.order = order.clone();
+        state.grid.columns.pinned_left = order.iter().take(layout.pinned).cloned().collect();
+        for (k, w) in &layout.column_size {
+            state.grid.columns.widths.insert(k.clone(), *w);
+        }
+        state.editor = None;
+        let snap = snapshot(&state.grid, &order);
+        state.told = Some((input.view, snap));
+    }
+
+    let columns: Vec<GridColumn> = state
+        .specs
+        .iter()
+        .map(|s| {
+            let mut g = GridColumn::new(&s.id, &s.title);
+            g.ty = s.ty;
+            g.editable = input.editable && s.edit == EditKind::Text;
+            g.custom = true;
+            g
+        })
+        .collect();
+    let rows: Vec<GridRow> = input
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(r, row)| {
+            let cells = (0..order.len()).map(|c| state.shown.get(&(row.path.clone(), c)).map_or_else(|| state.texts[r][c].clone(), |s| s.1.clone())).collect();
+            GridRow { id: row.path.clone(), cells, ..Default::default() }
+        })
+        .collect();
+    let options = GridOptions {
+        header: HeaderOptions { resizable: true, pinnable: true, reorderable: true, filterable: false, drag_out: false, grow_left: false, tinted: false, settings: false },
+        multi_select: true,
+        sortable: true,
+        keep_order: true,
+        id: format!("{}-{}", input.id, input.view),
+        max_height: input.max_height,
+        ..Default::default()
+    };
+
+    if input.rows.is_empty() {
+        ui.weak(&input.texts.empty);
+    }
+    let index: HashMap<&str, usize> = input.rows.iter().enumerate().map(|(i, r)| (r.path.as_str(), i)).collect();
+    let mut pending: Vec<(String, usize, Option<String>, V)> = vec![];
+    let mut open_editor: Option<(String, usize, egui::Rect)> = None;
+    let specs = state.specs.clone();
+    let values = &state.values;
+    let shown = &state.shown;
+    let texts = input.texts;
+    let error_color = ui.visuals().error_fg_color;
+    let mut cell = |ui: &mut Ui, row: &GridRow, column: &GridColumn, rect: egui::Rect| -> bool {
+        let Some(c) = specs.iter().position(|s| s.id == column.key) else { return false };
+        let Some(&r) = index.get(row.id.as_str()) else { return false };
+        let spec = &specs[c];
+        let current = shown.get(&(row.id.clone(), c)).map(|s| s.0.clone()).or_else(|| values[r][c].as_ref().ok().cloned());
+        let text = row.cells.get(c).map_or("", |s| s.as_str());
+        let painter = ui.painter().with_clip_rect(rect);
+        let at = egui::pos2(rect.left() + 8.0, rect.center().y);
+        if values[r][c].is_err() || spec.unknown {
+            let t = if spec.unknown { texts.unknown_property.as_str() } else { text };
+            painter.text(at, Align2::LEFT_CENTER, t, TextStyle::Body.resolve(ui.style()), if spec.unknown { ui.visuals().weak_text_color() } else { error_color });
+            return true;
+        }
+        if !input.editable {
+            return false;
+        }
+        let Some(def) = spec.def.map(|i| &input.defs[i]) else { return false };
+        match spec.edit {
+            EditKind::Bool => {
+                let mut checked = matches!(current, Some(V::Bool(true)));
+                let h = ui.spacing().interact_size.y.min(rect.height());
+                let spot = egui::Rect::from_min_size(egui::pos2(rect.left() + 8.0, rect.center().y - h / 2.0), egui::vec2(h, h));
+                if ui.put(spot, egui::Checkbox::without_text(&mut checked)).changed() {
+                    pending.push((row.id.clone(), c, Some(if checked { "1" } else { "0" }.into()), V::Bool(checked)));
+                }
+                true
+            }
+            EditKind::Date => {
+                let day = match &current {
+                    Some(V::Date(d, _)) => d.date(),
+                    _ => input.now.date(),
+                };
+                let mut picked = jiff::civil::Date::new(day.year() as i16, day.month() as i8, day.day() as i8).unwrap_or_default();
+                let spot = rect.shrink2(egui::vec2(4.0, 1.0));
+                let salt = format!("vues-date-{}-{c}", row.id);
+                let r = ui.put(spot, egui_extras::DatePickerButton::new(&mut picked).id_salt(&salt).show_icon(false).format("%d/%m/%Y"));
+                if r.changed() {
+                    if let Some(d) = NaiveDate::from_ymd_opt(picked.year() as i32, picked.month() as u32, picked.day() as u32) {
+                        let naive = d.and_hms_opt(0, 0, 0).unwrap_or_default();
+                        pending.push((row.id.clone(), c, Some(naive.and_utc().timestamp().to_string()), V::Date(naive, false)));
+                    }
+                }
+                true
+            }
+            EditKind::Choice { .. } => {
+                let resp = ui.interact(rect, egui::Id::unique(("vues-choice-cell", &row.id, c)), Sense::click());
+                if resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                if resp.clicked() {
+                    open_editor = Some((row.id.clone(), c, rect));
+                }
+                // the chips of the options, in their color
+                let mut x = rect.left() + 6.0;
+                let labels: Vec<String> = match &current {
+                    Some(V::Str(s)) => vec![s.clone()],
+                    Some(V::List(l)) => l.iter().map(|v| v.show()).collect(),
+                    _ => vec![],
+                };
+                let font = TextStyle::Small.resolve(ui.style());
+                for l in labels {
+                    // the colors of the chips of the tags; an option without a color has the gray of the meta pane
+                    let color = def.config.options.iter().find(|o| o.label == l).and_then(|o| egui::Color32::from_hex(&o.color).ok()).unwrap_or(egui::Color32::from_gray(150));
+                    let colors = crate::tags::chip_colors(color, ui.visuals().dark_mode, false);
+                    let galley = painter.layout_no_wrap(l, font.clone(), colors.text);
+                    let chip = egui::Rect::from_min_size(egui::pos2(x, rect.center().y - galley.size().y / 2.0 - 2.0), galley.size() + egui::vec2(12.0, 4.0));
+                    painter.rect(chip, chip.height() / 2.0, colors.fill, egui::Stroke::new(1.2, colors.edge), egui::StrokeKind::Inside);
+                    painter.galley(chip.min + egui::vec2(6.0, 2.0), galley, colors.text);
+                    x = chip.right() + 4.0;
+                }
+                true
+            }
+            _ => false,
+        }
+    };
+    let before = state.told.as_ref().map(|t| t.1.clone()).unwrap_or_default();
+    let grid_out = grid::show(ui, &mut state.grid, &columns, &rows, &options, &mut cell, &mut |_, _| {});
+    drop(cell);
+
+    for (row, c, stored, v) in pending {
+        push(state, input, &row, c, stored, v, None, &mut out);
+    }
+    if let Some((row, column, anchor)) = open_editor {
+        state.editor = Some(ChoiceEditor { row, column, anchor, fresh: true });
+    }
+    choice_editor(ui, state, input, &mut out);
+
+    if let Some((row, key, text)) = grid_out.edited {
+        if let Some(c) = state.specs.iter().position(|s| s.id == key) {
+            match state.specs[c].def {
+                Some(i) if input.editable => {
+                    let mut def = input.defs[i].clone();
+                    match stored_from_text(&mut def, &text, input.now.date(), input.texts) {
+                        Ok(stored) => {
+                            let v = stored.as_deref().map_or(V::Null, |s| crate::vues_query::meta_value(&def, s));
+                            let new_def = (def.config != input.defs[i].config).then_some(def);
+                            push(state, input, &row, c, stored, v, new_def, &mut out);
+                        }
+                        Err(reason) => out.rejected.push(Rejected { path: row, field: key, text, reason }),
+                    }
+                }
+                _ => out.rejected.push(Rejected { path: row, field: key, text, reason: input.texts.not_editable.clone() }),
+            }
+        }
+    }
+    out.opened = grid_out.activated.clone();
+    if grid_out.selection_changed {
+        out.selection = Some(state.grid.selected.clone());
+    }
+
+    // the configuration: told when the mouse is released
+    let now = snapshot(&state.grid, &order);
+    if now != before && !ui.input(|i| i.pointer.any_down()) {
+        out.config = config_edits(input.view, &before, &now);
+        state.told = Some((input.view, now));
+    }
+
+    draw_summaries(ui, state, input, &layout.summaries);
+    if input.total > input.rows.len() {
+        ui.weak(fill(&input.texts.more, &[("count", &input.rows.len().to_string()), ("total", &input.total.to_string())]));
+    }
+    out
+}
+
+/// A new value of a cell: a change if it is not the value shown
+#[allow(clippy::too_many_arguments)]
+fn push(state: &mut TableState, input: &TableInput, row: &str, c: usize, stored: Option<String>, v: V, new_def: Option<MetaDef>, out: &mut TableOutput) {
+    let Some(i) = state.specs.get(c).and_then(|s| s.def) else { return };
+    let Some(r) = input.rows.iter().position(|x| x.path == row) else { return };
+    let current = state.shown.get(&(row.to_owned(), c)).map(|s| s.0.clone()).or_else(|| state.values[r][c].as_ref().ok().cloned()).unwrap_or(V::Null);
+    let def = &input.defs[i];
+    let current_stored = stored_of(def, &current);
+    if current_stored == stored && new_def.is_none() {
+        return;
+    }
+    let text = cell_text(&v, state.specs[c].format.as_deref(), input.now, input.texts);
+    state.shown.insert((row.to_owned(), c), (v, text));
+    out.edits.push(CellEdit { path: row.to_owned(), def_id: def.id, name: def.name.clone(), value: stored, new_def });
+}
+
+/// The stored form of a value shown (to tell whether an edit changes it)
+fn stored_of(def: &MetaDef, v: &V) -> Option<String> {
+    match (def.ty, v) {
+        (_, V::Null) => None,
+        (MetaType::Number, V::Num(n)) => Some(n.to_string()),
+        (MetaType::Bool, V::Bool(b)) => Some(if *b { "1" } else { "0" }.into()),
+        (MetaType::Date, V::Date(d, _)) => Some(d.and_utc().timestamp().to_string()),
+        (MetaType::Choice, V::Str(l)) => def.config.find(l).map(|id| meta::encode_ids(&[id], def.is_multiple())),
+        (MetaType::Choice, V::List(l)) => {
+            let ids: Vec<i64> = l.iter().filter_map(|x| def.config.find(&x.show())).collect();
+            (!ids.is_empty()).then(|| meta::encode_ids(&ids, true))
+        }
+        (_, V::Str(s)) => Some(s.clone()),
+        (_, other) => Some(other.show()),
+    }
+}
+
+/// The options of the choice of the cell that was clicked, in a popup under it
+fn choice_editor(ui: &mut Ui, state: &mut TableState, input: &TableInput, out: &mut TableOutput) {
+    let Some(ed) = state.editor.clone() else { return };
+    let (Some(r), Some(def)) = (input.rows.iter().position(|x| x.path == ed.row), state.specs.get(ed.column).and_then(|s| s.def).map(|i| &input.defs[i])) else {
+        state.editor = None;
+        return;
+    };
+    let current = state.shown.get(&(ed.row.clone(), ed.column)).map(|s| s.0.clone()).or_else(|| state.values[r][ed.column].as_ref().ok().cloned()).unwrap_or(V::Null);
+    let mut ids: Vec<i64> = match &current {
+        V::Str(l) => def.config.find(l).into_iter().collect(),
+        V::List(l) => l.iter().filter_map(|x| def.config.find(&x.show())).collect(),
+        _ => vec![],
+    };
+    let multiple = def.is_multiple();
+    let mut changed = false;
+    let mut close = false;
+    let id = egui::Id::unique(("pyegui-vues-choice", input.id, input.view));
+    let area = egui::Area::new(id).order(egui::Order::Foreground).fixed_pos(ed.anchor.left_bottom()).constrain(true).show(ui.ctx(), |ui| {
+        Frame::popup(ui.style()).show(ui, |ui| {
+            ui.set_min_width(ed.anchor.width().max(160.0));
+            if !multiple && ui.selectable_label(ids.is_empty(), &input.texts.none).clicked() {
+                changed = !ids.is_empty();
+                ids.clear();
+                close = true;
+            }
+            for o in &def.config.options {
+                let on = ids.contains(&o.id);
+                if multiple {
+                    let mut b = on;
+                    if ui.checkbox(&mut b, &o.label).changed() {
+                        if b {
+                            ids.push(o.id);
+                        } else {
+                            ids.retain(|i| *i != o.id);
+                        }
+                        changed = true;
+                    }
+                } else if ui.selectable_label(on, &o.label).clicked() {
+                    changed = !on;
+                    ids = vec![o.id];
+                    close = true;
+                }
+            }
+        });
+    });
+    let inside = ui.ctx().pointer_interact_pos().is_some_and(|p| area.response.rect.contains(p));
+    let outside = ui.input(|i| i.pointer.any_pressed()) && !ed.fresh && !inside;
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) || outside || close {
+        state.editor = None;
+    } else if let Some(e) = state.editor.as_mut() {
+        e.fresh = false;
+    }
+    if changed {
+        let stored = (!ids.is_empty()).then(|| meta::encode_ids(&ids, multiple));
+        let v = stored.as_deref().map_or(V::Null, |s| crate::vues_query::meta_value(def, s));
+        push(state, input, &ed.row.clone(), ed.column, stored, v, None, out);
+    }
+}
+
+fn draw_summaries(ui: &mut Ui, state: &TableState, input: &TableInput, summaries: &[(String, String)]) {
+    if summaries.is_empty() || input.rows.is_empty() {
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        for (id, name) in summaries {
+            let Some(c) = state.specs.iter().position(|s| s.id == *id) else { continue };
+            let values: Vec<V> = (0..input.rows.len()).map(|r| state.shown.get(&(input.rows[r].path.clone(), c)).map(|s| s.0.clone()).unwrap_or_else(|| state.values[r][c].clone().unwrap_or(V::Null))).collect();
+            let Some(text) = summary(name, &values, state.specs[c].format.as_deref(), input.now, input.texts) else { continue };
+            let label = input.texts.summaries.iter().find(|(k, _)| k == name).map_or(name.as_str(), |(_, l)| l.as_str());
+            ui.weak(format!("{} · {label} :", state.specs[c].title));
+            ui.label(text);
+            ui.add_space(12.0);
+        }
+    });
+}
+
+// ---- tests
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::meta::{ChoiceOption, Config, ListMode};
+    use crate::vues_query::{Ctx, TagNode};
+    use std::path::Path;
+
+    fn defs() -> Vec<MetaDef> {
+        let d = |id, name: &str, ty, config| MetaDef { id, name: name.into(), ty, description: String::new(), config };
+        let opt = |id, label: &str| ChoiceOption { id, label: label.into(), color: "#3366cc".into() };
+        vec![
+            d(1, "Statut", MetaType::Choice, Config { options: vec![opt(1, "À faire"), opt(2, "Fini")], next_id: 3, ..Default::default() }),
+            d(2, "Montant", MetaType::Number, Config::default()),
+            d(3, "Payée", MetaType::Bool, Config::default()),
+            d(4, "Échéance", MetaType::Date, Config::default()),
+            d(5, "Thèmes", MetaType::Choice, Config { multiple: true, mode: ListMode::Open, options: vec![opt(1, "Rouge")], next_id: 2, ..Default::default() }),
+        ]
+    }
+
+    fn now() -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(2025, 12, 1).unwrap().and_hms_opt(10, 0, 0).unwrap()
+    }
+
+    #[test]
+    fn columns_texts_and_stored_values() {
+        let v = Vues::parse("version: 1\nproperties:\n  file.size: {displayName: Taille, format: size}\nviews:\n  - type: table\n    order: [file.name, file.size, meta.Statut, Montant, pdf.pages, meta.X]\n").unwrap();
+        let d = defs();
+        let specs: Vec<ColumnSpec> = ["file.name", "file.size", "meta.Statut", "Montant", "pdf.pages", "meta.X", "Thèmes"].iter().map(|id| column_spec(&v, id, &d)).collect();
+        assert_eq!(specs[1].title, "Taille");
+        assert_eq!(specs[1].ty, DataType::Number);
+        assert_eq!(specs[0].edit, EditKind::None);
+        assert_eq!(specs[2].edit, EditKind::Choice { multiple: false });
+        assert_eq!(specs[3].edit, EditKind::Text);
+        assert!(specs[5].unknown);
+        assert_eq!(specs[6].edit, EditKind::Choice { multiple: true });
+        let t = VuesTexts::default();
+        assert_eq!(cell_text(&V::Num(12000.0), Some("size"), now(), &t), "12.0 KB");
+        assert_eq!(cell_text(&V::Num(2.50), None, now(), &t), "2.5");
+        assert_eq!(cell_text(&V::Num(3.0), None, now(), &t), "3");
+        assert_eq!(cell_text(&V::Bool(true), None, now(), &t), "Oui");
+        let day = NaiveDate::from_ymd_opt(2025, 12, 15).unwrap().and_hms_opt(0, 0, 0).unwrap();
+        assert_eq!(cell_text(&V::Date(day, false), None, now(), &t), "15/12/2025");
+        assert_eq!(cell_text(&V::List(vec![V::Str("a".into()), V::Null, V::Str("b".into())]), None, now(), &t), "a, b");
+        let mut num = d[1].clone();
+        assert_eq!(stored_from_text(&mut num, "12,5", now().date(), &t), Ok(Some("12.5".into())));
+        assert_eq!(stored_from_text(&mut num, " ", now().date(), &t), Ok(None));
+        assert_eq!(stored_from_text(&mut num, "abc", now().date(), &t), Err("« abc » n’est pas un nombre".into()));
+        let mut choice = d[0].clone();
+        assert_eq!(stored_from_text(&mut choice, "fini", now().date(), &t), Ok(Some("2".into())));
+        assert!(stored_from_text(&mut choice, "Autre", now().date(), &t).unwrap_err().contains("Statut"));
+        let mut open = d[4].clone();
+        assert_eq!(stored_from_text(&mut open, "Vert", now().date(), &t), Ok(Some("[2]".into())));
+        assert_eq!(open.config.options.len(), 2);
+        assert_eq!(stored_of(&d[0], &V::Str("Fini".into())), Some("2".into()));
+        assert_eq!(stored_of(&d[4], &V::List(vec![V::Str("Rouge".into())])), Some("[1]".into()));
+        assert_eq!(stored_of(&d[2], &V::Bool(false)), Some("0".into()));
+        assert_eq!(stored_of(&d[3], &V::Date(day, false)), Some(day.and_utc().timestamp().to_string()));
+    }
+
+    #[test]
+    fn summaries() {
+        let t = VuesTexts::default();
+        let vals = vec![V::Num(10.0), V::Null, V::Num(30.0), V::Str(String::new())];
+        assert_eq!(summary("count", &vals, None, now(), &t).unwrap(), "4");
+        assert_eq!(summary("empty", &vals, None, now(), &t).unwrap(), "2");
+        assert_eq!(summary("filled", &vals, None, now(), &t).unwrap(), "2");
+        assert_eq!(summary("sum", &vals, None, now(), &t).unwrap(), "40");
+        assert_eq!(summary("average", &vals, None, now(), &t).unwrap(), "20");
+        assert_eq!(summary("range", &vals, None, now(), &t).unwrap(), "10 – 30");
+        assert_eq!(summary("sum", &[V::Num(1500.0), V::Num(500.0)], Some("size"), now(), &t).unwrap(), "2.0 KB");
+        let d = |y, m, dd| V::Date(NaiveDate::from_ymd_opt(y, m, dd).unwrap().and_hms_opt(0, 0, 0).unwrap(), false);
+        assert_eq!(summary("min", &[d(2025, 3, 1), d(2024, 1, 2)], None, now(), &t).unwrap(), "02/01/2024");
+        assert_eq!(summary("nope", &vals, None, now(), &t), None);
+    }
+
+    #[test]
+    fn config_edits_between_snapshots() {
+        let s = |widths: Vec<(&str, f32)>, sort: Option<(&str, bool)>, order: Vec<&str>, pinned: Vec<&str>| Snapshot {
+            widths: widths.into_iter().map(|(k, w)| (k.to_owned(), w)).collect(),
+            sort: sort.map(|(k, a)| (k.to_owned(), a)),
+            order: order.into_iter().map(str::to_owned).collect(),
+            pinned: pinned.into_iter().map(str::to_owned).collect(),
+        };
+        let a = s(vec![("file.name", 280.0)], None, vec!["file.name", "meta.A", "meta.B"], vec![]);
+        assert!(config_edits(0, &a, &a).is_empty());
+        let b = s(vec![("file.name", 280.0), ("meta.A", 90.0)], Some(("meta.A", false)), vec!["file.name", "meta.A", "meta.B"], vec![]);
+        assert_eq!(
+            config_edits(2, &a, &b),
+            [VuesEdit::SetColumnSize { view: 2, id: "meta.A".into(), width: Some(90.0) }, VuesEdit::SetSort { view: 2, sort: vec![SortKey { property: "meta.A".into(), descending: true }] }]
+        );
+        let c = s(vec![("file.name", 280.0)], None, vec!["file.name", "meta.A", "meta.B"], vec!["meta.B"]);
+        assert_eq!(config_edits(0, &a, &c), [VuesEdit::SetOrder { view: 0, order: vec!["meta.B".into(), "file.name".into(), "meta.A".into()] }, VuesEdit::SetPinned { view: 0, pinned: 1 }]);
+    }
+
+    fn row(path: &str, metas: Vec<(&str, V)>) -> RowData {
+        RowData { path: path.into(), name: path.rsplit('/').next().unwrap().into(), parent: "/r".into(), size: Some(100), metas: metas.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(), ..Default::default() }
+    }
+
+    fn frame(ctx: &egui::Context, state: &mut TableState, input: &TableInput, time: f64, events: Vec<egui::Event>) -> TableOutput {
+        let mut out = TableOutput::default();
+        let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 500.0))), events, time: Some(time), ..Default::default() };
+        let mut output = ctx.run_ui(raw, |ui| {
+            out = table_view(ui, state, input);
+        });
+        output.textures_delta.clear();
+        out
+    }
+
+    #[test]
+    fn draws_without_changes_and_edits_a_number() {
+        let v = Vues::parse("version: 1\nviews:\n  - type: table\n    order: [file.name, Montant, Statut, Payée, Échéance, Thèmes]\n    summaries: {Montant: sum}\n    columnSize: {file.name: 200}\n    pinned: 1\n").unwrap();
+        let d = defs();
+        let tags: Vec<TagNode> = vec![];
+        let ctx_q = Ctx { file: Path::new("/r/t.vues"), roots: vec!["/r".into()], sep: '/', fold_paths: false, defs: &d, tags: &tags, now: now(), force_residual: false };
+        let ev = Evaluator::new(&v, &ctx_q);
+        let rows = vec![row("/r/a.pdf", vec![("Montant", V::Num(12.0)), ("Statut", V::Str("Fini".into())), ("Payée", V::Bool(true))]), row("/r/b.pdf", vec![("Montant", V::Null)])];
+        let texts = VuesTexts::default();
+        let input = TableInput { vues: &v, view: 0, rows: &rows, total: 2, ev: &ev, defs: &d, version: 1, now: now(), editable: true, id: "t", max_height: None, texts: &texts };
+        let ctx = egui::Context::default();
+        let mut state = TableState::new();
+        for n in 0..4 {
+            let out = frame(&ctx, &mut state, &input, n as f64 * 0.1, vec![]);
+            assert!(out.edits.is_empty() && out.config.is_empty() && out.rejected.is_empty() && out.opened.is_empty(), "{out:?}");
+        }
+        assert_eq!(state.texts[0], ["a.pdf", "12", "Fini", "Oui", "", ""]);
+        assert_eq!(state.grid.columns.pinned_left, ["file.name"]);
+        assert_eq!(state.grid.columns.widths.get("file.name"), Some(&200.0));
+        // a text typed in the cell of a number: as if the grid gave it
+        let mut out = TableOutput::default();
+        push(&mut state, &input, "/r/b.pdf", 1, Some("7".into()), V::Num(7.0), None, &mut out);
+        assert_eq!(out.edits, [CellEdit { path: "/r/b.pdf".into(), def_id: 2, name: "Montant".into(), value: Some("7".into()), new_def: None }]);
+        // the same value again: nothing
+        let mut out = TableOutput::default();
+        push(&mut state, &input, "/r/b.pdf", 1, Some("7".into()), V::Num(7.0), None, &mut out);
+        assert!(out.edits.is_empty());
+        let mut out = TableOutput::default();
+        push(&mut state, &input, "/r/a.pdf", 2, Some("2".into()), V::Str("Fini".into()), None, &mut out);
+        assert!(out.edits.is_empty(), "Fini is already the value");
+        let out = frame(&ctx, &mut state, &input, 1.0, vec![]);
+        assert!(out.edits.is_empty() && out.config.is_empty());
+        // a new version of the rows forgets what was shown
+        let input2 = TableInput { version: 2, ..input };
+        frame(&ctx, &mut state, &input2, 1.1, vec![]);
+        assert!(state.shown.is_empty());
+    }
+}

@@ -228,6 +228,70 @@ impl Default for BaseTexts {
     }
 }
 
+impl BaseTexts {
+    /// The texts in French (the ones of the Finder)
+    pub fn french() -> Self {
+        BaseTexts {
+            loading: "Lecture des notes…".into(),
+            no_rows: "Aucune note ne correspond".into(),
+            foreign_view: "Vue de type {kind}, affichée en tableau".into(),
+            empty_group: "(vide)".into(),
+            count: "{n} notes".into(),
+            excluded: "{n} notes écartées par un filtre en erreur".into(),
+            properties: "Propriétés".into(),
+            sort: "Trier".into(),
+            group: "Grouper".into(),
+            filters: "Filtres".into(),
+            formulas: "Formules".into(),
+            view_options: "Vue".into(),
+            new_note: "Nouvelle note".into(),
+            new_note_hint: "Nom de la note".into(),
+            invalid_note_name: "Nom de note invalide".into(),
+            create: "Créer".into(),
+            cancel: "Annuler".into(),
+            add: "Ajouter".into(),
+            remove: "Retirer".into(),
+            hide: "Masquer".into(),
+            add_property: "Ajouter une propriété".into(),
+            add_sort: "Ajouter un tri".into(),
+            ascending: "Croissant".into(),
+            descending: "Décroissant".into(),
+            none: "Aucun".into(),
+            all_of: "Toutes les conditions".into(),
+            any_of: "Au moins une condition".into(),
+            none_of: "Aucune des conditions".into(),
+            condition_hint: "Expression, ex. status == \"todo\"".into(),
+            add_condition: "Ajouter une condition".into(),
+            add_group: "Ajouter un groupe".into(),
+            view_filters: "Filtres de cette vue".into(),
+            global_filters: "Filtres de toutes les vues".into(),
+            show_column: "Afficher la colonne".into(),
+            invalid_name: "Nom invalide".into(),
+            name_exists: "Ce nom existe déjà".into(),
+            delete_formula: "Supprimer la formule".into(),
+            add_formula: "Ajouter une formule".into(),
+            formula_name_hint: "Nom".into(),
+            formula_expr_hint: "Formule".into(),
+            preview_busy: "Calcul…".into(),
+            view_name: "Nom de la vue".into(),
+            view_type: "Type".into(),
+            type_table: "Tableau".into(),
+            type_cards: "Cartes".into(),
+            type_list: "Liste".into(),
+            limit: "Limite".into(),
+            no_limit: "Sans limite".into(),
+            duplicate: "Dupliquer".into(),
+            copy_suffix: " (copie)".into(),
+            new_view: "Nouvelle vue".into(),
+            new_view_name: "Vue".into(),
+            delete_view: "Supprimer la vue".into(),
+            confirm_delete: "Supprimer ?".into(),
+            add_item_hint: "Ajouter…".into(),
+            remove_item: "Retirer".into(),
+        }
+    }
+}
+
 /// What [`base_view`] takes
 #[derive(Clone, Debug)]
 pub struct BaseViewOptions {
@@ -557,7 +621,7 @@ fn draw_view(ui: &mut Ui, state: &mut BaseViewState, base: &Arc<Base>, base_path
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| base::preview_formula(base, expr, &paths, 3, this, index, &mut guard, chrono::Local::now().naive_local())));
             Some(r.unwrap_or_else(|_| Err("internal error while evaluating the formula".to_owned())))
         };
-        let input = ToolbarInput { base, view: view_ix, result: shown.as_deref(), texts: &o.texts, can_create: o.editable, epoch: epoch.finish() };
+        let input = ToolbarInput::new(base, view_ix, shown.as_deref(), &o.texts, o.editable, epoch.finish());
         let tb = base_config::toolbar(ui, &mut state.cfg, &input, &mut preview);
         if !tb.edits.is_empty() {
             apply_config(state, ui.ctx(), base, tb.edits, out);

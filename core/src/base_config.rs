@@ -74,6 +74,19 @@ pub struct ToolbarInput<'a> {
     pub can_create: bool,
     /// changes when the formulas or the notes shown change: the previews are made again
     pub epoch: u64,
+    /// the types a view can have, as (type, label); None: table, cards and list of the texts
+    pub kinds: Option<&'a [(String, String)]>,
+    /// the menu of the group is shown
+    pub group: bool,
+    /// the menu of the columns (`order`) is shown
+    pub columns: bool,
+}
+
+impl<'a> ToolbarInput<'a> {
+    /// The toolbar of a base: the three types of Obsidian, every menu
+    pub fn new(base: &'a Base, view: usize, result: Option<&'a ViewResult>, texts: &'a BaseTexts, can_create: bool, epoch: u64) -> Self {
+        ToolbarInput { base, view, result, texts, can_create, epoch, kinds: None, group: true, columns: true }
+    }
 }
 
 /// What the toolbar gives back
@@ -84,7 +97,8 @@ pub struct ToolbarOutput {
     pub create: Option<String>,
 }
 
-fn menu(ui: &mut Ui, title: &str, content: impl FnOnce(&mut Ui)) {
+/// A menu of the toolbar (a button that opens a popup)
+pub fn menu(ui: &mut Ui, title: &str, content: impl FnOnce(&mut Ui)) {
     MenuButton::new(title).config(crate::style::menu_config().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)).ui(ui, content);
 }
 
@@ -558,9 +572,10 @@ fn view_menu(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, out: &mut Too
     });
     ui.horizontal(|ui| {
         ui.label(&t.view_type);
-        for (kind, label) in [("table", &t.type_table), ("cards", &t.type_cards), ("list", &t.type_list)] {
-            if ui.selectable_label(view.kind == kind, label).clicked() && view.kind != kind {
-                out.edits.push(BaseEdit::SetViewType { view: i.view, kind: kind.to_owned() });
+        let default_kinds = [("table".to_owned(), t.type_table.clone()), ("cards".to_owned(), t.type_cards.clone()), ("list".to_owned(), t.type_list.clone())];
+        for (kind, label) in i.kinds.unwrap_or(&default_kinds) {
+            if ui.selectable_label(view.kind == *kind, label).clicked() && view.kind != *kind {
+                out.edits.push(BaseEdit::SetViewType { view: i.view, kind: kind.clone() });
             }
         }
     });
@@ -608,13 +623,24 @@ fn view_menu(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, out: &mut Too
 
 /// Draws the toolbar. `preview` evaluates a formula on the first notes of the view (None while the notes are busy)
 pub fn toolbar(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, preview: &mut dyn FnMut(&str) -> Option<Result<Vec<(String, Result<String, String>)>, String>>) -> ToolbarOutput {
+    toolbar_with(ui, cfg, i, preview, &mut |_| {})
+}
+
+/// The toolbar with menus of the caller drawn first, in the same row (the `.vues` add the target and the settings of
+/// a calendar or a kanban)
+pub fn toolbar_with(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, preview: &mut dyn FnMut(&str) -> Option<Result<Vec<(String, Result<String, String>)>, String>>, leading: &mut dyn FnMut(&mut Ui)) -> ToolbarOutput {
     let mut out = ToolbarOutput::default();
     let t = i.texts;
     cfg.previewed = false;
     ui.horizontal_wrapped(|ui| {
-        menu(ui, &t.properties, |ui| columns_menu(ui, cfg, i, &mut out));
+        leading(ui);
+        if i.columns {
+            menu(ui, &t.properties, |ui| columns_menu(ui, cfg, i, &mut out));
+        }
         menu(ui, &t.sort, |ui| sort_menu(ui, i, &mut out));
-        menu(ui, &t.group, |ui| group_menu(ui, i, &mut out));
+        if i.group {
+            menu(ui, &t.group, |ui| group_menu(ui, i, &mut out));
+        }
         menu(ui, &t.filters, |ui| filters_menu(ui, cfg, i, &mut out));
         menu(ui, &t.formulas, |ui| formulas_menu(ui, cfg, i, preview, &mut out));
         menu(ui, &t.view_options, |ui| view_menu(ui, cfg, i, &mut out));

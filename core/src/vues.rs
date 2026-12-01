@@ -628,6 +628,8 @@ pub enum VuesEdit {
     SetDisplayName { id: String, name: Option<String> },
     /// adds or changes a formula; None deletes it
     SetFormula { name: String, expr: Option<String> },
+    /// renames a formula and every `formula.<from>` of the file (views, target, other formulas, properties)
+    RenameFormula { from: String, to: String },
     // table
     /// the columns (an empty list forgets `order`: the names are shown)
     SetOrder { view: usize, order: Vec<String> },
@@ -783,6 +785,18 @@ fn apply_one(doc: &mut Doc, edit: &VuesEdit) -> Result<(), EditError> {
         E::SetViewType { view, kind } => base_edit::apply_one(doc, &BaseEdit::SetViewType { view: *view, kind: kind.clone() }),
         E::SetDisplayName { id, name } => base_edit::set_display_name(doc, id, name.as_deref()),
         E::SetFormula { name, expr } => base_edit::apply_one(doc, &BaseEdit::SetFormula { name: name.clone(), expr: expr.clone() }),
+        E::RenameFormula { from, to } => {
+            if !base_edit::valid_formula_name(to) {
+                return Err(EditError::InvalidName(to.clone()));
+            }
+            base_edit::rename_formula_text(doc, from, to)?;
+            // the places that name it, read from the model (the expressions are often between quotes in the YAML)
+            let model = Vues::parse(&doc.text()).map_err(EditError::Invalid)?;
+            for e in rename_refs(&model, from, to) {
+                apply_one(doc, &e)?;
+            }
+            Ok(())
+        }
         E::SetOrder { view, order } => base_edit::apply_one(doc, &BaseEdit::SetOrder { view: *view, order: order.clone() }),
         E::SetColumnSize { view, id, width } => {
             let model = Vues::parse(&doc.text()).map_err(EditError::Invalid)?;
@@ -839,6 +853,73 @@ fn apply_one(doc: &mut Doc, edit: &VuesEdit) -> Result<(), EditError> {
             set_map_entry(doc, *view, "wipLimit", pairs, column, limit.map(|n| n.to_string()))
         }
     }
+}
+
+/// The edits that make every `formula.<from>` of the model name `formula.<to>` (the formula itself is renamed already)
+fn rename_refs(m: &Vues, from: &str, to: &str) -> Vec<VuesEdit> {
+    let (old, new) = (format!("formula.{from}"), format!("formula.{to}"));
+    let fix = |s: &str| base_edit::replace_word(s, &old, &new);
+    let fix_id = |s: &str| if s == old { new.clone() } else { s.to_owned() };
+    let fix_ids = |v: &[String]| v.iter().map(|s| fix_id(s)).collect::<Vec<_>>();
+    let fix_key = |k: &SortKey| SortKey { property: fix_id(&k.property), descending: k.descending };
+    let mut out = vec![];
+    for (name, expr) in &m.formulas {
+        if fix(expr) != *expr {
+            out.push(VuesEdit::SetFormula { name: name.clone(), expr: Some(fix(expr)) });
+        }
+    }
+    if let Some(f) = &m.target.filters {
+        let g = base_edit::map_filter(f, &fix);
+        if g != *f {
+            out.push(VuesEdit::SetTargetFilters { filters: Some(g) });
+        }
+    }
+    for (view, v) in m.views.iter().enumerate() {
+        if let Some(f) = &v.filters {
+            let g = base_edit::map_filter(f, &fix);
+            if g != *f {
+                out.push(VuesEdit::SetViewFilters { view, filters: Some(g) });
+            }
+        }
+        let sort: Vec<SortKey> = v.sort.iter().map(fix_key).collect();
+        if sort != v.sort {
+            out.push(VuesEdit::SetSort { view, sort });
+        }
+        if let Some(g) = &v.group_by {
+            if g.property == old {
+                out.push(VuesEdit::SetGroup { view, group: Some(fix_key(g)) });
+            }
+        }
+        match &v.layout {
+            Layout::Table(t) => {
+                if t.order.contains(&old) {
+                    out.push(VuesEdit::SetOrder { view, order: fix_ids(&t.order) });
+                }
+            }
+            Layout::Calendar(c) => {
+                for (key, value) in [(CalendarKey::Date, &c.date), (CalendarKey::End, &c.end), (CalendarKey::Color, &c.color), (CalendarKey::Title, &Some(c.title.clone()))] {
+                    if value.as_deref() == Some(old.as_str()) {
+                        out.push(VuesEdit::SetCalendarField { view, key, field: Some(new.clone()) });
+                    }
+                }
+                if c.fields.contains(&old) {
+                    out.push(VuesEdit::SetCalendarFields { view, fields: fix_ids(&c.fields) });
+                }
+            }
+            Layout::Kanban(k) => {
+                if k.column == Some(ColumnSource::Field(old.clone())) {
+                    out.push(VuesEdit::SetColumnSource { view, source: Some(ColumnSource::Field(new.clone())) });
+                }
+                if k.card.title == old {
+                    out.push(VuesEdit::SetCardTitle { view, title: Some(new.clone()) });
+                }
+                if k.card.fields.contains(&old) {
+                    out.push(VuesEdit::SetCardFields { view, fields: fix_ids(&k.card.fields) });
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Applies the edits to the text of a `.vues`, one after the other, and gives the new text. Only the lines of what
@@ -1145,6 +1226,19 @@ mod tests {
         let (o, m) = edit(&text, VuesEdit::SetFormula { name: "age".into(), expr: Some("today() - file.mtime".into()) });
         check(&o);
         assert_eq!(m.formulas.len(), 2);
+    }
+
+    #[test]
+    fn a_formula_is_renamed_everywhere() {
+        let text = "version: 1\ntarget:\n  filters: 'formula.ret == \"x\"'\nformulas:\n  ret: 'today()'\n  other: 'formula.ret + formula.retard'\nproperties:\n  formula.ret: {displayName: R}\nviews:\n  - type: calendar\n    date: formula.ret\n  - type: table\n    order: [file.name, formula.ret]\n";
+        let (o, m) = edit(text, VuesEdit::RenameFormula { from: "ret".into(), to: "echeance".into() });
+        assert!(!o.contains("formula.ret ") && !o.contains("formula.ret]") && o.contains("formula.retard"), "{o}");
+        assert_eq!(m.formulas.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["echeance", "other"]);
+        assert_eq!(m.title_of("formula.echeance"), "R");
+        assert_eq!(calendar(&m.views[0]).date.as_deref(), Some("formula.echeance"));
+        assert_eq!(table(&m.views[1]).order, ["file.name", "formula.echeance"]);
+        assert_eq!(m.target.filters, Some(Filter::Expr("formula.echeance == \"x\"".into())));
+        assert!(apply(text, &[VuesEdit::RenameFormula { from: "ret".into(), to: "1x".into() }]).is_err());
     }
 
     #[test]

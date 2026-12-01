@@ -187,7 +187,7 @@ impl Base {
 
 /// `s` with the identifier `old` (that is not followed by a letter, a digit or `_`) replaced, except inside a text
 /// between quotes (`"formula.a"` is a text, not a reference)
-fn replace_word(s: &str, old: &str, new: &str) -> String {
+pub(crate) fn replace_word(s: &str, old: &str, new: &str) -> String {
     let mut out = String::new();
     let mut quote: Option<char> = None;
     let mut i = 0;
@@ -228,7 +228,7 @@ fn replace_word(s: &str, old: &str, new: &str) -> String {
     out
 }
 
-fn map_filter(f: &Filter, fix: &dyn Fn(&str) -> String) -> Filter {
+pub(crate) fn map_filter(f: &Filter, fix: &dyn Fn(&str) -> String) -> Filter {
     match f {
         Filter::Expr(s) => Filter::Expr(fix(s)),
         Filter::And(v) => Filter::And(v.iter().map(|c| map_filter(c, fix)).collect()),
@@ -740,7 +740,7 @@ pub(crate) fn set_display_name(doc: &mut Doc, id: &str, name: Option<&str>) -> R
     Ok(())
 }
 
-fn rename_formula_text(doc: &mut Doc, from: &str, to: &str) -> Result<(), EditError> {
+pub(crate) fn rename_formula_text(doc: &mut Doc, from: &str, to: &str) -> Result<(), EditError> {
     let span = top(doc, "formulas").ok_or_else(|| EditError::Missing(from.into()))?;
     let col = children_col(doc, &span, 2);
     let c = find_key(doc, span.start + 1, span.end, col, from).ok_or_else(|| EditError::Missing(from.into()))?;

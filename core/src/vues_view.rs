@@ -1,0 +1,638 @@
+//! A `.vues` file drawn whole (see `docs/vues-format.md`): one tab per view and a "+" that adds one, above the active
+//! view a toolbar (the target, the settings of the type of the view, and the menus shared with the bases: columns,
+//! sort, filters, formulas, view), the errors of the query, then the table ([`crate::vues_table`]), the calendar
+//! ([`crate::vues_calendar`]) or the kanban ([`crate::vues_kanban`]).
+//!
+//! [`vues_view`] **writes nothing**. It returns the changes of the file ([`VuesEdit`], for
+//! [`crate::vues::apply`] on the text the app gave), the cells and the tags changed in the views, the paths opened, and
+//! the view shown: when [`VuesViewOutput::view_changed`] is true, or when the file changed, the app builds the query of
+//! the view again ([`crate::vues_query::compile`]) and gives its rows. A change of the configuration shows at once (the
+//! view draws the file as edited) until the app gives the text it wrote, or for eight seconds.
+
+use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::time::{Duration, Instant};
+
+use chrono::NaiveDateTime;
+use egui::{ComboBox, Frame, RichText, ScrollArea, TextEdit, Ui};
+
+use crate::base::{self, Base, ViewResult};
+use crate::base_config::{self, menu, ConfigState, ToolbarInput};
+use crate::base_edit::BaseEdit;
+use crate::meta::{MetaDef, MetaType};
+use crate::tabs::{self, TabViewOptions};
+use crate::vues::{self, CalendarKey, CalendarMode, ColumnSource, Layout, TargetKind, Vues, VuesEdit, KNOWN_FIELDS};
+use crate::vues_calendar::{self, CalendarInput, CalendarViewState};
+use crate::vues_kanban::{self, KanbanInput, KanbanViewState, TagMove};
+use crate::vues_query::{Evaluator, RowData, TagNode};
+use crate::vues_table::{self, cell_text, fill, CellEdit, Rejected, TableInput, TableState, VuesTexts};
+
+/// What the view of a `.vues` draws
+pub struct VuesViewInput<'a> {
+    /// the text of the file, as the app read it
+    pub text: &'a str,
+    /// the rows of the active view (`Query::finish`), for the view the state shows
+    pub rows: &'a [RowData],
+    /// the rows before the limit of the view
+    pub total: usize,
+    pub ev: &'a Evaluator,
+    pub defs: &'a [MetaDef],
+    pub tags: &'a [TagNode],
+    /// changes when the rows, the definitions or the tags change
+    pub version: u64,
+    pub now: NaiveDateTime,
+    /// the cells, the cards, the events and the configuration can be changed (the app may say no; a file of a newer
+    /// version is read only anyway)
+    pub editable: bool,
+    pub id: &'a str,
+    pub max_height: Option<f32>,
+    pub texts: &'a VuesTexts,
+    /// the errors of the query and of its evaluation, in French
+    pub errors: &'a [String],
+}
+
+#[derive(Default, Debug)]
+pub struct VuesViewOutput {
+    /// the view shown
+    pub view: usize,
+    /// another view is shown: the app builds its query
+    pub view_changed: bool,
+    /// the changes of the file, for `vues::apply`
+    pub config: Vec<VuesEdit>,
+    pub edits: Vec<CellEdit>,
+    pub tag_moves: Vec<TagMove>,
+    pub rejected: Vec<Rejected>,
+    pub opened: Vec<String>,
+    pub selection: Option<Vec<String>>,
+    /// the file does not read
+    pub error: Option<String>,
+}
+
+/// The state of the view of a `.vues`: the view shown, the states of the table, the calendar and the kanban, the
+/// toolbar, the configuration being shown before the app wrote it
+#[derive(Default)]
+pub struct VuesViewState {
+    pub view: usize,
+    table: TableState,
+    kanban: KanbanViewState,
+    calendar: CalendarViewState,
+    config: ConfigState,
+    parsed: Option<(u64, Result<Vues, String>)>,
+    /// (hash of the text of the app it starts from, the text edited, the model, when)
+    overlay: Option<(u64, String, Vues, Instant)>,
+    bufs: MenuBufs,
+}
+
+/// The texts being typed in the menus of the target and of the settings
+#[derive(Default)]
+struct MenuBufs {
+    root: String,
+    limit: (String, String),
+    wip: HashMap<String, String>,
+}
+
+impl VuesViewState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+fn hash_of(text: &str) -> u64 {
+    let mut h = DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
+}
+
+/// The model of the `.vues` for the toolbar of the bases: the target filters are the filters of all the views
+pub fn as_base(v: &Vues) -> Base {
+    Base {
+        filters: v.target.filters.clone(),
+        formulas: v.formulas.clone(),
+        display_names: v.properties.iter().filter_map(|(k, p)| Some((k.clone(), p.display_name.clone()?))).collect(),
+        views: v
+            .views
+            .iter()
+            .map(|w| {
+                let (order, summaries, column_size) = match &w.layout {
+                    Layout::Table(t) => (t.order.clone(), t.summaries.clone(), t.column_size.clone()),
+                    _ => (vec![], vec![], vec![]),
+                };
+                base::View { kind: w.kind.clone(), name: w.name.clone(), filters: w.filters.clone(), order, sort: w.sort.clone(), group_by: w.group_by.clone(), limit: w.limit, summaries, column_size }
+            })
+            .collect(),
+    }
+}
+
+/// An edit of the toolbar of the bases as an edit of the `.vues`
+pub fn from_base_edit(e: BaseEdit, kinds: &[(String, String)]) -> VuesEdit {
+    match e {
+        BaseEdit::SetOrder { view, order } => VuesEdit::SetOrder { view, order },
+        BaseEdit::SetSort { view, sort } => VuesEdit::SetSort { view, sort },
+        BaseEdit::SetGroup { view, group } => VuesEdit::SetGroup { view, group },
+        BaseEdit::SetViewFilters { view, filters } => VuesEdit::SetViewFilters { view, filters },
+        BaseEdit::SetFilters { filters } => VuesEdit::SetTargetFilters { filters },
+        BaseEdit::SetLimit { view, limit } => VuesEdit::SetLimit { view, limit },
+        BaseEdit::RenameView { view, name } => VuesEdit::RenameView { view, name },
+        BaseEdit::AddView { kind, name } => VuesEdit::AddView { kind: if kinds.iter().any(|(k, _)| *k == kind) { kind } else { "table".into() }, name },
+        BaseEdit::DuplicateView { view, name } => VuesEdit::DuplicateView { view, name },
+        BaseEdit::DeleteView { view } => VuesEdit::DeleteView { view },
+        BaseEdit::SetViewType { view, kind } => VuesEdit::SetViewType { view, kind },
+        BaseEdit::SetDisplayName { id, name } => VuesEdit::SetDisplayName { id, name },
+        BaseEdit::SetFormula { name, expr } => VuesEdit::SetFormula { name, expr },
+        BaseEdit::RenameFormula { from, to } => VuesEdit::RenameFormula { from, to },
+    }
+}
+
+/// Every field a column, a card or an event can show: the index, the meta properties, the PDF, the formulas
+pub fn catalog(v: &Vues, defs: &[MetaDef]) -> Vec<String> {
+    let mut out: Vec<String> = KNOWN_FIELDS.iter().filter(|(k, _)| k.starts_with("file.")).map(|(k, _)| (*k).to_owned()).collect();
+    out.extend(defs.iter().map(|d| format!("meta.{}", d.name)));
+    out.extend(KNOWN_FIELDS.iter().filter(|(k, _)| k.starts_with("pdf.")).map(|(k, _)| (*k).to_owned()));
+    out.extend(v.formulas.iter().map(|(k, _)| format!("formula.{k}")));
+    out
+}
+
+/// The fields that give a date
+fn date_fields(v: &Vues, defs: &[MetaDef]) -> Vec<String> {
+    let mut out: Vec<String> = defs.iter().filter(|d| d.ty == MetaType::Date).map(|d| format!("meta.{}", d.name)).collect();
+    out.extend(["file.mtime", "file.lastOpened", "pdf.created", "pdf.modified"].iter().map(|s| (*s).to_owned()));
+    out.extend(v.formulas.iter().map(|(k, _)| format!("formula.{k}")));
+    out
+}
+
+/// A combo of fields; Some(new value) when one is picked (Some(None): the empty one, offered when `none` is given)
+fn field_combo(ui: &mut Ui, id: (&str, usize, &str), current: Option<&str>, choices: &[String], v: &Vues, none: Option<&str>) -> Option<Option<String>> {
+    let mut picked = None;
+    let shown = current.map(|c| v.title_of(c)).or(none.map(str::to_owned)).unwrap_or_default();
+    ComboBox::from_id_salt(id).selected_text(shown).width(170.0).show_ui(ui, |ui| {
+        ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+            if let Some(n) = none {
+                if ui.selectable_label(current.is_none(), n).clicked() && current.is_some() {
+                    picked = Some(None);
+                }
+            }
+            for c in choices {
+                if ui.selectable_label(current == Some(c.as_str()), v.title_of(c)).clicked() && current != Some(c.as_str()) {
+                    picked = Some(Some(c.clone()));
+                }
+            }
+        });
+    });
+    picked
+}
+
+/// Boxes for a list of fields; the new list when one is ticked or unticked (the order of the list kept, a new one
+/// at the end)
+fn fields_check(ui: &mut Ui, current: &[String], choices: &[String], v: &Vues) -> Option<Vec<String>> {
+    let mut out = None;
+    ScrollArea::vertical().id_salt(("vues-fields", current.len())).max_height(220.0).show(ui, |ui| {
+        for c in choices {
+            let mut on = current.contains(c);
+            if ui.checkbox(&mut on, v.title_of(c)).changed() {
+                let mut next: Vec<String> = current.iter().filter(|x| *x != c).cloned().collect();
+                if on {
+                    next.push(c.clone());
+                }
+                out = Some(next);
+            }
+        }
+    });
+    out
+}
+
+fn target_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, t: &VuesTexts, out: &mut Vec<VuesEdit>) {
+    ui.label(RichText::new(&t.roots).strong());
+    if v.target.roots.is_empty() {
+        ui.weak(&t.whole_base);
+    }
+    for (i, r) in v.target.roots.iter().enumerate() {
+        ui.horizontal(|ui| {
+            if ui.small_button("✕").on_hover_text(&t.toolbar.remove).clicked() {
+                let mut roots = v.target.roots.clone();
+                roots.remove(i);
+                out.push(VuesEdit::SetRoots { roots });
+            }
+            ui.label(r);
+        });
+    }
+    ui.horizontal(|ui| {
+        let r = ui.add(TextEdit::singleline(&mut state.root).hint_text(&t.add_root_hint).desired_width(220.0));
+        let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let ok = !state.root.trim().is_empty();
+        if (ui.add_enabled(ok, egui::Button::new(&t.toolbar.add)).clicked() || enter) && ok {
+            let mut roots = v.target.roots.clone();
+            roots.push(state.root.trim().to_owned());
+            out.push(VuesEdit::SetRoots { roots });
+            state.root.clear();
+        }
+    });
+    ui.separator();
+    ui.horizontal(|ui| {
+        for (k, label) in [(TargetKind::Files, &t.kind_files), (TargetKind::Folders, &t.kind_folders), (TargetKind::All, &t.kind_all)] {
+            if ui.selectable_label(v.target.kind == k, label).clicked() && v.target.kind != k {
+                out.push(VuesEdit::SetTargetKind { kind: k });
+            }
+        }
+    });
+    let mut rec = v.target.recursive;
+    if ui.checkbox(&mut rec, &t.recursive).changed() {
+        out.push(VuesEdit::SetRecursive { recursive: rec });
+    }
+    ui.horizontal(|ui| {
+        ui.label(&t.target_limit);
+        let init = v.target.limit.map(|n| n.to_string()).unwrap_or_default();
+        if state.limit.0 != init {
+            state.limit = (init.clone(), init.clone());
+        }
+        let r = ui.add(TextEdit::singleline(&mut state.limit.1).hint_text(&t.toolbar.no_limit).desired_width(80.0));
+        if r.lost_focus() && state.limit.1 != init {
+            match state.limit.1.trim() {
+                "" => out.push(VuesEdit::SetTargetLimit { limit: None }),
+                s => match s.parse::<usize>() {
+                    Ok(n) => out.push(VuesEdit::SetTargetLimit { limit: Some(n) }),
+                    Err(_) => state.limit.1 = init,
+                },
+            }
+        }
+    });
+}
+
+/// What the preview of a formula gives: the name of a row and the value or the error, None while busy
+type Preview = Option<Result<Vec<(String, Result<String, String>)>, String>>;
+
+const SUMMARIES: &[&str] = &["count", "sum", "average", "min", "max", "range", "empty", "filled"];
+
+#[allow(clippy::too_many_arguments)]
+fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: usize, defs: &[MetaDef], tags: &[TagNode], t: &VuesTexts, out: &mut Vec<VuesEdit>) {
+    let Some(w) = v.views.get(view) else { return };
+    let all = catalog(v, defs);
+    let grid = |ui: &mut Ui, f: &mut dyn FnMut(&mut Ui)| {
+        egui::Grid::new(("vues-settings", view)).num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| f(ui));
+    };
+    match &w.layout {
+        Layout::Table(tl) => {
+            ui.label(RichText::new(&t.summaries_title).strong());
+            grid(ui, &mut |ui| {
+                for id in &tl.order {
+                    ui.label(v.title_of(id));
+                    let current = tl.summaries.iter().find(|(k, _)| k == id).map(|(_, s)| s.clone());
+                    let label = |s: &str| t.summaries.iter().find(|(k, _)| k == s).map_or(s.to_owned(), |(_, l)| l.clone());
+                    ComboBox::from_id_salt(("vues-summary", view, id.as_str())).selected_text(current.as_deref().map(label).unwrap_or_else(|| t.toolbar.none.clone())).show_ui(ui, |ui| {
+                        if ui.selectable_label(current.is_none(), &t.toolbar.none).clicked() && current.is_some() {
+                            out.push(VuesEdit::SetSummary { view, id: id.clone(), summary: None });
+                        }
+                        for s in SUMMARIES {
+                            if ui.selectable_label(current.as_deref() == Some(*s), label(s)).clicked() && current.as_deref() != Some(*s) {
+                                out.push(VuesEdit::SetSummary { view, id: id.clone(), summary: Some((*s).to_owned()) });
+                            }
+                        }
+                    });
+                    ui.end_row();
+                }
+            });
+        }
+        Layout::Calendar(c) => {
+            let dates = date_fields(v, defs);
+            let colors: Vec<String> = defs.iter().filter(|d| d.ty == MetaType::Choice).map(|d| format!("meta.{}", d.name)).chain(v.formulas.iter().map(|(k, _)| format!("formula.{k}"))).collect();
+            grid(ui, &mut |ui| {
+                for (key, label, current, choices, none) in [
+                    (CalendarKey::Date, &t.date, c.date.as_deref(), &dates, None),
+                    (CalendarKey::End, &t.end, c.end.as_deref(), &dates, Some(t.toolbar.none.as_str())),
+                    (CalendarKey::Title, &t.title, Some(c.title.as_str()), &all, None),
+                    (CalendarKey::Color, &t.color, c.color.as_deref(), &colors, Some(t.toolbar.none.as_str())),
+                ] {
+                    ui.label(label);
+                    if let Some(f) = field_combo(ui, ("vues-cal", view, label), current, choices, v, none) {
+                        out.push(VuesEdit::SetCalendarField { view, key, field: f });
+                    }
+                    ui.end_row();
+                }
+                ui.label(&t.mode);
+                ui.horizontal(|ui| {
+                    for (m, label) in [(CalendarMode::Month, &t.calendar.month), (CalendarMode::Week, &t.calendar.week), (CalendarMode::Agenda, &t.calendar.agenda)] {
+                        if ui.selectable_label(c.mode == m, label).clicked() && c.mode != m {
+                            out.push(VuesEdit::SetCalendarMode { view, mode: m });
+                        }
+                    }
+                });
+                ui.end_row();
+                ui.label(&t.week_start);
+                ui.horizontal(|ui| {
+                    for (sunday, label) in [(false, &t.monday), (true, &t.sunday)] {
+                        if ui.selectable_label(c.sunday_first == sunday, label).clicked() && c.sunday_first != sunday {
+                            out.push(VuesEdit::SetWeekStart { view, sunday });
+                        }
+                    }
+                });
+                ui.end_row();
+            });
+            ui.separator();
+            ui.label(RichText::new(&t.fields).strong());
+            if let Some(fields) = fields_check(ui, &c.fields, &all, v) {
+                out.push(VuesEdit::SetCalendarFields { view, fields });
+            }
+        }
+        Layout::Kanban(k) => {
+            let mut sources: Vec<(String, String)> = defs.iter().filter(|d| d.ty == MetaType::Choice && !d.is_multiple()).map(|d| (format!("meta.{}", d.name), d.name.clone())).collect();
+            for tag in tags.iter().filter(|p| tags.iter().any(|c| c.parent == Some(p.id))) {
+                if let Some(path) = vues_kanban::tag_path(tags, tag.id) {
+                    let s = ColumnSource::TagChildren(path.clone());
+                    sources.push((s.to_text(), fill(&t.tag_children, &[("name", &path)])));
+                }
+            }
+            let current = k.column.as_ref().map(|c| c.to_text());
+            let title_of = |key: &str| sources.iter().find(|(s, _)| s == key).map_or_else(|| v.title_of(key), |(_, l)| l.clone());
+            grid(ui, &mut |ui| {
+                ui.label(&t.columns_by);
+                ComboBox::from_id_salt(("vues-kanban-col", view)).selected_text(current.as_deref().map(title_of).unwrap_or_default()).width(200.0).show_ui(ui, |ui| {
+                    for (s, label) in &sources {
+                        if ui.selectable_label(current.as_deref() == Some(s.as_str()), label).clicked() && current.as_deref() != Some(s.as_str()) {
+                            out.push(VuesEdit::SetColumnSource { view, source: ColumnSource::parse(s) });
+                        }
+                    }
+                });
+                ui.end_row();
+                ui.label(&t.title);
+                if let Some(Some(f)) = field_combo(ui, ("vues-kanban-title", view, "title"), Some(k.card.title.as_str()), &all, v, None) {
+                    out.push(VuesEdit::SetCardTitle { view, title: Some(f) });
+                }
+                ui.end_row();
+            });
+            let mut empty = k.show_empty;
+            if ui.checkbox(&mut empty, &t.show_empty).changed() {
+                out.push(VuesEdit::SetShowEmpty { view, show: empty });
+            }
+            let mut cover = k.card.cover.is_some();
+            if ui.checkbox(&mut cover, &t.cover).changed() {
+                out.push(VuesEdit::SetCardCover { view, cover: cover.then(|| "thumbnail".to_owned()) });
+            }
+            // the columns: the options (or the child tags), ticked when shown, with their limit
+            if let Ok(board) = vues_kanban::board_of(k, defs, tags, t) {
+                let labels: Vec<String> = vues_kanban::columns_of(&board, &vues::KanbanLayout { columns: None, show_empty: false, ..k.clone() }, defs, t).into_iter().map(|c| c.title).collect();
+                ui.separator();
+                ui.label(RichText::new(&t.shown_columns).strong());
+                let mut all_on = k.columns.is_none();
+                if ui.checkbox(&mut all_on, &t.all_columns).changed() {
+                    out.push(VuesEdit::SetColumns { view, columns: if all_on { None } else { Some(labels.clone()) } });
+                }
+                grid(ui, &mut |ui| {
+                    for l in &labels {
+                        let mut on = k.columns.as_ref().is_none_or(|c| c.iter().any(|x| x.to_lowercase() == l.to_lowercase()));
+                        if ui.add_enabled(k.columns.is_some(), egui::Checkbox::new(&mut on, l)).changed() {
+                            let next: Vec<String> = labels.iter().filter(|x| if *x == l { on } else { k.columns.as_ref().is_some_and(|c| c.iter().any(|y| y.to_lowercase() == x.to_lowercase())) }).cloned().collect();
+                            out.push(VuesEdit::SetColumns { view, columns: Some(next) });
+                        }
+                        let init = k.wip_limit.iter().find(|(x, _)| x == l).map(|(_, n)| n.to_string()).unwrap_or_default();
+                        let buf = state.wip.entry(format!("{view}:{l}:{init}")).or_insert_with(|| init.clone());
+                        ui.horizontal(|ui| {
+                            ui.weak(&t.wip);
+                            let r = ui.add(TextEdit::singleline(buf).desired_width(50.0));
+                            if r.lost_focus() && *buf != init {
+                                match buf.trim() {
+                                    "" => out.push(VuesEdit::SetWipLimit { view, column: l.clone(), limit: None }),
+                                    s => match s.parse::<u32>() {
+                                        Ok(n) => out.push(VuesEdit::SetWipLimit { view, column: l.clone(), limit: Some(n) }),
+                                        Err(_) => *buf = init.clone(),
+                                    },
+                                }
+                            }
+                        });
+                        ui.end_row();
+                    }
+                });
+            }
+            ui.separator();
+            ui.label(RichText::new(&t.fields).strong());
+            if let Some(fields) = fields_check(ui, &k.card.fields, &all, v) {
+                out.push(VuesEdit::SetCardFields { view, fields });
+            }
+        }
+    }
+}
+
+fn parsed<'a>(state: &'a mut VuesViewState, text: &str) -> &'a Result<Vues, String> {
+    let h = hash_of(text);
+    if state.parsed.as_ref().map(|p| p.0) != Some(h) {
+        state.parsed = Some((h, Vues::parse(text)));
+    }
+    &state.parsed.as_ref().expect("parsed").1
+}
+
+/// Draws the `.vues`. See the module
+pub fn vues_view(ui: &mut Ui, state: &mut VuesViewState, input: &VuesViewInput) -> VuesViewOutput {
+    let mut out = VuesViewOutput::default();
+    let t = input.texts;
+    let text_hash = hash_of(input.text);
+    let from_file = match parsed(state, input.text) {
+        Ok(v) => v.clone(),
+        Err(e) => {
+            out.error = Some(e.clone());
+            Frame::group(ui.style()).fill(ui.visuals().faint_bg_color).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(e).color(ui.visuals().error_fg_color));
+            });
+            return out;
+        }
+    };
+    // what the person changed shows until the app gives the text it wrote
+    if state.overlay.as_ref().is_some_and(|o| o.0 != text_hash || o.3.elapsed() > Duration::from_secs(8)) {
+        state.overlay = None;
+    }
+    let model = state.overlay.as_ref().map_or(from_file.clone(), |o| o.2.clone());
+    let editable = input.editable && !model.read_only();
+    let count = model.views.len().max(1);
+    if state.view >= count {
+        state.view = count - 1;
+        out.view_changed = true;
+    }
+    let view = state.view;
+    let titles: Vec<String> = model.views.iter().map(|v| v.name.clone()).collect();
+    let opts = TabViewOptions { add_button: editable, ..Default::default() };
+    let mut config: Vec<VuesEdit> = vec![];
+    let mut content_out = VuesViewOutput::default();
+    ui.push_id(("pyegui-vues-view", input.id), |ui| {
+        let events = tabs::tab_view(ui, &titles, view, &opts, |ui| {
+            draw_active(ui, state, &model, view, editable, input, &mut config, &mut content_out);
+        });
+        if let Some(i) = events.selected {
+            if i != state.view {
+                state.view = i;
+                out.view_changed = true;
+                ui.ctx().request_repaint();
+            }
+        }
+        if events.added {
+            config.push(VuesEdit::AddView { kind: "table".into(), name: format!("{} {}", t.toolbar.new_view_name, model.views.len() + 1) });
+            state.view = model.views.len();
+            out.view_changed = true;
+        }
+    });
+    // the edits shown at once
+    if !config.is_empty() {
+        let base_text = state.overlay.as_ref().filter(|o| o.0 == text_hash).map_or_else(|| input.text.to_owned(), |o| o.1.clone());
+        match vues::apply(&base_text, &config) {
+            Ok(new_text) => {
+                if let Ok(m) = Vues::parse(&new_text) {
+                    if m.views.len() != model.views.len() && state.view >= m.views.len() {
+                        state.view = m.views.len().saturating_sub(1);
+                    }
+                    state.overlay = Some((text_hash, new_text, m, Instant::now()));
+                }
+                out.config = config;
+            }
+            Err(e) => content_out.rejected.push(Rejected { path: String::new(), field: String::new(), text: String::new(), reason: e.to_string() }),
+        }
+        ui.ctx().request_repaint();
+    }
+    out.view = state.view;
+    out.edits = content_out.edits;
+    out.tag_moves = content_out.tag_moves;
+    out.rejected = content_out.rejected;
+    out.opened = content_out.opened;
+    out.selection = content_out.selection;
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize, editable: bool, input: &VuesViewInput, config: &mut Vec<VuesEdit>, out: &mut VuesViewOutput) {
+    let t = input.texts;
+    let Some(w) = model.views.get(view) else { return };
+    // the toolbar: the target and the settings first, then the menus of the bases
+    let base = as_base(model);
+    let result = ViewResult { available: catalog(model, input.defs), total: input.total, ..Default::default() };
+    let mut ti = ToolbarInput::new(&base, view, Some(&result), &t.toolbar, false, input.version);
+    ti.kinds = Some(&t.kinds);
+    ti.group = false;
+    ti.columns = matches!(w.layout, Layout::Table(_));
+    let rows = input.rows;
+    let ev = input.ev;
+    let mut preview = |expr: &str| -> Preview {
+        crate::base_expr::parse(expr).err().map(Err).or_else(|| {
+            Some(Ok(rows.iter().take(5).map(|r| (r.name.clone(), ev.value(&ev.note(r), expr).map(|v| cell_text(&v, None, input.now, t)))).collect()))
+        })
+    };
+    let mut lead_edits: Vec<VuesEdit> = vec![];
+    let (cfg, bufs) = (&mut state.config, &mut state.bufs);
+    let toolbar = ui
+        .add_enabled_ui(editable, |ui| {
+            base_config::toolbar_with(ui, cfg, &ti, &mut preview, &mut |ui| {
+                menu(ui, &t.target, |ui| target_menu(ui, bufs, model, t, &mut lead_edits));
+                menu(ui, &t.settings, |ui| settings_menu(ui, bufs, model, view, input.defs, input.tags, t, &mut lead_edits));
+            })
+        })
+        .inner;
+    config.extend(lead_edits);
+    config.extend(toolbar.edits.into_iter().map(|e| from_base_edit(e, &t.kinds)));
+    ui.horizontal_wrapped(|ui| {
+        ui.weak(fill(&t.count, &[("n", &input.total.to_string())]));
+        if model.read_only() {
+            ui.colored_label(ui.visuals().warn_fg_color, &t.read_only);
+        }
+        for w in &model.warnings {
+            ui.colored_label(ui.visuals().warn_fg_color, RichText::new(w).small());
+        }
+    });
+    for e in input.errors {
+        ui.colored_label(ui.visuals().error_fg_color, e);
+    }
+    let height = input.max_height.map(|h| (h - 80.0).max(120.0));
+    match &w.layout {
+        Layout::Table(_) => {
+            let ti = TableInput { vues: model, view, rows: input.rows, total: input.total, ev: input.ev, defs: input.defs, version: input.version, now: input.now, editable, id: input.id, max_height: height, texts: t };
+            let o = vues_table::table_view(ui, &mut state.table, &ti);
+            out.edits.extend(o.edits);
+            out.rejected.extend(o.rejected);
+            out.opened.extend(o.opened);
+            out.selection = o.selection;
+            config.extend(o.config);
+        }
+        Layout::Calendar(_) => {
+            let ci = CalendarInput { vues: model, view, rows: input.rows, ev: input.ev, defs: input.defs, version: input.version, now: input.now, editable, id: input.id, max_height: height, texts: t };
+            let o = vues_calendar::calendar_view(ui, &mut state.calendar, &ci);
+            out.edits.extend(o.edits);
+            out.opened.extend(o.opened);
+            out.selection = o.clicked.map(|c| vec![c]);
+            config.extend(o.config);
+        }
+        Layout::Kanban(_) => {
+            let ki = KanbanInput { vues: model, view, rows: input.rows, ev: input.ev, defs: input.defs, tags: input.tags, version: input.version, now: input.now, editable, id: input.id, max_height: height, texts: t };
+            let o = vues_kanban::kanban_view(ui, &mut state.kanban, &ki);
+            out.edits.extend(o.edits);
+            out.tag_moves.extend(o.tag_moves);
+            out.opened.extend(o.opened);
+            out.selection = o.clicked.map(|c| vec![c]);
+        }
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::meta::{ChoiceOption, Config};
+    use crate::vues_query::Ctx;
+
+    const TEXT: &str = "version: 1\ntarget:\n  roots: ['.']\n  filters: 'file.ext == \"pdf\"'\nformulas:\n  f: '1'\nproperties:\n  meta.Statut: {displayName: État}\nviews:\n  - type: table\n    name: T\n    order: [file.name, Statut]\n    columnSize: {file.name: 200}\n  - type: calendar\n    name: C\n    date: Échéance\n  - type: kanban\n    name: K\n    column: Statut\n";
+
+    fn defs() -> Vec<MetaDef> {
+        let d = |id, name: &str, ty, config| MetaDef { id, name: name.into(), ty, description: String::new(), config };
+        vec![
+            d(1, "Statut", MetaType::Choice, Config { options: vec![ChoiceOption { id: 1, label: "Fini".into(), color: String::new() }], ..Default::default() }),
+            d(2, "Échéance", MetaType::Date, Config::default()),
+        ]
+    }
+
+    #[test]
+    fn the_model_and_the_edits_of_the_toolbar() {
+        let v = Vues::parse(TEXT).unwrap();
+        let b = as_base(&v);
+        assert_eq!(b.views.len(), 3);
+        assert_eq!(b.views[0].order, ["file.name", "Statut"]);
+        assert_eq!(b.views[0].column_size, [("file.name".to_owned(), 200.0)]);
+        assert!(b.views[1].order.is_empty());
+        assert_eq!(b.filters, v.target.filters);
+        assert_eq!(b.title_of("meta.Statut"), "État");
+        let kinds = VuesTexts::default().kinds;
+        assert_eq!(from_base_edit(BaseEdit::SetFilters { filters: None }, &kinds), VuesEdit::SetTargetFilters { filters: None });
+        assert_eq!(from_base_edit(BaseEdit::AddView { kind: "cards".into(), name: "X".into() }, &kinds), VuesEdit::AddView { kind: "table".into(), name: "X".into() });
+        assert_eq!(from_base_edit(BaseEdit::AddView { kind: "kanban".into(), name: "X".into() }, &kinds), VuesEdit::AddView { kind: "kanban".into(), name: "X".into() });
+        let c = catalog(&v, &defs());
+        assert!(c.contains(&"file.name".to_owned()) && c.contains(&"meta.Échéance".to_owned()) && c.contains(&"pdf.pages".to_owned()) && c.contains(&"formula.f".to_owned()));
+        assert_eq!(date_fields(&v, &defs())[0], "meta.Échéance");
+    }
+
+    #[test]
+    fn every_view_draws_and_nothing_changes_without_an_action() {
+        let d = defs();
+        let tags: Vec<TagNode> = vec![];
+        let now = chrono::NaiveDate::from_ymd_opt(2025, 12, 1).unwrap().and_hms_opt(10, 0, 0).unwrap();
+        let v = Vues::parse(TEXT).unwrap();
+        let q = Ctx { file: std::path::Path::new("/r/v.vues"), roots: vec!["/r".into()], sep: '/', fold_paths: false, defs: &d, tags: &tags, now, force_residual: false };
+        let ev = Evaluator::new(&v, &q);
+        let rows = vec![RowData { path: "/r/a.pdf".into(), name: "a.pdf".into(), metas: vec![("Statut".into(), crate::base_expr::V::Str("Fini".into()))], ..Default::default() }];
+        let texts = VuesTexts::default();
+        let errors = vec!["filtre x : erreur".to_owned()];
+        let input = VuesViewInput { text: TEXT, rows: &rows, total: 1, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "v", max_height: Some(500.0), texts: &texts, errors: &errors };
+        let ctx = egui::Context::default();
+        let mut state = VuesViewState::new();
+        for view in 0..3 {
+            state.view = view;
+            for n in 0..3 {
+                let mut out = VuesViewOutput::default();
+                let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 700.0))), time: Some(view as f64 + n as f64 * 0.1), ..Default::default() };
+                let mut o = ctx.run_ui(raw, |ui| out = vues_view(ui, &mut state, &input));
+                o.textures_delta.clear();
+                assert_eq!(out.view, view);
+                assert!(!out.view_changed && out.config.is_empty() && out.edits.is_empty() && out.tag_moves.is_empty() && out.rejected.is_empty() && out.error.is_none(), "view {view}: {out:?}");
+            }
+        }
+        // a file that does not read
+        let bad = VuesViewInput { text: "a: [", ..input };
+        let mut out = VuesViewOutput::default();
+        let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 700.0))), time: Some(9.0), ..Default::default() };
+        let mut o = ctx.run_ui(raw, |ui| out = vues_view(ui, &mut state, &bad));
+        o.textures_delta.clear();
+        assert!(out.error.is_some());
+    }
+}
