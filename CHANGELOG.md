@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `.vues`: ticking `file.icon` in the fields of a kanban card or of a calendar view draws the icon of the file before the title (no text line). In the Réglages menu the list of fields flows over the whole width of the popup and takes the room left in the window.
 - `.vues`: a table column `file.icon` draws the system icon of the file. The calendar shows its `fields` as "Name: value" lines in the month too (as many as the room of the day allows) and in the tooltip of an event. The Réglages menu is wider and its sections (columns shown, fields, summaries) fold.
 - Toolbar menus of a `.base` and a `.vues` (Réglages, Trier, Grouper, Filtres...): a list of choices no longer closes the menu. egui's `ComboBox` opens its list in a layer of its own, so a click on a choice was a click outside the menu; `base_config::MenuCombo` opens the list inside the menu. The two grids of the Réglages menu had the same id and drew over each other.
 - `.vues`: `groupBy` is applied (`vues_group`): a table folds the groups (header row with the count), a kanban has one lane per group, a calendar colors by group and has a legend to hide a group; the *Grouper* menu changes it; a choice is grouped in the order of its options and the empty group is last. The viewer of both Finders has the Vue / Source choice for a `.vues` in the topbar (as for a `.base`; Source validates with `vues_validate`), and the action *Créer une vue (.vues)* writes a richer model, with the target of the current folder only and the other keys in comments.

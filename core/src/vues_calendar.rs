@@ -140,8 +140,10 @@ pub fn events_of(input: &CalendarInput, layout: &CalendarLayout) -> (Vec<CalEven
             end: layout.end.as_deref().and_then(|e| day_of(&value(e))).filter(|e| *e >= start),
             color: layout.color.as_deref().and_then(|c| color_of(&value(c), color_def)),
             // "Name: value", nothing for a field without a value
-            fields: layout.fields.iter().map(|f| Some(text(f)).filter(|t| !t.is_empty()).map(|t| format!("{}: {t}", input.vues.title_of(f))).unwrap_or_default()).collect(),
+            fields: layout.fields.iter().filter(|f| f.as_str() != "file.icon").map(|f| Some(text(f)).filter(|t| !t.is_empty()).map(|t| format!("{}: {t}", input.vues.title_of(f))).unwrap_or_default()).collect(),
             movable,
+            // the field "icon" is not a line: it draws the icon of the file before the title
+            icon: layout.fields.iter().any(|f| f == "file.icon").then(|| (row.path.clone(), row.is_dir)),
         });
         event_rows.push(r);
     }

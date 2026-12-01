@@ -215,9 +215,11 @@ fn cards_of(input: &KanbanInput, layout: &KanbanLayout, board: &Board) -> Vec<Ka
                 id: row.path.clone(),
                 column: column_of(board, row, input.defs),
                 title,
-                fields: layout.card.fields.iter().map(|id| (input.vues.title_of(id), text(id))).collect(),
+                // the field "icon" is not a line: it draws the icon of the file before the title
+                fields: layout.card.fields.iter().filter(|id| id.as_str() != "file.icon").map(|id| (input.vues.title_of(id), text(id))).collect(),
                 image,
                 color: None,
+                icon: layout.card.fields.iter().any(|id| id == "file.icon").then(|| (row.path.clone(), row.is_dir)),
             }
         })
         .collect()

@@ -130,7 +130,7 @@ impl Default for VuesTexts {
             kinds: vec![s("table", "Tableau"), s("calendar", "Calendrier"), s("kanban", "Kanban")],
             field_titles: vec![
                 s("file.name", "Nom"),
-                s("file.basename", "Nom"),
+                s("file.basename", "Nom sans extension"),
                 s("file.ext", "Extension"),
                 s("file.icon", "Icône"),
                 s("file.folder", "Dossier"),

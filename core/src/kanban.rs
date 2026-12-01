@@ -44,6 +44,8 @@ pub struct KanbanCard {
     pub image: Option<String>,
     /// a band at the left of the card
     pub color: Option<Color32>,
+    /// a file (its path, and whether it is a folder) whose icon of the system is drawn before the title
+    pub icon: Option<(String, bool)>,
 }
 
 #[derive(Clone, Debug)]
@@ -112,7 +114,12 @@ fn draw_card(ui: &mut Ui, card: &KanbanCard, selected: bool, faded: bool, o: &Ka
                 if let Some(uri) = &card.image {
                     ui.add(egui::Image::new(uri.clone()).max_height(o.image_height).max_width(ui.available_width()).corner_radius(4));
                 }
-                ui.add(egui::Label::new(RichText::new(&card.title).strong()).wrap());
+                ui.horizontal(|ui| {
+                    if let Some(uri) = card.icon.as_ref().and_then(|(path, dir)| crate::icons::entry_icon_uri(ui.ctx(), std::path::Path::new(path), *dir, 16.0)) {
+                        ui.add(egui::Image::new(uri).fit_to_exact_size(egui::vec2(16.0, 16.0)));
+                    }
+                    ui.add(egui::Label::new(RichText::new(&card.title).strong()).wrap());
+                });
                 for (label, text) in &card.fields {
                     if text.is_empty() {
                         continue;

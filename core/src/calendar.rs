@@ -36,11 +36,13 @@ pub struct CalEvent {
     pub fields: Vec<String>,
     /// it can be dragged to another day
     pub movable: bool,
+    /// a file (its path, and whether it is a folder) whose icon of the system is drawn before the title
+    pub icon: Option<(String, bool)>,
 }
 
 impl CalEvent {
     pub fn new(id: &str, title: &str, start: NaiveDate) -> Self {
-        CalEvent { id: id.into(), title: title.into(), start, end: None, color: None, fields: vec![], movable: true }
+        CalEvent { id: id.into(), title: title.into(), start, end: None, color: None, fields: vec![], movable: true, icon: None }
     }
 
     /// The last day of the event
@@ -209,7 +211,13 @@ fn chip(ui: &mut Ui, c: &mut Ctx, state: &mut CalendarState, e: &CalEvent, day: 
     let inner = painter.with_clip_rect(rect.shrink(1.0));
     let font = TextStyle::Small.resolve(ui.style());
     let title = if e.start == day || day.weekday().num_days_from_monday() == 0 && !c.o.sunday_first || day.weekday().num_days_from_sunday() == 0 && c.o.sunday_first { e.title.as_str() } else { "" };
-    inner.text(pos2(rect.left() + 5.0, rect.top() + 2.0), Align2::LEFT_TOP, title, font.clone(), text.gamma_multiply(alpha));
+    let mut left = rect.left() + 5.0;
+    if let Some(uri) = e.icon.as_ref().filter(|_| !title.is_empty()).and_then(|(path, dir)| crate::icons::entry_icon_uri(ui.ctx(), std::path::Path::new(path), *dir, 12.0)) {
+        let spot = Rect::from_min_size(pos2(left, rect.top() + 2.5), vec2(12.0, 12.0));
+        egui::Image::new(uri).fit_to_exact_size(vec2(12.0, 12.0)).tint(egui::Color32::WHITE.gamma_multiply(alpha)).paint_at(ui, spot);
+        left += 16.0;
+    }
+    inner.text(pos2(left, rect.top() + 2.0), Align2::LEFT_TOP, title, font.clone(), text.gamma_multiply(alpha));
     for (i, l) in lines.iter().enumerate() {
         inner.text(pos2(rect.left() + 5.0, rect.top() + 2.0 + (i as f32 + 1.0) * (font.size + 3.0)), Align2::LEFT_TOP, l, font.clone(), ui.visuals().weak_text_color());
     }

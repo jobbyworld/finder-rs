@@ -198,17 +198,21 @@ fn field_combo(ui: &mut Ui, id: (&str, usize, &str), current: Option<&str>, choi
 /// at the end)
 fn fields_check(ui: &mut Ui, current: &[String], choices: &[String], v: &Vues) -> Option<Vec<String>> {
     let mut out = None;
-    ScrollArea::vertical().id_salt(("vues-fields", current.len())).max_height(320.0).show(ui, |ui| {
-        for c in choices {
-            let mut on = current.contains(c);
-            if ui.checkbox(&mut on, v.title_of(c)).changed() {
-                let mut next: Vec<String> = current.iter().filter(|x| *x != c).cloned().collect();
-                if on {
-                    next.push(c.clone());
+    // the boxes flow over the whole width of the menu; the list takes the room left in the window under it
+    let room = (ui.ctx().content_rect().bottom() - ui.next_widget_position().y - 60.0).clamp(80.0, 600.0);
+    ScrollArea::vertical().id_salt(("vues-fields", current.len())).max_height(room).auto_shrink([false, true]).show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            for c in choices {
+                let mut on = current.contains(c);
+                if ui.checkbox(&mut on, v.title_of(c)).changed() {
+                    let mut next: Vec<String> = current.iter().filter(|x| *x != c).cloned().collect();
+                    if on {
+                        next.push(c.clone());
+                    }
+                    out = Some(next);
                 }
-                out = Some(next);
             }
-        }
+        });
     });
     out
 }
