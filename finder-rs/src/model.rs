@@ -30,11 +30,13 @@ pub struct ViewState {
     pub mode: NoteMode,
     /// the vertical scroll offset of the rendered note
     pub scroll: f32,
+    /// the tab of a `.base` shown (an index of its views)
+    pub base_view: usize,
 }
 
 impl ViewState {
     pub fn new(path: PathBuf) -> Self {
-        ViewState { path, mode: NoteMode::Render, scroll: 0.0 }
+        ViewState { path, mode: NoteMode::Render, scroll: 0.0, base_view: 0 }
     }
 }
 
@@ -236,7 +238,7 @@ mod tests {
     fn history_follows_notes_back_and_forward() {
         let mut h = History::new("/v".into());
         // a note was open at /v: a link to /v/sub/b.md is followed
-        h.remember(Some(ViewState { path: "/v/a.md".into(), mode: NoteMode::Edit, scroll: 120.0 }));
+        h.remember(Some(ViewState { path: "/v/a.md".into(), mode: NoteMode::Edit, scroll: 120.0, base_view: 0 }));
         assert!(h.visit_view("/v/sub".into(), ViewState::new("/v/sub/b.md".into())));
         // the same target twice is one stop
         assert!(!h.visit_view("/v/sub".into(), ViewState::new("/v/sub/b.md".into())));

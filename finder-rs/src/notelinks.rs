@@ -98,6 +98,29 @@ pub fn create_target(name: &str, note: &Path) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// The file of a note created from a base: `name.md` in `folder` (from the root of the vault of the base), else next
+/// to the base. The name has no folder, the folder cannot go up (`..`) nor leave the root by a link
+pub fn base_note_target(base: &Path, folder: Option<&str>, name: &str) -> Result<PathBuf, String> {
+    match sanitize_note_name(name) {
+        Some((None, file)) => {
+            let root = root(base);
+            let mut path = if folder.is_some() { root.clone() } else { base.parent().map(Path::to_path_buf).unwrap_or_else(|| root.clone()) };
+            for part in folder.iter().flat_map(|f| f.split(['/', '\\'])).filter(|p| !p.is_empty() && *p != ".") {
+                if part == ".." {
+                    return Err("dossier refusé (hors du coffre)".into());
+                }
+                path.push(part);
+            }
+            path.push(file);
+            if !real(&path).starts_with(real(&root)) {
+                return Err("dossier refusé (hors du coffre)".into());
+            }
+            Ok(path)
+        }
+        _ => Err("nom de note refusé".into()),
+    }
+}
+
 /// Creates the empty note (never over a file: `create_new`), the folders above it as needed. An existing file is
 /// left as it is
 pub fn create(file: &Path) -> std::io::Result<()> {

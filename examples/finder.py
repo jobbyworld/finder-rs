@@ -69,6 +69,10 @@ def dlog(category, message):
 
 from pyegui import (
     NoteProperties,
+    BaseView,
+    base_view,
+    base_apply,
+    base_validate,
     VaultIndex,
     sanitize_note_name,
     note_body,
@@ -3627,7 +3631,7 @@ def restore(saved):
         history[:] = [folder]
     if start_file is not None and not opened_start["done"]:  # `finder.py <file>`: the file of the first window
         opened_start["done"] = True
-        if is_markdown(start_file) or is_code(start_file) or is_image(start_file) or is_pdf(start_file):
+        if viewable(start_file):
             open_reader(start_file)
         else:
             select_path(start_file)
@@ -5037,7 +5041,18 @@ def toolbar():
         window_drag_area(fill_height=True)  # the free space of the bar moves the window, a double click maximizes it
 
     def right():
-        if note_modes_shown():  # a markdown note in the viewer: its modes, left of the views of the files
+        if note_modes_shown() and is_base(reading.value):  # a base: Vue and Source
+            mode = segmented_buttons(
+                [
+                    {"icon": svg("eye"), "on": base_modes.get(reading.value, 0) == 0, "tooltip": "Vue"},
+                    {"icon": svg("code"), "on": base_modes.get(reading.value, 0) == 1, "tooltip": "Source"},
+                ],
+                id="base-modes",
+            )
+            if mode is not None:
+                mode_request["to"] = mode
+            add_space(app("note_modes_gap"))
+        elif note_modes_shown():  # a markdown note in the viewer: its modes, left of the views of the files
             mode = segmented_buttons(
                 [
                     {"icon": svg("eye"), "on": edit_pick.value == 0, "tooltip": "Vue"},
@@ -5281,7 +5296,7 @@ def after_view(v):
     opened = [p for p in (entry(Path(p)) for p in v.activated) if p]
     if len(opened) == 1 and opened[0]["is_dir"]:
         open_item(opened[0])  # into the folder
-    elif len(opened) == 1 and (is_markdown(opened[0]["path"]) or is_code(opened[0]["path"]) or is_image(opened[0]["path"]) or is_pdf(opened[0]["path"])):
+    elif len(opened) == 1 and viewable(opened[0]["path"]):
         open_reader(opened[0]["path"])  # shown here, in the central view
     elif opened:
         action_open()  # the files with their app, like the Open button
@@ -5308,6 +5323,10 @@ def is_markdown(path):
 
 def is_pdf(path):
     return Path(path).suffix.lower() == ".pdf"
+
+
+def is_base(path):
+    return Path(path).suffix.lower() == ".base"
 
 
 # the source files shown by the viewer of the central view, with their colors (code_view)
@@ -5358,6 +5377,8 @@ def leave_reader():
 
 def close_reader():
     note_flush(final=True)
+    if reading.value and is_base(reading.value):
+        base_leave(reading.value)
     if not trail["go"]:
         trail.update(items=[], pos=-1)  # a way out of the notes followed by links
     if reading.value:
@@ -5522,14 +5543,16 @@ def note_norm(text):
     return text.replace("\r\n", "\n")
 
 
-def note_aside(path, body):
+def note_aside(path, body, suffix=None):
     """a body that could not be written is kept in a file next to the note, so that what was typed is never lost:
     created with O_EXCL, and numbered (` 2`, ` 3`...) when the name is taken, never written over another file"""
     target = Path(path)
     stem = f"{target.stem} (saisie non enregistrée {time.strftime('%H%M%S')})"
+    if suffix:  # a draft of a .base must not be a .base: `Tasks.base (saisie non enregistrée 101530).txt`
+        stem = f"{target.name} (saisie non enregistrée {time.strftime('%H%M%S')})"
     try:
         for number in range(1, 1000):
-            aside = target.with_name(f"{stem}{'' if number == 1 else f' {number}'}{target.suffix}")
+            aside = target.with_name(f"{stem}{'' if number == 1 else f' {number}'}{suffix or target.suffix}")
             try:
                 fd = os.open(aside, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
             except FileExistsError:
@@ -5737,11 +5760,11 @@ mode_request = {}  # the mode chosen in the topbar, until reader() applies it
 
 
 def note_modes_shown():
-    return bool(reading.value) and is_markdown(reading.value)
+    return bool(reading.value) and (is_markdown(reading.value) or is_base(reading.value))
 
 
 def viewable(path):
-    return is_markdown(path) or is_code(path) or is_image(path) or is_pdf(path)
+    return is_markdown(path) or is_code(path) or is_image(path) or is_pdf(path) or is_base(path)
 
 
 # The notes followed by links (a [[link]], the title of an embed, a created note) are a trail next to the history of the
@@ -5761,9 +5784,12 @@ def trail_can(step):
 
 
 def trail_mark():
-    """the mode the note shown is in, kept in its item"""
+    """the mode the note shown is in (or the view of the base shown), kept in its item"""
     if trail_here():
-        trail["items"][trail["pos"]]["edit"] = edit_pick.value if note["path"] == reading.value else 0
+        if is_base(reading.value):
+            trail["items"][trail["pos"]]["edit"] = (base_state(reading.value).view, base_modes.get(reading.value, 0))
+        else:
+            trail["items"][trail["pos"]]["edit"] = edit_pick.value if note["path"] == reading.value else 0
 
 
 def trail_show(path, edit=0):
@@ -5777,6 +5803,10 @@ def trail_show(path, edit=0):
         scroll_target.value = str(path)
         open_reader(path)
         note["want_mode"] = edit if is_markdown(path) else 0
+        if is_base(path):
+            view_, mode_ = edit if isinstance(edit, tuple) else (edit, 0)
+            base_state(path).view = view_  # the view and the mode the base was left on
+            base_modes[str(path)] = mode_
     finally:
         trail["go"] = False
 
@@ -5929,6 +5959,373 @@ def follow_link(url):
         context[0].open_url(target.as_uri())
 
 
+# The Bases of Obsidian (.base): one BaseView per base opened (it keeps the view chosen), drawn by the core. A cell edit
+# comes back as a ("change", ...) event and is written at once to the note it belongs to (the person edited a cell: it
+# is the only way a note is written from here), through base_write.
+BASE_TEXTS = {
+    "loading": "Lecture des notes…", "no_rows": "Aucune note ne correspond",
+    "foreign_view": "Vue de type {kind}, affichée en tableau", "empty_group": "(vide)", "count": "{n} notes",
+    "excluded": "{n} notes écartées par un filtre en erreur", "properties": "Propriétés", "sort": "Trier",
+    "group": "Grouper", "filters": "Filtres", "formulas": "Formules", "view_options": "Vue",
+    "new_note": "Nouvelle note", "new_note_hint": "Nom de la note", "invalid_note_name": "Nom de note invalide",
+    "create": "Créer", "cancel": "Annuler", "add": "Ajouter", "remove": "Retirer", "hide": "Masquer",
+    "add_property": "Ajouter une propriété", "add_sort": "Ajouter un tri", "ascending": "Croissant",
+    "descending": "Décroissant", "none": "Aucun", "all_of": "Toutes les conditions",
+    "any_of": "Au moins une condition", "none_of": "Aucune des conditions",
+    "condition_hint": 'Expression, ex. status == "todo"', "add_condition": "Ajouter une condition",
+    "add_group": "Ajouter un groupe", "view_filters": "Filtres de cette vue",
+    "global_filters": "Filtres de toutes les vues", "show_column": "Afficher la colonne",
+    "invalid_name": "Nom invalide", "name_exists": "Ce nom existe déjà", "delete_formula": "Supprimer la formule",
+    "add_formula": "Ajouter une formule", "formula_name_hint": "Nom", "formula_expr_hint": "Formule",
+    "preview_busy": "Calcul…", "view_name": "Nom de la vue", "view_type": "Type", "type_table": "Tableau",
+    "type_cards": "Cartes", "type_list": "Liste", "limit": "Limite", "no_limit": "Sans limite",
+    "duplicate": "Dupliquer", "copy_suffix": " (copie)", "new_view": "Nouvelle vue", "new_view_name": "Vue",
+    "delete_view": "Supprimer la vue", "confirm_delete": "Supprimer ?", "add_item_hint": "Ajouter…",
+    "remove_item": "Retirer",
+}
+base_views = {}
+base_modes = {}  # path -> 0 Vue, 1 Source
+base_src = {}  # path -> the Source mode: text (Str), raw (the disk text it came from), saved (what was last saved), eol, conflict
+base_errors = {"text": None, "list": []}
+
+
+def base_put(path, text, before):
+    """writes the whole file through a temp file and os.replace, unless the file moved (mtime, size) since `before`, the
+    stat taken before it was read. Returns None when written, else the reason it was not"""
+    target = os.path.realpath(path)  # a link is followed: it stays a link
+    temp = target + ".tmp-finder"
+    try:
+        with open(temp, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+        shutil.copymode(target, temp)
+        after = os.stat(path)
+        if (after.st_mtime_ns, after.st_size) != (before.st_mtime_ns, before.st_size):
+            return "le fichier a changé sur le disque, recommencez"
+        os.replace(temp, target)
+        return None
+    except OSError as error:
+        return str(error)
+    finally:
+        if os.path.exists(temp):
+            os.remove(temp)
+
+
+def base_config_write(path, edits):
+    """the edits of the toolbar applied to the .base as the disk has it now (read twice), written only if it did not move
+    meanwhile. Returns True when written (or nothing to write)"""
+    name = Path(path).name
+    try:
+        before = os.stat(path)
+        disk = note_read(path)
+        if disk is None or not disk.strip():
+            note_say(f"« {name} » non modifiée : " + ("le fichier change pendant la lecture" if disk is None else "le fichier est vide"))
+            return False
+        try:
+            text = base_apply(disk, edits)
+        except ValueError as error:
+            note_say(f"« {name} » non modifiée : {error}")
+            return False
+        if text == disk:
+            return True
+        problem = base_put(path, text, before)
+        if problem:
+            note_say(f"« {name} » non modifiée : {problem}")
+            return False
+        reading_cache["path"] = None
+        return True
+    except (OSError, UnicodeDecodeError) as error:
+        note_say(f"« {name} » non modifiée : {error}")
+        return False
+
+
+def base_create(base_path, name, folder, props):
+    """the note asked by the button of the base: created next to the base (or under `folder` of the vault), never over a
+    file (O_EXCL), with the properties the filters imply. Returns the file or None"""
+    clean = sanitize_note_name(name)
+    if clean is None:
+        note_say(f"« {name} » : nom refusé")
+        return None
+    sub, filename = clean
+    root = Path(note_root(base_path))
+    where = root / folder / sub if folder else (root / sub if sub else Path(base_path).parent)
+    file = where / filename
+    try:
+        if os.path.commonpath([os.path.realpath(root), os.path.realpath(file)]) != os.path.realpath(root):
+            note_say(f"« {name} » : nom refusé (hors du dossier)")
+            return None
+    except ValueError:
+        note_say(f"« {name} » : nom refusé")
+        return None
+    shown = filename.removesuffix(".md")
+    if file.exists():
+        note_say(f"La note « {shown} » existe déjà")
+        return None
+    text = ""
+    try:
+        for key, value, kind in props:
+            text = frontmatter_write(text, [("set", key, value, kind)])
+        file.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    except FileExistsError:
+        note_say(f"La note « {shown} » existe déjà")
+        return None
+    except (OSError, ValueError) as error:
+        note_say(f"Note non créée : {error}")
+        return None
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+    except OSError as error:
+        try:
+            os.close(fd)  # (already closed when the write itself failed)
+        except OSError:
+            pass
+        try:
+            os.remove(file)  # no empty note is left behind
+        except OSError:
+            pass
+        note_say(f"Note non créée : {error}")
+        return None
+    return file
+
+
+def base_source_load(path):
+    """the Source mode shows the file as the disk has it (what was typed and not saved is kept when there is some)"""
+    src = base_src.get(path)
+    if src and src["text"].value != src["saved"]:
+        return src
+    if src and src.get("loaded"):
+        return src
+    try:
+        raw = note_read(path)
+    except (OSError, UnicodeDecodeError) as error:
+        note_say(f"« {Path(path).name} » : {error}")
+        raw = None
+    if raw is None:
+        raw = ""
+    text = raw.replace("\r\n", "\n")
+    base_src[path] = {"text": Str(text), "raw": raw, "saved": text, "eol": "\r\n" if "\r\n" in raw else "\n",
+                      "conflict": False, "loaded": True}
+    return base_src[path]
+
+
+def base_source_save(path, force=False):
+    """writes the text typed. Only when the disk is still the text it was typed from (else a conflict: the person chooses)"""
+    src = base_src[path]
+    name = Path(path).name
+    try:
+        before = os.stat(path)
+        disk = note_read(path)
+        if disk is None:
+            note_say(f"« {name} » non enregistrée : le fichier change pendant la lecture")
+            return False
+        if not force and disk != src["raw"]:
+            src["conflict"] = True
+            return False
+        new = src["text"].value.replace("\n", src["eol"])
+        problem = base_put(path, new, before)
+        if problem:
+            note_say(f"« {name} » non enregistrée : {problem}")
+            return False
+    except (OSError, UnicodeDecodeError) as error:
+        note_say(f"« {name} » non enregistrée : {error}")
+        return False
+    src.update(raw=new, saved=src["text"].value, conflict=False)
+    reading_cache["path"] = None
+    base_state(path).invalidate()
+    return True
+
+
+def base_leave(path):
+    """the base is left: a Source typed and not saved is written if the disk did not change, else kept in a file next to it"""
+    src = base_src.get(path)
+    base_modes.pop(path, None)
+    if src and src["text"].value != src["saved"]:
+        text = src["text"].value
+        if base_validate(text) or not base_source_save(path):  # a text with errors is never written over the base
+            note_aside(path, text, suffix=".txt")
+    base_src.pop(path, None)
+
+
+def base_source_view(path):
+    """the Source mode: the YAML of the base in the code editor, the errors under it, a save button"""
+    src = base_src[path]
+    dirty = src["text"].value != src["saved"]
+    if not dirty and watcher.changed(path):
+        base_src.pop(path, None)  # another program saved it: read again
+        src = base_source_load(path)
+    if src["conflict"]:
+        colored_label(app("danger"), "Le fichier a changé sur le disque : votre saisie est gardée, non enregistrée.")
+
+        def choices():
+            if button_clicked("Écraser avec ma saisie"):
+                base_source_save(path, force=True)
+            if button_clicked("Recharger le fichier"):
+                base_src.pop(path, None)
+                base_source_load(path)
+
+        horizontal(choices)
+        if path not in base_src:
+            return
+        src = base_src[path]
+
+    def bar():
+        if button_clicked("Enregistrer", enabled=dirty and not src["conflict"]):
+            base_source_save(path)
+        if dirty:
+            weak("Non enregistré")
+
+    horizontal(bar)
+    value = src["text"].value
+    if base_errors["text"] != value:
+        base_errors.update(text=value, list=base_validate(value))
+    errors = base_errors["list"][:6]
+    line = app("note_edit_line_height")
+    rows = max(6, int((available_height() - app("note_edit_rows_margin") - len(errors) * line) / line))
+
+    def editor():
+        code_editor(src["text"], desired_width=float("inf"), desired_rows=rows)
+
+    scroll_area_vertical(editor)
+    for line_no, col, message in errors:
+        colored_label(app("danger"), f"Ligne {line_no}, col {col} : {message}")
+
+
+
+
+def base_state(path):
+    return base_views.setdefault(str(path), BaseView())
+
+
+def base_props(text):
+    """the properties of a note as {key: value}, to compare what a write changed"""
+    return {p["key"]: p["value"] for p in frontmatter_read(text)["properties"]}
+
+
+def base_same(a, b):
+    """two values of a property as the same one: an absent key, an empty text and an empty list are all the empty value;
+    a list is compared item by item (a block list and a flow list read the same)"""
+    def norm(v):
+        if v is None or v == "" or v == []:
+            return None
+        if isinstance(v, list):
+            return [norm(x) for x in v]
+        return v
+    a, b = norm(a), norm(b)
+    return a == b and isinstance(a, bool) == isinstance(b, bool)
+
+
+def base_write(path, key, value, kind, previous):
+    """writes one property of a note edited in a base. Applied to the text the disk has now (never to the text the cell
+    was drawn from), read twice, and refused (with a message, nothing written) when the file looks half-written, when
+    the front matter is not closed, when the value of `key` on the disk is no more the one the cell showed (`previous`),
+    when the file changed while it was written, or when the write would touch another property than `key`.
+    Returns True when written"""
+    path = str(path)
+    name = Path(path).name
+    if note["path"] == path:
+        note_flush()  # what waits for this note goes first
+    try:
+        before = os.stat(path)
+        disk = note_read(path)
+        if disk is None:
+            note_say(f"« {name} » non modifiée : le fichier change pendant la lecture")
+            return False
+        if not disk.strip():
+            note_say(f"« {name} » non modifiée : le fichier est vide")
+            return False
+        if disk.startswith("---") and frontmatter_split(disk)[0] is None:
+            note_say(f"« {name} » non modifiée : le front matter n'est pas fermé")
+            return False
+        if not base_same(base_props(disk).get(key), previous):
+            note_say(f"« {name} » non modifiée : la note a changé depuis l'affichage de la cellule")
+            return False
+        try:
+            text = frontmatter_write(disk, [("set", key, value, kind)])
+        except ValueError as error:
+            note_say(f"Propriété « {key} » non modifiée : {error}")
+            return False
+        old, new = base_props(disk), base_props(text)
+        if any(new.get(k) != v for k, v in old.items() if k != key) or set(new) - set(old) - {key}:
+            note_say(f"« {name} » non modifiée : l'écriture aurait changé une autre propriété")
+            return False
+        if text == disk:
+            return True
+        target = os.path.realpath(path)  # a link is followed: it stays a link
+        temp = target + ".tmp-finder"
+        try:
+            with open(temp, "w", encoding="utf-8", newline="") as handle:
+                handle.write(text)
+            shutil.copymode(target, temp)
+            after = os.stat(path)
+            if (after.st_mtime_ns, after.st_size) != (before.st_mtime_ns, before.st_size):
+                note_say(f"« {name} » non modifiée : le fichier a changé sur le disque, recommencez")
+                return False
+            os.replace(temp, target)
+        finally:
+            if os.path.exists(temp):
+                os.remove(temp)
+        return True
+    except (OSError, UnicodeDecodeError) as error:
+        note_say(f"« {name} » non modifiée : {error}")
+        return False
+
+
+def base_reader():
+    """the base in the central view: its tabs and its view, drawn by the core; nothing is written unless a cell was edited"""
+    path = reading.value
+    state = base_state(path)
+    index = note_index(path)
+    message, until = note["message"]
+    if message and time.monotonic() < until:
+        colored_label(app("danger"), message)
+        context[0].request_repaint(after=until - time.monotonic() + 0.05)
+    if index.truncated:
+        weak(f"Index tronqué : seuls les {NOTE_INDEX_LIMIT:,} premiers fichiers sont connus".replace(",", " "))
+    wanted = mode_request.pop("to", None)
+    if wanted is not None:
+        base_modes[path] = 1 if wanted == 1 else 0
+        src = base_src.get(path)
+        if wanted == 1 and src and src["text"].value == src["saved"]:
+            base_src.pop(path)  # Source shows the file as it is now
+    if base_modes.get(path, 0) == 1:
+        base_source_load(path)
+        base_source_view(path)
+        return
+    events = base_view(state, path, index, id=f"base {path}", refresh=app("note_embed_refresh"), texts=BASE_TEXTS)
+    edits = [e[1] for e in events if e[0] == "config"]
+    if edits:
+        if not base_config_write(path, edits):
+            state.drop_overlay()  # refused: the view shows what the disk has, not the edit
+        state.invalidate()
+    for event in events:
+        if event[0] == "open":
+            open_target(event[1])
+        elif event[0] == "change":
+            if len(event) != 6:
+                note_say("Modification refusée : événement de cellule sans valeur précédente")
+                continue
+            _, target, key, value, kind, previous = event
+            if base_write(target, key, value, kind, previous):
+                state.invalidate()
+            else:
+                state.invalidate()  # the cell shows what the disk has again
+        elif event[0] == "rejected":
+            note_say(f"Valeur refusée pour « {event[2]} » : {event[3]}")
+        elif event[0] == "create":
+            _, name, folder, props = event
+            file = base_create(path, name, folder, props)
+            if file:
+                entry = note["indexes"].get(note_root(path))
+                if entry:
+                    entry["index"].refresh()
+                    entry.update(version=watcher.version, time=time.monotonic())
+                state.invalidate()
+                open_target(file)
+    if events:
+        context[0].request_repaint()
+
+
 def reader():
     """the viewer of the central view: a bar to go back to the files, then the markdown or the code"""
     tint = icon_tint()
@@ -5959,6 +6356,9 @@ def reader():
     if is_image(reading.value):
         # fitted to the room; the wheel zooms, a drag moves it, a double click fits it again
         image_view(image_state, Path(reading.value).as_uri())
+        return
+    if is_base(reading.value):
+        base_reader()
         return
     if is_code(reading.value):
         # the colors of the language, from the extension (.ps1 is shown with those of the shell)
@@ -9120,7 +9520,7 @@ def open_path_in_new_tab(path):
         return
     if not path.exists():
         return
-    if not (is_markdown(path) or is_code(path) or is_image(path) or is_pdf(path)):
+    if not viewable(path):
         open_file(str(path))
         tags.opened(path)
         return

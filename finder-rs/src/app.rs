@@ -2282,6 +2282,9 @@ impl FinderApp {
 
     /// The central pane of the dock, with no title: the file open in the viewer, else the folder
     pub fn central_pane(&mut self, ui: &mut egui::Ui) {
+        if let Some(line) = viewer::take_left_messages().pop() {
+            self.notice = Some(line);
+        }
         if let Some(mut viewer) = self.viewer.take() {
             let shown = viewer::show(&mut viewer, ui, &self.core);
             if !shown.close {
@@ -2317,8 +2320,10 @@ impl FinderApp {
         // what the right part takes, to keep the name of the folder out of it
         // the modes of a note, left of the views of the files (only while a markdown note is open)
         let note_mode = self.viewer.as_ref().and_then(Viewer::note_mode);
+        // a base has the Vue and Source modes only
+        let base_open = self.viewer.as_ref().is_some_and(Viewer::is_base);
         let modes_gap = crate::sheets::try_number("note_modes_gap", ui.visuals().dark_mode).unwrap_or(NOTE_MODES_GAP);
-        let right_of = |search: bool| 2.0 * 34.0 + 12.0 + if note_mode.is_some() { 3.0 * 32.0 + modes_gap } else { 0.0 } + if search { search_width + 8.0 } else { 0.0 } + if show_view { 3.0 * 32.0 + 8.0 } else { 0.0 };
+        let right_of = |search: bool| 2.0 * 34.0 + 12.0 + if note_mode.is_some() { (if base_open { 2.0 } else { 3.0 }) * 32.0 + modes_gap } else { 0.0 } + if search { search_width + 8.0 } else { 0.0 } + if show_view { 3.0 * 32.0 + 8.0 } else { 0.0 };
         let height = band.height();
         ui.spacing_mut().interact_size.y = glyphs::CONTROL_H;
         ui.allocate_ui_with_layout(egui::vec2(row, height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -2416,13 +2421,15 @@ impl FinderApp {
                 }
                 if let Some(current) = note_mode {
                     use crate::model::NoteMode;
-                    let modes = glyphs::segmented(ui, "note-modes", 16.0, &[
-                        glyphs::cell(glyphs::by_name("eye"), current == NoteMode::Render, "Vue"),
-                        glyphs::cell(glyphs::by_name("pencil"), current == NoteMode::Edit, "Édition"),
-                        glyphs::cell(glyphs::by_name("code"), current == NoteMode::Source, "Source"),
-                    ]);
+                    let mut cells = vec![glyphs::cell(glyphs::by_name("eye"), current == NoteMode::Render, "Vue")];
+                    if !base_open {
+                        cells.push(glyphs::cell(glyphs::by_name("pencil"), current == NoteMode::Edit, "Édition"));
+                    }
+                    cells.push(glyphs::cell(glyphs::by_name("code"), current == NoteMode::Source, "Source"));
+                    let modes = glyphs::segmented(ui, "note-modes", 16.0, &cells);
                     // the click only asks: the viewer applies it at the start of its frame
-                    let wanted = modes.clicked.map(|i| [NoteMode::Render, NoteMode::Edit, NoteMode::Source][i]);
+                    let all = if base_open { vec![NoteMode::Render, NoteMode::Source] } else { vec![NoteMode::Render, NoteMode::Edit, NoteMode::Source] };
+                    let wanted = modes.clicked.map(|i| all[i]);
                     if let (Some(mode), Some(v)) = (wanted, self.viewer.as_mut()) {
                         v.requested = Some(mode);
                     }
@@ -3895,6 +3902,10 @@ impl FinderApp {
                     keep = false;
                 }
             });
+            // a window that closes writes what is typed in it (the properties of a note, the Source of a base)
+            if !keep {
+                window.finish_notes();
+            }
             // a window opened from this one
             if let Some(folder) = window.new_window.take() {
                 self.new_window = Some(folder);

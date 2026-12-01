@@ -120,7 +120,7 @@ fn suggestions(root: &Path, limit: usize) -> HashMap<String, Vec<String>> {
 
 /// The whole file as it is (line endings kept), read twice: None when the two reads differ (a program is
 /// writing it)
-fn read_twice(path: &Path) -> std::io::Result<Option<String>> {
+pub(crate) fn read_twice(path: &Path) -> std::io::Result<Option<String>> {
     let first = std::fs::read_to_string(path)?;
     std::thread::sleep(Duration::from_millis(20));
     let second = std::fs::read_to_string(path)?;
@@ -144,7 +144,7 @@ fn apply(text: &str, changes: &[NoteChange], body: Option<&str>) -> String {
 
 /// Writes the text to the file (a link is followed: it stays a link) through a temporary file next to it, with the
 /// rights of the file; the temporary file is removed when anything fails
-fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     let target = std::fs::canonicalize(path)?;
     let mut name = target.file_name().map(|n| n.to_os_string()).unwrap_or_default();
     name.push(".tmp-finder");

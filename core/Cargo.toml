@@ -13,7 +13,7 @@ doctest = false
 [dependencies]
 egui = "0.37.0"
 notify = "8.2"
-egui_extras = { version = "0.37.0", features = ["all_loaders"] }
+egui_extras = { version = "0.37.0", features = ["all_loaders", "datepicker", "serde"] }
 egui_ltreeview = "0.10.0"
 egui_commonmark = "0.26.0"
 mermaid-svg = "0.7"
@@ -34,6 +34,10 @@ harfrust = { version = "0.12", optional = true }
 window-vibrancy = "0.8.1"
 raw-window-handle = "0.6.2"
 yaml-rust2 = "0.11"
+# regular expressions of the formulas of the bases: JavaScript ones, with look-around
+fancy-regex = "0.16"
+# the date of the date picker of egui_extras
+jiff = "0.2.42"
 
 [features]
 default = ["pdf"]

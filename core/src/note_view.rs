@@ -11,12 +11,14 @@
 //! links of the theme, a note that cannot be shown is a box on the faint fill with the weak text color.
 
 use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use egui::{Frame, Sense, Ui};
 
+use crate::base_view::{base_view, BaseViewOptions, BaseViewState};
 use crate::embed::{self, Chunk, Target, VaultIndex};
 use crate::frontmatter;
 use crate::markdown::{self, MarkdownOptions};
@@ -50,7 +52,7 @@ pub struct NoteBodyOutput {
     pub urls: Vec<String>,
 }
 
-/// Draws a `.base` in the box of its embed. Given the box's ui and the file
+/// Draws a `.base` in the box of its embed instead of the built-in [`base_view`]. Given the box's ui and the file
 pub type BaseRenderer = Box<dyn Fn(&mut Ui, &Path)>;
 
 /// What [`note_body`] takes
@@ -68,8 +70,12 @@ pub struct NoteBodyOptions {
     pub missing_text: String,
     pub circular_text: String,
     pub too_deep_text: String,
-    /// draws a base in its box instead of the frame that names it (the rendering of the bases is not in the core)
+    /// draws a base in its box instead of the built-in rendering ([`base_view`], read only: the cells are not edited
+    /// in an embed)
     pub base_renderer: Option<BaseRenderer>,
+    /// the options of the built-in rendering of a base: its texts, the height of the table (360 points), how often the
+    /// notes are looked at. `editable` is always off in an embed and the `id` is the one of the embed
+    pub base: BaseViewOptions,
 }
 
 impl NoteBodyOptions {
@@ -84,6 +90,7 @@ impl NoteBodyOptions {
             circular_text: "Circular embed".into(),
             too_deep_text: "Too many levels".into(),
             base_renderer: None,
+            base: BaseViewOptions { editable: false, configurable: false, max_height: Some(360.0), ..BaseViewOptions::new("embed") },
         }
     }
 }
@@ -95,6 +102,8 @@ pub struct NoteBodyState {
     at: Option<Instant>,
     chunks: Vec<Chunk>,
     cache: embed::ReadCache,
+    /// the bases drawn in the embeds (by note and base)
+    bases: HashMap<String, BaseViewState>,
 }
 
 impl NoteBodyState {
@@ -128,6 +137,7 @@ fn file_uri(path: &Path) -> String {
 
 struct Ctx<'a> {
     o: &'a NoteBodyOptions,
+    bases: &'a mut HashMap<String, BaseViewState>,
     out: NoteBodyOutput,
     /// the open asked by a double click on a box: the innermost box that has it
     double: Option<OpenRequest>,
@@ -223,6 +233,20 @@ fn draw_chunks(ui: &mut Ui, cx: &mut Ctx, chunks: &[Chunk], from: &Path, index: 
                 framed(ui, cx, &title, open_file(path), |ui, cx| {
                     if let Some(render) = &cx.o.base_renderer {
                         render(ui, path);
+                        return;
+                    }
+                    // `this` of the formulas is the note that holds the embed
+                    let key = format!("{}|{}", from.display(), path.display());
+                    let mut options: BaseViewOptions = cx.o.base.clone();
+                    options.editable = false;
+                    options.configurable = false;
+                    options.id = key.clone();
+                    let state = cx.bases.entry(key).or_default();
+                    let out = base_view(ui, state, path, Some(from), index, &options);
+                    for open in out.opens {
+                        if !cx.out.opens.contains(&open) {
+                            cx.out.opens.push(open);
+                        }
                     }
                 });
             }
@@ -250,7 +274,7 @@ pub fn note_body(ui: &mut Ui, state: &mut NoteBodyState, text: &str, path: &Path
         state.at = Some(Instant::now());
     }
     ui.ctx().request_repaint_after(o.refresh);
-    let mut cx = Ctx { o, out: NoteBodyOutput::default(), double: None };
+    let mut cx = Ctx { o, bases: &mut state.bases, out: NoteBodyOutput::default(), double: None };
     ui.push_id(("pyegui-note-body", &o.id), |ui| draw_chunks(ui, &mut cx, &state.chunks, path, index));
     if let Some(open) = cx.double.take() {
         if !cx.out.opens.contains(&open) {
@@ -335,5 +359,54 @@ mod tests {
         // in code nothing is a link
         let (out, opened) = click("`https://exemple.com`", egui::pos2(20.0, 12.0), true);
         assert!(out.urls.is_empty() && opened.is_empty());
+    }
+
+    #[test]
+    fn a_base_embed_is_drawn_read_only_with_this_as_the_note() {
+        let root = std::env::temp_dir().join(format!("pyegui-notebase-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".obsidian")).unwrap();
+        std::fs::write(root.join("host.md"), "---
+k: v
+---
+![[t.base]]
+").unwrap();
+        std::fs::write(root.join("other.md"), "---
+status: open
+---
+[[host]]
+").unwrap();
+        std::fs::write(root.join("t.base"), "filters:
+  and:
+    - file.hasLink(this.file)
+views:
+  - type: table
+    name: T
+    order: [file.name, status]
+").unwrap();
+        let index = VaultIndex::scan(&root);
+        let ctx = egui::Context::default();
+        let mut state = NoteBodyState::new();
+        let host = root.join("host.md");
+        let text = std::fs::read_to_string(&host).unwrap();
+        let o = NoteBodyOptions::new("t");
+        for n in 0..300 {
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 500.0))), time: Some(n as f64 * 0.1), ..Default::default() };
+            let mut out = NoteBodyOutput::default();
+            let mut output = ctx.run_ui(input, |ui| {
+                out = note_body(ui, &mut state, &text, &host, &index, &o);
+            });
+            output.textures_delta.clear();
+            assert!(out.opens.is_empty());
+            if state.bases.values().any(|b| b.result().is_some_and(|r| r.row_count() > 0)) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let base = state.bases.values().next().expect("a base state");
+        // `this` is host.md: only the note that links to it is a row
+        let result = base.result().expect("result");
+        assert_eq!(result.groups[0].rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["other"]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

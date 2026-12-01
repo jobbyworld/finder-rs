@@ -214,7 +214,7 @@ drawn (a link opens them), a missing `[[link]]` creates its note only after a co
 
 ## Bases (`.base`), tranche 3
 
-* core: parser, filters, formulas, `base_view`, `note_body` draws `![[x.base]]` (in progress, framework-core)
+* core: parser, filters, formulas, `base_view`, `note_body` draws `![[x.base]]` (done: `base`, `base_expr`, `base_view` in the core, `BaseView` / `base_view` / `base_parse` / `base_eval` in Python)
 * `finder.py` and `finder-rs`: open a `.base` from the file list in the viewer, cell edits written with the guarded
   queue of the notes, the open view kept in the history
 * review (data loss on cell edits, formula errors shown), commit, push, PR
@@ -241,7 +241,7 @@ drawn (a link opens them), a missing `[[link]]` creates its note only after a co
   only gives its direct files): an asynchronous scan would remove the pause on a big vault
 * `types_set` rewrites `types.json` without comments; `Entry` comments at the end of a line are lost when the value
   of that key changes
-* the chips of a list have no cross: a value is removed by unticking it in the popup
+* the chips of a list in the properties block have no cross (the cells of a base do: `chips_edit` of the core could replace them)
 
 ## Requests to the framework (`docs/requests/`)
 

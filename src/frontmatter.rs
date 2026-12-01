@@ -14,7 +14,7 @@ use pyo3::types::{PyDict, PyList, PyTuple};
 
 use crate::{current_ui, kwarg, UI};
 
-fn kind_name(v: &Value) -> &'static str {
+pub(crate) fn kind_name(v: &Value) -> &'static str {
     match v {
         Value::Empty => "empty",
         Value::Text(_) => "text",
@@ -27,7 +27,7 @@ fn kind_name(v: &Value) -> &'static str {
     }
 }
 
-fn value_to_py<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
+pub(crate) fn value_to_py<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
     Ok(match v {
         Value::Empty => py.None().into_bound(py),
         Value::Text(s) | Value::Date(s) | Value::DateTime(s) | Value::Other(s) => s.into_pyobject(py)?.into_any(),

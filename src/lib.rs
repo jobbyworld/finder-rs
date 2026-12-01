@@ -44,6 +44,7 @@ mod tags;
 mod property_set;
 mod frontmatter;
 mod embed;
+mod base;
 mod settings;
 mod shell;
 mod terminal;
@@ -3743,6 +3744,7 @@ fn pyegui(m: &Bound<'_, PyModule>) -> PyResult<()> {
     property_set::register(m)?;
     frontmatter::register(m)?;
     embed::register(m)?;
+    base::register(m)?;
     settings::register(m)?;
     debuglog::register(m)?;
     Ok(())

@@ -54,6 +54,13 @@ pub(crate) struct VaultIndex {
     states: HashMap<String, NoteBodyState>,
 }
 
+impl VaultIndex {
+    /// The index of the core, for the functions of the other modules that read the vault
+    pub(crate) fn core(&self) -> &embed::VaultIndex {
+        &self.index
+    }
+}
+
 #[pymethods]
 impl VaultIndex {
     #[new]
@@ -281,7 +288,7 @@ fn body_with_front(original: &str, new_body: &str) -> String {
 /// each embed ``![[...]]`` in a box with a title that opens its source: a note (or a section ``![[note#Title]]``, or
 /// a block ``![[note#^id]]``) drawn as markdown, with its own embeds up to a depth of 5 (a cycle gives a box
 /// "Circular embed", a missing target a box "Not found"), an image (``![[img.png|300]]`` sets its width), a PDF as a
-/// link to the file (it is not drawn), a ``.base`` as a box "Base: name" (its rendering is not here).
+/// link to the file (it is not drawn), a ``.base`` as a box "Base: name" that holds its table (`base_view`, read only: no cell is edited in an embed; ``this`` in its formulas is the note).
 ///
 /// It edits and writes nothing. Edit the body with a multiline field and write it with `body_with_front`.
 ///
