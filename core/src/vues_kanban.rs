@@ -196,6 +196,16 @@ impl KanbanViewState {
     }
 }
 
+/// The uri of a file for the loaders of egui: `file:///C:/dir/x.png` (two slashes would make `C:` a host name)
+fn file_uri(path: &str) -> String {
+    let p = path.replace('\\', "/");
+    if p.starts_with('/') {
+        format!("file://{p}")
+    } else {
+        format!("file:///{p}")
+    }
+}
+
 fn cards_of(input: &KanbanInput, layout: &KanbanLayout, board: &Board) -> Vec<KanbanCard> {
     input
         .rows
@@ -210,7 +220,7 @@ fn cards_of(input: &KanbanInput, layout: &KanbanLayout, board: &Board) -> Vec<Ka
             if title.is_empty() {
                 title = row.name.clone();
             }
-            let image = (layout.card.cover.as_deref() == Some("thumbnail") && IMAGES.contains(&row.ext().as_str())).then(|| format!("file://{}", row.path.replace('\\', "/")));
+            let image = (layout.card.cover.as_deref() == Some("thumbnail") && IMAGES.contains(&row.ext().as_str())).then(|| file_uri(&row.path));
             KanbanCard {
                 id: row.path.clone(),
                 column: column_of(board, row, input.defs),
