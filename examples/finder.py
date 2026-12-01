@@ -2593,12 +2593,37 @@ def record_visit():
     threading.Thread(target=work, daemon=True).start()
 
 
+# the .vues shown when a folder of the history was left, by the place of that folder in `history`: (the file, its view and
+# its mode). Précédent and Suivant bring the preview back with the folder
+history_views = {}
+
+
+def remember_view():
+    """what the viewer shows if it is a .vues: (the file, (its view, its mode)), else None"""
+    path = reading.value
+    if path and is_vues(path):
+        return path, (vues_entry(path)["vf"].view, base_modes.get(path, 0))
+    return None
+
+
+def restore_view():
+    """the .vues that was shown when the folder now shown was left, shown again"""
+    shown = history_views.get(position.value)
+    if shown and not reading.value and Path(shown[0]).is_file() and Path(shown[0]).parent == current():
+        trail_show(shown[0], shown[1])
+
+
 def go(folder):
     folder = Path(folder)
+    shown = remember_view() if not trail["go"] else None
     close_reader()  # moving to a folder shows its files
     tag_filter.value = 0  # leaving a tag view
     if folder == current() or not is_dir_within(folder):
         return
+    for place in [k for k in history_views if k > position.value]:
+        del history_views[place]  # the stops after this one are dropped with the history
+    if shown:
+        history_views[position.value] = shown
     del history[position.value + 1 :]
     history.append(folder)
     position.value = len(history) - 1
@@ -2618,6 +2643,7 @@ def back():
         position.value -= 1
         deselect()
         record_visit()
+        restore_view()
 
 
 def up():
@@ -2637,9 +2663,12 @@ def forward():
     if trail_step(1):
         return
     if position.value < len(history) - 1:
+        if reading.value:
+            close_reader()
         position.value += 1
         deselect()
         record_visit()
+        restore_view()
 
 
 def open_file(path):

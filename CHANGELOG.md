@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `.vues`: a double click on a folder in a view opens it, and the preview of the `.vues` is part of the navigation: Précédent from that folder brings the `.vues` back (its view and mode too), Suivant goes to the folder again (`finder.py`: `history_views`; `finder-rs` already kept the viewer in its history).
 - `.vues`: ticking `file.icon` in the fields of a kanban card or of a calendar view draws the icon of the file before the title (no text line). In the Réglages menu the list of fields flows over the whole width of the popup and takes the room left in the window.
 - `.vues`: a table column `file.icon` draws the system icon of the file. The calendar shows its `fields` as "Name: value" lines in the month too (as many as the room of the day allows) and in the tooltip of an event. The Réglages menu is wider and its sections (columns shown, fields, summaries) fold.
 - Toolbar menus of a `.base` and a `.vues` (Réglages, Trier, Grouper, Filtres...): a list of choices no longer closes the menu. egui's `ComboBox` opens its list in a layer of its own, so a click on a choice was a click outside the menu; `base_config::MenuCombo` opens the list inside the menu. The two grids of the Réglages menu had the same id and drew over each other.
