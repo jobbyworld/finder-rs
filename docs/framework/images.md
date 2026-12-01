@@ -102,6 +102,24 @@ set_blue_folders(True)  # once, before the first frame
 ```
 
 
+## `set_file_icon(extension, svg=None)`
+
+A hook for the icon of the files of an extension: the SVG file is shown instead of the icon of the system for these
+files, in the file views, the cards and the columns of the views of the database (the icon is drawn in its own
+colors). Call it once, before the first frame
+
+**Args**
+
+- `extension` (str): the extension, with or without the dot ("vues", ".vues")
+- `svg` (str): path of an SVG file, or None to take the hook off
+
+**Example:**
+
+```python
+set_file_icon("vues", "app_icon/vues.svg")
+```
+
+
 ## `ImageView`
 
 

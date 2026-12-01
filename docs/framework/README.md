@@ -15,7 +15,7 @@ Generated from the docstrings by `scripts/gen_framework_docs.py`, do not edit by
 - [Docking tabs](docking.md): 8 names
 - [Terminal](terminal.md): 2 names
 - [File views and watcher](files.md): 14 names
-- [Images and icons](images.md): 7 names
+- [Images and icons](images.md): 8 names
 - [PDF](pdf.md): 5 names
 - [Keyboard, mouse and drag and drop](interaction.md): 17 names
 - [Themes, colors, fonts and glass](styling.md): 21 names
