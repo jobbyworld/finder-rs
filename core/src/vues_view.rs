@@ -198,7 +198,7 @@ fn field_combo(ui: &mut Ui, id: (&str, usize, &str), current: Option<&str>, choi
 /// at the end)
 fn fields_check(ui: &mut Ui, current: &[String], choices: &[String], v: &Vues) -> Option<Vec<String>> {
     let mut out = None;
-    ScrollArea::vertical().id_salt(("vues-fields", current.len())).max_height(220.0).show(ui, |ui| {
+    ScrollArea::vertical().id_salt(("vues-fields", current.len())).max_height(320.0).show(ui, |ui| {
         for c in choices {
             let mut on = current.contains(c);
             if ui.checkbox(&mut on, v.title_of(c)).changed() {
@@ -273,18 +273,27 @@ fn target_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, t: &VuesTexts, out: 
 /// What the preview of a formula gives: the name of a row and the value or the error, None while busy
 type Preview = Option<Result<Vec<(String, Result<String, String>)>, String>>;
 
+/// The width of the Réglages menu: wide enough for a list of choices and the limit of a column on one line
+const SETTINGS_WIDTH: f32 = 400.0;
+
+/// A section of the Réglages menu that folds; the state is kept by its view and its title
+fn section(ui: &mut Ui, view: usize, title: &str, open: bool, content: impl FnOnce(&mut Ui)) {
+    egui::CollapsingHeader::new(RichText::new(title).strong()).id_salt(("vues-section", view, title)).default_open(open).show(ui, content);
+}
+
 const SUMMARIES: &[&str] = &["count", "sum", "average", "min", "max", "range", "empty", "filled"];
 
 #[allow(clippy::too_many_arguments)]
 fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: usize, defs: &[MetaDef], tags: &[TagNode], t: &VuesTexts, out: &mut Vec<VuesEdit>) {
     let Some(w) = v.views.get(view) else { return };
+    ui.set_min_width(SETTINGS_WIDTH);
     let all = catalog(v, defs);
     let grid = |ui: &mut Ui, n: u8, f: &mut dyn FnMut(&mut Ui)| {
         egui::Grid::new(("vues-settings", view, n)).num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| f(ui));
     };
     match &w.layout {
         Layout::Table(tl) => {
-            ui.label(RichText::new(&t.summaries_title).strong());
+            section(ui, view, &t.summaries_title, true, |ui| {
             grid(ui, 1, &mut |ui| {
                 for id in &tl.order {
                     ui.label(v.title_of(id));
@@ -302,6 +311,7 @@ fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: usize, defs:
                     });
                     ui.end_row();
                 }
+            });
             });
         }
         Layout::Calendar(c) => {
@@ -340,10 +350,11 @@ fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: usize, defs:
                 ui.end_row();
             });
             ui.separator();
-            ui.label(RichText::new(&t.fields).strong());
-            if let Some(fields) = fields_check(ui, &c.fields, &all, v) {
-                out.push(VuesEdit::SetCalendarFields { view, fields });
-            }
+            section(ui, view, &t.fields, false, |ui| {
+                if let Some(fields) = fields_check(ui, &c.fields, &all, v) {
+                    out.push(VuesEdit::SetCalendarFields { view, fields });
+                }
+            });
         }
         Layout::Kanban(k) => {
             let mut sources: Vec<(String, String)> = defs.iter().filter(|d| d.ty == MetaType::Choice && !d.is_multiple()).map(|d| (format!("meta.{}", d.name), d.name.clone())).collect();
@@ -383,7 +394,7 @@ fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: usize, defs:
             if let Ok(board) = vues_kanban::board_of(k, defs, tags, t) {
                 let labels: Vec<String> = vues_kanban::columns_of(&board, &vues::KanbanLayout { columns: None, show_empty: false, ..k.clone() }, defs, t).into_iter().map(|c| c.title).collect();
                 ui.separator();
-                ui.label(RichText::new(&t.shown_columns).strong());
+                section(ui, view, &t.shown_columns, true, |ui| {
                 let mut all_on = k.columns.is_none();
                 if ui.checkbox(&mut all_on, &t.all_columns).changed() {
                     out.push(VuesEdit::SetColumns { view, columns: if all_on { None } else { Some(labels.clone()) } });
@@ -413,12 +424,14 @@ fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: usize, defs:
                         ui.end_row();
                     }
                 });
+                });
             }
             ui.separator();
-            ui.label(RichText::new(&t.fields).strong());
-            if let Some(fields) = fields_check(ui, &k.card.fields, &all, v) {
-                out.push(VuesEdit::SetCardFields { view, fields });
-            }
+            section(ui, view, &t.fields, false, |ui| {
+                if let Some(fields) = fields_check(ui, &k.card.fields, &all, v) {
+                    out.push(VuesEdit::SetCardFields { view, fields });
+                }
+            });
         }
     }
 }

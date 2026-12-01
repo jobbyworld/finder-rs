@@ -225,7 +225,8 @@ fn chip(ui: &mut Ui, c: &mut Ctx, state: &mut CalendarState, e: &CalEvent, day: 
     if r.double_clicked() {
         c.out.opened = Some(e.id.clone());
     }
-    r.on_hover_text(&e.title);
+    let tip: Vec<&str> = std::iter::once(e.title.as_str()).chain(e.fields.iter().filter(|f| !f.is_empty()).map(String::as_str)).collect();
+    r.on_hover_text(tip.join("\n"));
     c.out.event_rects.push((e.id.clone(), day, rect));
 }
 
@@ -328,12 +329,25 @@ pub fn calendar(ui: &mut Ui, state: &mut CalendarState, events: &[CalEvent], o: 
                 // the room under the number of the day, in chips; when they do not all fit, the last place is the "+N"
                 let fit = (((h - 22.0) / (row_h + 2.0)).floor() as usize).max(1);
                 let shown_n = if in_day.len() > fit { (fit - 1).max(1) } else { in_day.len() };
-                for (k, e) in in_day.iter().take(shown_n).enumerate() {
-                    let r = Rect::from_min_size(pos2(cell.left() + 3.0, cell.top() + 22.0 + k as f32 * (row_h + 2.0)), vec2(w - 6.0, row_h));
-                    chip(ui, &mut c, state, e, *day, r, &[]);
+                // the fields show under the title as far as the room of the day allows, the same number for each event
+                // (none when the day has more events than places: the "+N" takes the last one)
+                let lines_of = |e: &CalEvent| -> Vec<String> { e.fields.iter().filter(|f| !f.is_empty()).cloned().collect() };
+                let extra = if in_day.len() > shown_n {
+                    0
+                } else {
+                    let slot = (h - 22.0) / in_day.len().max(1) as f32 - 2.0;
+                    ((slot / row_h).floor() as usize).saturating_sub(1)
+                };
+                let mut y = cell.top() + 22.0;
+                for e in in_day.iter().take(shown_n) {
+                    let mut lines = lines_of(e);
+                    lines.truncate(extra);
+                    let eh = (1 + lines.len()) as f32 * row_h;
+                    chip(ui, &mut c, state, e, *day, Rect::from_min_size(pos2(cell.left() + 3.0, y), vec2(w - 6.0, eh)), &lines);
+                    y += eh + 2.0;
                 }
                 if in_day.len() > shown_n {
-                    let at = pos2(cell.left() + 6.0, cell.top() + 22.0 + shown_n as f32 * (row_h + 2.0));
+                    let at = pos2(cell.left() + 6.0, y);
                     ui.painter().text(at, Align2::LEFT_TOP, fill(&o.texts.more, "count", &(in_day.len() - shown_n).to_string()), TextStyle::Small.resolve(ui.style()), v.weak_text_color());
                 }
                 drop_zone(ui, &mut c, *day, cell);

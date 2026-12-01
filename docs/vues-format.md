@@ -97,6 +97,7 @@ lists, `/regex/flags`), operators `== != < <= > >= && || ! + - * / %`, dates plu
 | `file.name` | text | `files.name` (with the extension) | no |
 | `file.basename` | text | the name without the extension | no |
 | `file.ext` | text | the extension, lower case, without the dot | no |
+| `file.icon` | text | the icon of the system for the file (a table draws it in the column; as a value it is the extension, so a sort groups the types) | no |
 | `file.folder` | text | `files.parent`, in the stored form | no |
 | `file.isDir` | bool | `files.is_dir` | no |
 | `file.size` | number | `files.size` (bytes) | no |
@@ -217,7 +218,7 @@ released.
 | `weekStart` | `monday` | `monday` or `sunday` |
 | `title` | `file.basename` | the text of the event (a field id or `formula.x`) |
 | `color` | none | a `choice` field: the color of its option; or a `formula` giving `#rrggbb` |
-| `fields` | `[]` | fields shown under the title (in `week` and `agenda`) |
+| `fields` | `[]` | fields shown under the title as "Name: value" (in `week` and `agenda`, in the month as far as the room of the day allows, and in the tooltip) |
 
 Dragging an event to another day writes `date` (and moves `end` by the same number of days) when they are `meta.*`
 properties of type date; otherwise (a date of the index or of the PDF, a formula) the event is shown and cannot be

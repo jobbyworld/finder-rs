@@ -132,6 +132,7 @@ impl Default for VuesTexts {
                 s("file.name", "Nom"),
                 s("file.basename", "Nom"),
                 s("file.ext", "Extension"),
+                s("file.icon", "Icône"),
                 s("file.folder", "Dossier"),
                 s("file.path", "Chemin"),
                 s("file.isDir", "Dossier ?"),
@@ -280,6 +281,9 @@ pub struct ColumnSpec {
 fn def_index(defs: &[MetaDef], name: &str) -> Option<usize> {
     defs.iter().position(|d| d.name == name).or_else(|| defs.iter().position(|d| d.name.to_lowercase() == name.to_lowercase()))
 }
+
+/// The width of the column of the icons
+const ICON_WIDTH: f32 = 56.0;
 
 /// The column of a field id
 pub fn column_spec(vues: &Vues, id: &str, defs: &[MetaDef]) -> ColumnSpec {
@@ -572,6 +576,9 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
             g.ty = s.ty;
             g.editable = input.editable && s.edit == EditKind::Text;
             g.custom = true;
+            if s.id == "file.icon" {
+                g.width = ICON_WIDTH;
+            }
             g
         })
         .collect();
@@ -633,6 +640,17 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
         let Some(c) = specs.iter().position(|s| s.id == column.key) else { return false };
         let Some(&r) = index.get(row.id.as_str()) else { return false };
         let spec = &specs[c];
+        // the icon of the system, drawn from the path
+        if spec.id == "file.icon" {
+            let item = &input.rows[r];
+            if let Some(uri) = crate::icons::entry_icon_uri(ui.ctx(), std::path::Path::new(&item.path), item.is_dir, 16.0) {
+                let spot = egui::Rect::from_center_size(rect.center(), egui::vec2(16.0, 16.0));
+                if spot.intersects(ui.clip_rect()) {
+                    egui::Image::new(uri.as_str()).fit_to_exact_size(egui::vec2(16.0, 16.0)).paint_at(ui, spot);
+                }
+            }
+            return true;
+        }
         let current = shown.get(&(row.id.clone(), c)).map(|s| s.0.clone()).or_else(|| values[r][c].as_ref().ok().cloned());
         let text = row.cells.get(c).map_or("", |s| s.as_str());
         let painter = ui.painter().with_clip_rect(rect);

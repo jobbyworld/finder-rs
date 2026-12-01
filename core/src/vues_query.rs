@@ -307,6 +307,8 @@ impl<'a> Compiler<'a> {
             "name" => f("f.name", Ty::Text),
             "folder" => f("f.parent", Ty::Text),
             "ext" => f("f.name", Ty::Ext),
+            // the icon of a table is drawn from the path; as a value it is the extension (a sort groups the types)
+            "icon" => f("f.name", Ty::Ext),
             "isDir" => f("COALESCE(f.is_dir, 0)", Ty::Bool),
             "size" => f("f.size", Ty::Num),
             "mtime" => f("f.modified", Ty::Date(false)),
@@ -1039,6 +1041,7 @@ impl Evaluator {
             ("path".to_owned(), V::Str(row.path.clone())),
             ("folder".to_owned(), V::Str(row.parent.clone())),
             ("ext".to_owned(), V::Str(ext.clone())),
+            ("icon".to_owned(), V::Str(ext.clone())),
             ("basename".to_owned(), V::Str(row.basename())),
             ("isDir".to_owned(), V::Bool(row.is_dir)),
             ("size".to_owned(), opt(row.size.map(|n| V::Num(n as f64)))),

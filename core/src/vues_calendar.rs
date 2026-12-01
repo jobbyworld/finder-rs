@@ -139,7 +139,8 @@ pub fn events_of(input: &CalendarInput, layout: &CalendarLayout) -> (Vec<CalEven
             start,
             end: layout.end.as_deref().and_then(|e| day_of(&value(e))).filter(|e| *e >= start),
             color: layout.color.as_deref().and_then(|c| color_of(&value(c), color_def)),
-            fields: layout.fields.iter().map(|f| text(f)).collect(),
+            // "Name: value", nothing for a field without a value
+            fields: layout.fields.iter().map(|f| Some(text(f)).filter(|t| !t.is_empty()).map(|t| format!("{}: {t}", input.vues.title_of(f))).unwrap_or_default()).collect(),
             movable,
         });
         event_rows.push(r);
@@ -318,7 +319,7 @@ mod tests {
         let a = &events[0];
         assert_eq!((a.title.as_str(), a.start, a.end), ("a", NaiveDate::from_ymd_opt(2025, 12, 3).unwrap(), NaiveDate::from_ymd_opt(2025, 12, 5)));
         assert_eq!(a.color, Color32::from_hex("#22aa55").ok());
-        assert_eq!(a.fields, ["Dupont"]);
+        assert_eq!(a.fields, ["Client: Dupont"]);
         assert!(a.movable);
         assert_eq!(events[1].end, None, "an end before the start is left out");
         let edits = move_edits(&layout(0), &d, a, 2);

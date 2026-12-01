@@ -544,6 +544,7 @@ pub const KNOWN_FIELDS: &[(&str, bool)] = &[
     ("file.name", false),
     ("file.basename", false),
     ("file.ext", false),
+    ("file.icon", false),
     ("file.folder", false),
     ("file.isDir", false),
     ("file.size", false),
