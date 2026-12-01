@@ -183,6 +183,7 @@ from pyegui import (
     window_controls,
     window_drag_area,
     set_blue_folders,
+    set_file_icon,
     scroll_area_both,
     scroll_area_vertical,
     scroll_to_rect,
@@ -9945,6 +9946,7 @@ if __name__ == "__main__":
 
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID)
     set_blue_folders(blue_folders.value)  # restore() changes it again when the user chose otherwise
+    set_file_icon("vues", str(Path(__file__).parent / "app_icon" / "vues.svg"))  # the icon of the .vues files, instead of the generic one
     pyegui.preload_markdown_fonts()  # the fonts of the mermaid diagrams, loaded while the window opens
     run_native(
         "Finder",

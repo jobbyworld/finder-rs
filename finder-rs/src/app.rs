@@ -707,6 +707,8 @@ impl FinderApp {
             .unwrap_or(home);
         let folder_for_terminal = folder.clone();
         pyegui_core::icons::set_blue(saved.blue_folders);
+        // the icon of the .vues files, instead of the generic one
+        pyegui_core::icons::set_extension_icon("vues", Some(include_bytes!("../../examples/app_icon/vues.svg").to_vec()));
         let sheet = saved.sheet_name.clone().unwrap_or_else(|| "finder".to_owned());
         crate::sheets::set_current(&sheet);
         let core = default_core();

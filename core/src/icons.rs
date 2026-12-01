@@ -13,6 +13,38 @@ thread_local! {
     static BLUE_FOLDERS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+thread_local! {
+    /// the icons given by the app for an extension (lower case, no dot): the SVG, and the uris already given to the loaders
+    static EXTENSION_ICONS: RefCell<HashMap<String, std::sync::Arc<[u8]>>> = RefCell::new(HashMap::new());
+    static EXTENSION_SENT: RefCell<std::collections::HashSet<String>> = RefCell::new(Default::default());
+}
+
+/// A hook for the icon of the files of an extension: the icon (an SVG, drawn in its own colors) is shown instead of the one
+/// of the system, in every list, tree, card and column of the views. None takes the hook off
+pub fn set_extension_icon(extension: &str, svg: Option<Vec<u8>>) {
+    let ext = extension.trim_start_matches('.').to_lowercase();
+    EXTENSION_SENT.with_borrow_mut(|s| s.remove(&ext));
+    EXTENSION_ICONS.with_borrow_mut(|m| match svg {
+        Some(bytes) => {
+            m.insert(ext, bytes.into());
+        }
+        None => {
+            m.remove(&ext);
+        }
+    });
+}
+
+/// The uri of the icon the app gave for the extension of this path, None when there is none
+fn extension_icon_uri(ctx: &egui::Context, path: &std::path::Path) -> Option<String> {
+    let ext = path.extension()?.to_string_lossy().to_lowercase();
+    let bytes = EXTENSION_ICONS.with_borrow(|m| m.get(&ext).cloned())?;
+    let uri = format!("bytes://extension-icon-{ext}.svg");
+    if EXTENSION_SENT.with_borrow_mut(|s| s.insert(ext)) {
+        ctx.include_bytes(uri.clone(), egui::load::Bytes::from(bytes));
+    }
+    Some(uri)
+}
+
 /// Draws the icons of the folders of Windows in blue (the Finder style), see `set_blue_folders`
 pub fn set_blue(enabled: bool) {
     BLUE_FOLDERS.with(|b| b.set(enabled));
@@ -178,6 +210,9 @@ fn absolute(path: &str) -> String {
 
 /// The uri of the native icon of a file, made once per path and size, None if the platform has none
 pub fn icon_uri(ctx: &egui::Context, path: &str, size: f32) -> Option<String> {
+    if let Some(uri) = extension_icon_uri(ctx, std::path::Path::new(path)) {
+        return Some(uri);
+    }
     let pixels = (size * ctx.pixels_per_point()).round().clamp(8.0, 1024.0) as u32;
     let blue = BLUE_FOLDERS.with(|b| b.get());
     let key = (path.to_string(), pixels, blue);
@@ -208,6 +243,11 @@ thread_local! {
 /// makes a few requests, not a thousand. Folders, files without an extension and the files whose
 /// icon is their own (programs, shortcuts, icons) are asked one by one
 pub fn entry_icon_uri(ctx: &egui::Context, path: &std::path::Path, is_dir: bool, size: f32) -> Option<String> {
+    if !is_dir {
+        if let Some(uri) = extension_icon_uri(ctx, path) {
+            return Some(uri);
+        }
+    }
     let own = ["exe", "lnk", "ico", "cur", "ani", "msi", "scr", "url", "app", "icns"];
     let shared = if is_dir {
         None
