@@ -59,11 +59,13 @@ pub struct KanbanOptions {
     pub empty_text: String,
     pub max_height: Option<f32>,
     pub image_height: f32,
+    /// the rounding of a card
+    pub card_radius: u8,
 }
 
 impl Default for KanbanOptions {
     fn default() -> Self {
-        KanbanOptions { id: "kanban".into(), column_width: 260.0, draggable: true, empty_text: String::new(), max_height: None, image_height: 90.0 }
+        KanbanOptions { id: "kanban".into(), column_width: 260.0, draggable: true, empty_text: String::new(), max_height: None, image_height: 90.0, card_radius: 8 }
     }
 }
 
@@ -103,7 +105,8 @@ struct Dragged {
 fn draw_card(ui: &mut Ui, card: &KanbanCard, selected: bool, faded: bool, o: &KanbanOptions) -> Rect {
     let v = ui.visuals().clone();
     let stroke = if selected { v.selection.stroke } else { v.widgets.noninteractive.bg_stroke };
-    let frame = Frame::new().fill(v.window_fill).stroke(stroke).corner_radius(v.widgets.noninteractive.corner_radius).inner_margin(egui::Margin::symmetric(10, 8));
+    let shadow = egui::Shadow { offset: [0, 2], blur: 8, spread: 0, color: egui::Color32::from_black_alpha(if v.dark_mode { 90 } else { 38 }) };
+    let frame = Frame::new().fill(v.window_fill).stroke(stroke).corner_radius(o.card_radius).shadow(shadow).inner_margin(egui::Margin::symmetric(10, 8));
     let r = ui.scope(|ui| {
         if faded {
             ui.multiply_opacity(0.4);
@@ -112,7 +115,22 @@ fn draw_card(ui: &mut Ui, card: &KanbanCard, selected: bool, faded: bool, o: &Ka
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 if let Some(uri) = &card.image {
-                    ui.add(egui::Image::new(uri.clone()).max_height(o.image_height).max_width(ui.available_width()).corner_radius(4));
+                    // asked here, not only when drawn: a card below the visible part of its column is not drawn, and its
+                    // image would never be read. While it is read, its place is kept.
+                    let room = ui.available_width();
+                    match ui.ctx().try_load_texture(uri, egui::TextureOptions::default(), egui::SizeHint::default()) {
+                        Ok(egui::load::TexturePoll::Ready { texture }) => {
+                            let scale = (room / texture.size.x).min(o.image_height / texture.size.y).min(1.0);
+                            ui.add(egui::Image::new(uri.clone()).fit_to_exact_size(texture.size * scale).corner_radius(4));
+                        }
+                        Ok(egui::load::TexturePoll::Pending { .. }) => {
+                            ui.allocate_exact_size(vec2(room, o.image_height), Sense::hover());
+                            ui.ctx().request_repaint();
+                        }
+                        Err(e) => {
+                            ui.allocate_ui(vec2(room, 0.0), |ui| ui.colored_label(ui.visuals().warn_fg_color, RichText::new(format!("⚠ {e}")).small()));
+                        }
+                    }
                 }
                 ui.horizontal(|ui| {
                     if let Some(uri) = card.icon.as_ref().and_then(|(path, dir)| crate::icons::entry_icon_uri(ui.ctx(), std::path::Path::new(path), *dir, 16.0)) {
@@ -137,7 +155,7 @@ fn draw_card(ui: &mut Ui, card: &KanbanCard, selected: bool, faded: bool, o: &Ka
     let rect = r.inner;
     if let Some(c) = card.color {
         let band = Rect::from_min_max(rect.min, egui::pos2(rect.left() + 3.0, rect.bottom()));
-        ui.painter().rect_filled(band, egui::CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }, c);
+        ui.painter().rect_filled(band, egui::CornerRadius { nw: o.card_radius, sw: o.card_radius, ne: 0, se: 0 }, c);
     }
     rect
 }
