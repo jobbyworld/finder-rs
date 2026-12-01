@@ -1317,6 +1317,10 @@ impl FinderApp {
         if !path.exists() {
             return;
         }
+        if path.is_dir() {
+            self.go(path.to_path_buf()); // a folder is opened: its files are shown
+            return;
+        }
         let Some(folder) = path.parent().map(Path::to_path_buf) else { return };
         if viewer::can_view(path) {
             self.leave();

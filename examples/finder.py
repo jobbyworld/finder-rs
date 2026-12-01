@@ -5854,6 +5854,9 @@ def open_target(path, anchor=None):
     path = Path(path)
     if not path.exists():
         return
+    if path.is_dir():
+        go(path)  # a folder is opened: its files are shown
+        return
     if not viewable(path):
         if path.parent != current():
             go(path.parent)
