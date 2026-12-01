@@ -72,6 +72,10 @@ from pyegui import (
     BaseView,
     base_view,
     base_apply,
+    VuesFile,
+    vues_view,
+    vues_apply,
+    vues_parse,
     base_validate,
     VaultIndex,
     sanitize_note_name,
@@ -5329,6 +5333,10 @@ def is_base(path):
     return Path(path).suffix.lower() == ".base"
 
 
+def is_vues(path):
+    return Path(path).suffix.lower() == ".vues"
+
+
 # the source files shown by the viewer of the central view, with their colors (code_view)
 CODE_EXTENSIONS = {".py", ".pyw", ".js", ".mjs", ".cjs", ".ts", ".rs", ".ps1", ".psm1", ".sh", ".bash", ".zsh",
                    ".pq", ".sql", ".json", ".jsonc", ".toml", ".yaml", ".yml", ".ini", ".cfg", ".xml", ".html", ".htm",
@@ -5764,7 +5772,7 @@ def note_modes_shown():
 
 
 def viewable(path):
-    return is_markdown(path) or is_code(path) or is_image(path) or is_pdf(path) or is_base(path)
+    return is_markdown(path) or is_code(path) or is_image(path) or is_pdf(path) or is_base(path) or is_vues(path)
 
 
 # The notes followed by links (a [[link]], the title of an embed, a created note) are a trail next to the history of the
@@ -6326,6 +6334,192 @@ def base_reader():
         context[0].request_repaint()
 
 
+# The .vues files (docs/vues-format.md): views over this database. One VuesFile per file opened (it keeps the view
+# chosen, the query and its rows). The core builds the SQL of the target and of the view, run here read on the
+# connection of the TagStore; the meta values and the tags of each row are the ones the panes show (inheritance
+# included). The core writes nothing: a cell is a meta value, a card moved between tags is an own tag, a change of
+# the configuration is written into the file with the same guarded write as a .base.
+vues_files = {}
+VUES_REFRESH = 10.0  # seconds between two readings of the rows of a .vues shown
+
+VUES_TEMPLATE = """# Vues : un tableau, un calendrier et un kanban sur les fichiers de ce dossier
+version: 1
+target:
+  roots: ["."]
+  kind: files
+  recursive: true
+views:
+  - type: table
+    name: Tableau
+    order: [file.name, file.mtime, file.size]
+  - type: calendar
+    name: Calendrier
+    date: file.mtime
+  - type: kanban
+    name: Kanban
+"""
+
+
+def vues_entry(path):
+    return vues_files.setdefault(str(path), {"vf": VuesFile(str(path)), "stat": None, "text": "", "version": None})
+
+
+def vues_roots(path, text):
+    """the roots of the target in the stored form of the base: "." and the relative ones from the folder of the file,
+    "~" from the home folder"""
+    try:
+        roots = vues_parse(text)["target"]["roots"]
+    except ValueError:
+        return []
+    folder = Path(path).parent
+    out = []
+    for r in roots:
+        r = r.strip()
+        p = Path(os.path.expanduser(r)) if r.startswith("~") else Path(r)
+        if not p.is_absolute():
+            p = folder / p
+        key = tag_key(p)
+        if key not in out:
+            out.append(key)
+    return out
+
+
+def vues_metas(path):
+    """the meta values of a row as the core wants them: name -> stored text, own or inherited (a formula: its text)"""
+    out = {}
+    for d in meta_refresh()["defs"]:
+        if d["type"] == "formula":
+            out[d["name"]] = meta_formula(d, path)
+            continue
+        resolved = meta_resolved(d, path)
+        if resolved and resolved[0] in ("own", "inherited"):
+            out[d["name"]] = resolved[1]
+    return out
+
+
+def vues_tags(path):
+    """the tags of a row as paths "Parent/Child": all of them (own, of the folders above, the parents), and the own ones"""
+    found = tags_of(path)
+    every = ["/".join(tag_path(t["id"])) for t, _ in found]
+    own = ["/".join(tag_path(t["id"])) for t, how in found if how == "own"]
+    return every, own
+
+
+def vues_config_write(path, edits):
+    """the edits of the toolbar applied to the .vues as the disk has it now (read twice), written only if it did not
+    move meanwhile"""
+    name = Path(path).name
+    try:
+        before = os.stat(path)
+        disk = note_read(path)
+        if disk is None or not disk.strip():
+            note_say(f"« {name} » non modifiée : " + ("le fichier change pendant la lecture" if disk is None else "le fichier est vide"))
+            return False
+        try:
+            text = vues_apply(disk, edits)
+        except ValueError as error:
+            note_say(f"« {name} » non modifiée : {error}")
+            return False
+        if text == disk:
+            return True
+        problem = base_put(path, text, before)
+        if problem:
+            note_say(f"« {name} » non modifiée : {problem}")
+            return False
+        return True
+    except (OSError, UnicodeDecodeError) as error:
+        note_say(f"« {name} » non modifiée : {error}")
+        return False
+
+
+def vues_reader():
+    """a .vues in the central view: its tabs, its toolbar and its view, drawn by the core"""
+    path = reading.value
+    entry = vues_entry(path)
+    vf = entry["vf"]
+    try:
+        stat = os.stat(path)
+        key = (stat.st_mtime_ns, stat.st_size)
+        if entry["stat"] != key:
+            text = note_read(path)
+            if text is not None:
+                entry.update(stat=key, text=text)
+    except (OSError, UnicodeDecodeError) as error:
+        colored_label(app("danger"), f"« {Path(path).name} » illisible : {error}")
+        return
+    text = entry["text"]
+    message, until = note["message"]
+    if message and time.monotonic() < until:
+        colored_label(app("danger"), message)
+        context[0].request_repaint(after=until - time.monotonic() + 0.05)
+    if entry["version"] != tags.version:  # a value, a tag or a property changed: the rows are read again
+        vf.set_meta(tags.db.execute("SELECT id, name, type, config FROM meta_defs").fetchall())
+        vf.set_tags(tags.db.execute("SELECT id, name, parent_id FROM tags").fetchall())
+        entry["version"] = tags.version
+    # the index is written by threads that tell nothing: the rows are read again when the disk changed, and every
+    # VUES_REFRESH seconds
+    now = time.monotonic()
+    if entry.get("watched") != watcher.version or now - entry.get("checked", 0.0) > VUES_REFRESH:
+        entry.update(watched=watcher.version, checked=now)
+        vf.invalidate()
+    context[0].request_repaint(after=VUES_REFRESH)
+    if vf.needs_query(text):
+        try:
+            sql, params = vf.query(text, roots=vues_roots(path, text), sep=os.sep, fold_paths=os.name == "nt")
+            started = time.monotonic()
+            rows = tags.db.execute(sql, params).fetchall()
+            vf.set_rows(rows, metas=vues_metas, tags=vues_tags)
+            dlog("sqlite", f"vues: {len(rows)} rows read, {vf.row_count} kept, {time.monotonic() - started:.3f} s")
+        except (ValueError, sqlite3.Error) as error:
+            dlog("sqlite", f"vues: {error}")  # a file that does not read: the view says why
+    events = vues_view(vf, text, id=f"vues {path}")
+    if events:
+        dlog("vues", f"{Path(path).name}: {events}")
+    edits = [e[1] for e in events if e[0] == "config"]
+    if edits and vues_config_write(path, edits):
+        entry["stat"] = None  # read again at the next frame
+    for event in events:
+        kind = event[0]
+        if kind == "cell":
+            _, target, def_id, name, value, new_def = event
+            if new_def is not None:
+                current = tags.meta_def(new_def[0])
+                if current:
+                    tags.update_meta({**current, "config": meta_config(new_def[3])})
+            tags.set_meta_value(target, def_id, value)
+        elif kind == "tags":
+            _, target, remove, add = event
+            for t in remove:
+                tags.untag(target, t)
+            if add is not None:
+                tags.tag(target, add)
+        elif kind == "rejected":
+            note_say(f"Valeur refusée pour « {event[2]} » : {event[4]}")
+        elif kind == "open":
+            open_target(event[1])
+    if events:
+        context[0].request_repaint()
+
+
+def make_vues():
+    """a new .vues in the target folder (the selected one, or the current one): a table, a calendar and a kanban of
+    its files, opened at once. Never over a file"""
+    folder = target_directory()
+    for n in range(1, 100):
+        file = folder / ("Vues.vues" if n == 1 else f"Vues {n}.vues")
+        try:
+            with open(file, "x", encoding="utf-8", newline="\n") as handle:
+                handle.write(VUES_TEMPLATE)
+        except FileExistsError:
+            continue
+        except OSError as error:
+            print(f"make_vues: {file}: {error}", file=sys.stderr)
+            return
+        refresh(folder)
+        open_target(file)
+        return
+
+
 def reader():
     """the viewer of the central view: a bar to go back to the files, then the markdown or the code"""
     tint = icon_tint()
@@ -6359,6 +6553,9 @@ def reader():
         return
     if is_base(reading.value):
         base_reader()
+        return
+    if is_vues(reading.value):
+        vues_reader()
         return
     if is_code(reading.value):
         # the colors of the language, from the extension (.ps1 is shown with those of the shell)
@@ -7805,6 +8002,7 @@ ACTIONS = [
         can_make_vault,
         make_vault,
     ),
+    ("Outils", "Créer une vue (.vues)", "folder-plus", None, lambda: True, make_vues),
     (
         "Outils",
         "Dossiers ignorés par l'indexation…",

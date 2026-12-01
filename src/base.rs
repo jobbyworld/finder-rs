@@ -236,8 +236,8 @@ unsafe fn base_view(py: Python<'_>, view: &Bound<'_, BaseView>, path: &str, inde
 
 macro_rules! text_keys {
     ($($f:ident),* $(,)?) => {
-        const TEXT_KEYS: &[&str] = &[$(stringify!($f)),*];
-        fn set_text(t: &mut pyegui_core::base_view::BaseTexts, key: &str, value: String) -> bool {
+        pub(crate) const TEXT_KEYS: &[&str] = &[$(stringify!($f)),*];
+        pub(crate) fn set_text(t: &mut pyegui_core::base_view::BaseTexts, key: &str, value: String) -> bool {
             match key {
                 $(stringify!($f) => t.$f = value,)*
                 _ => return false,
@@ -259,11 +259,11 @@ fn dir_name(k: &SortKey) -> &'static str {
     if k.descending { "DESC" } else { "ASC" }
 }
 
-fn sort_to_py<'py>(py: Python<'py>, k: &SortKey) -> PyResult<Bound<'py, PyAny>> {
+pub(crate) fn sort_to_py<'py>(py: Python<'py>, k: &SortKey) -> PyResult<Bound<'py, PyAny>> {
     Ok((&k.property, dir_name(k)).into_pyobject(py)?.into_any())
 }
 
-fn sort_from_py(v: &Bound<'_, PyAny>) -> PyResult<SortKey> {
+pub(crate) fn sort_from_py(v: &Bound<'_, PyAny>) -> PyResult<SortKey> {
     let (property, direction): (String, String) = v.extract().map_err(|_| PyValueError::new_err("a sort key is (property, \"ASC\" or \"DESC\")"))?;
     Ok(SortKey { property, descending: direction.eq_ignore_ascii_case("desc") })
 }
@@ -292,7 +292,7 @@ fn edit_to_py<'py>(py: Python<'py>, e: &BaseEdit) -> PyResult<Bound<'py, PyAny>>
     }
 }
 
-fn filter_from_py(v: &Bound<'_, PyAny>) -> PyResult<Option<Filter>> {
+pub(crate) fn filter_from_py(v: &Bound<'_, PyAny>) -> PyResult<Option<Filter>> {
     if v.is_none() {
         return Ok(None);
     }
@@ -400,7 +400,7 @@ fn base_validate(text: &str) -> PyResult<Vec<(usize, usize, String)>> {
     Ok(errors.into_iter().map(|e| (e.line, e.col, e.message)).collect())
 }
 
-fn filter_to_py<'py>(py: Python<'py>, f: &Filter) -> PyResult<Bound<'py, PyAny>> {
+pub(crate) fn filter_to_py<'py>(py: Python<'py>, f: &Filter) -> PyResult<Bound<'py, PyAny>> {
     Ok(match f {
         Filter::Expr(s) => s.into_pyobject(py)?.into_any(),
         Filter::And(v) | Filter::Or(v) | Filter::Not(v) => {

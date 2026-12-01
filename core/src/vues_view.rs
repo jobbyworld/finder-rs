@@ -144,6 +144,18 @@ pub fn from_base_edit(e: BaseEdit, kinds: &[(String, String)]) -> VuesEdit {
     }
 }
 
+/// The model with the titles of the fields that the file does not name (`displayName`): what is drawn, never written
+pub fn with_titles(mut v: Vues, titles: &[(String, String)]) -> Vues {
+    for (id, title) in titles {
+        match v.properties.iter_mut().find(|(k, _)| k == id) {
+            Some((_, p)) if p.display_name.is_none() => p.display_name = Some(title.clone()),
+            Some(_) => {}
+            None => v.properties.push((id.clone(), vues::PropDisplay { display_name: Some(title.clone()), format: None })),
+        }
+    }
+    v
+}
+
 /// Every field a column, a card or an event can show: the index, the meta properties, the PDF, the formulas
 pub fn catalog(v: &Vues, defs: &[MetaDef]) -> Vec<String> {
     let mut out: Vec<String> = KNOWN_FIELDS.iter().filter(|(k, _)| k.starts_with("file.")).map(|(k, _)| (*k).to_owned()).collect();
@@ -439,7 +451,7 @@ pub fn vues_view(ui: &mut Ui, state: &mut VuesViewState, input: &VuesViewInput) 
     if state.overlay.as_ref().is_some_and(|o| o.0 != text_hash || o.3.elapsed() > Duration::from_secs(8)) {
         state.overlay = None;
     }
-    let model = state.overlay.as_ref().map_or(from_file.clone(), |o| o.2.clone());
+    let model = with_titles(state.overlay.as_ref().map_or(from_file.clone(), |o| o.2.clone()), &t.field_titles);
     let editable = input.editable && !model.read_only();
     let count = model.views.len().max(1);
     if state.view >= count {
@@ -536,9 +548,13 @@ fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize
     for e in input.errors {
         ui.colored_label(ui.visuals().error_fg_color, e);
     }
-    let height = input.max_height.map(|h| (h - 80.0).max(120.0));
+    // what is left under the toolbar (and under `max_height`); a table keeps a line for its summaries and its count
+    let left = ui.available_height();
+    let height = Some(input.max_height.map_or(left, |h| h.min(left)).max(120.0));
     match &w.layout {
-        Layout::Table(_) => {
+        Layout::Table(tl) => {
+            let footer = (!tl.summaries.is_empty() as u8 + (input.total > input.rows.len()) as u8) as f32 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.y);
+            let height = height.map(|h| (h - footer).max(100.0));
             let ti = TableInput { vues: model, view, rows: input.rows, total: input.total, ev: input.ev, defs: input.defs, version: input.version, now: input.now, editable, id: input.id, max_height: height, texts: t };
             let o = vues_table::table_view(ui, &mut state.table, &ti);
             out.edits.extend(o.edits);

@@ -24,6 +24,7 @@ pub enum Body {
     Image,
     Pdf(Box<PdfBody>),
     Base(Box<BaseBody>),
+    Vues(Box<crate::vuesbody::VuesBody>),
 }
 
 /// A `.base`: the state of its view (the tab shown, the table) and the line about the last write
@@ -176,6 +177,8 @@ pub struct Shown {
     pub close: bool,
     /// the links and the boxes of the note that were clicked
     pub opens: Vec<OpenRequest>,
+    /// the views of a `.vues` wrote the database (tags, meta values): the caches of the app are stale
+    pub db_written: bool,
 }
 
 fn open_pdf(path: &Path) -> Arc<Mutex<PdfDocument>> {
@@ -185,7 +188,7 @@ fn open_pdf(path: &Path) -> Arc<Mutex<PdfDocument>> {
 /// True when the viewer shows this kind of file (PDF, image, markdown, text)
 pub fn can_view(path: &Path) -> bool {
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    path.is_file() && (ext == "pdf" || matches!(ext.as_str(), "md" | "markdown" | "base") || model::is_image(path) || model::is_text(path))
+    path.is_file() && (ext == "pdf" || matches!(ext.as_str(), "md" | "markdown" | "base" | "vues") || model::is_image(path) || model::is_text(path))
 }
 
 impl Viewer {
@@ -207,6 +210,8 @@ impl Viewer {
             }))
         } else if ext == "base" {
             Body::Base(Box::new(BaseBody { state: BaseViewState::new(), message: None, mode: NoteMode::Render, path: path.to_path_buf(), source: None }))
+        } else if ext == "vues" {
+            Body::Vues(Box::new(crate::vuesbody::VuesBody::new(path)))
         } else if model::is_image(path) {
             Body::Image
         } else if matches!(ext.as_str(), "md" | "markdown") {
@@ -243,6 +248,7 @@ impl Viewer {
         };
         let base_view = match &self.body {
             Body::Base(b) => b.state.view,
+            Body::Vues(v) => v.state.view,
             _ => 0,
         };
         ViewState { path: self.path.clone(), mode, scroll: self.scroll, base_view }
@@ -258,6 +264,9 @@ impl Viewer {
             if b.mode == NoteMode::Source {
                 b.source = Source::open(&self.path);
             }
+        }
+        if let Body::Vues(v) = &mut self.body {
+            v.state.view = view.base_view;
         }
         if let Body::Markdown { text, mode, notes } = &mut self.body {
             *mode = view.mode;
@@ -283,6 +292,10 @@ impl Viewer {
             }
             Body::Base(b) => {
                 b.message = Some((line, std::time::Instant::now()));
+                true
+            }
+            Body::Vues(v) => {
+                v.message = Some((line, std::time::Instant::now()));
                 true
             }
             _ => false,
@@ -325,6 +338,7 @@ impl Viewer {
                     }
                 }
             }
+            Body::Vues(v) => v.reload(),
             Body::Image => {}
         }
     }
@@ -443,6 +457,10 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
         }
         Body::Pdf(p) => pdf_body(ui, p),
         Body::Base(b) => base_body(ui, b, &path, core, &mut out),
+        Body::Vues(v) => {
+            crate::vuesbody::show(v, ui, &mut out.opens);
+            out.db_written = std::mem::take(&mut v.written);
+        }
     }
     viewer.scroll = scroll;
     if ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) && !ui.ctx().text_edit_focused() {

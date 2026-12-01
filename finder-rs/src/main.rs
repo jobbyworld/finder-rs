@@ -25,6 +25,7 @@ mod sqlpane;
 mod terminals;
 mod viewer;
 mod views;
+mod vuesbody;
 
 use eframe::egui;
 

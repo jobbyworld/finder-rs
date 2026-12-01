@@ -315,7 +315,7 @@ pub fn calendar(ui: &mut Ui, state: &mut CalendarState, events: &[CalEvent], o: 
         CalendarMode::Month => {
             let days = month_days(shown, o.sunday_first);
             let weeks = days.len() / 7;
-            let (rect, _) = ui.allocate_exact_size(vec2(width, height - 30.0), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(vec2(width, height - 46.0), Sense::hover());
             let w = rect.width() / 7.0;
             weekday_names(ui, rect.left(), rect.top(), w, o.sunday_first);
             let top = rect.top() + 18.0;
@@ -325,8 +325,9 @@ pub fn calendar(ui: &mut Ui, state: &mut CalendarState, events: &[CalEvent], o: 
                 ui.painter().rect_stroke(cell, 0.0, v.widgets.noninteractive.bg_stroke, StrokeKind::Inside);
                 day_number(ui, cell, *day, o.today, day.month() != shown.month());
                 let in_day: Vec<&CalEvent> = events.iter().filter(|e| e.covers(*day)).collect();
-                let fit = (((h - 24.0) / (row_h + 2.0)).floor() as usize).max(1);
-                let shown_n = if in_day.len() > fit { fit - 1 } else { in_day.len() };
+                // the room under the number of the day, in chips; when they do not all fit, the last place is the "+N"
+                let fit = (((h - 22.0) / (row_h + 2.0)).floor() as usize).max(1);
+                let shown_n = if in_day.len() > fit { (fit - 1).max(1) } else { in_day.len() };
                 for (k, e) in in_day.iter().take(shown_n).enumerate() {
                     let r = Rect::from_min_size(pos2(cell.left() + 3.0, cell.top() + 22.0 + k as f32 * (row_h + 2.0)), vec2(w - 6.0, row_h));
                     chip(ui, &mut c, state, e, *day, r, &[]);
@@ -340,7 +341,7 @@ pub fn calendar(ui: &mut Ui, state: &mut CalendarState, events: &[CalEvent], o: 
         }
         CalendarMode::Week => {
             let first = first_of_week(shown, o.sunday_first);
-            let (rect, _) = ui.allocate_exact_size(vec2(width, height - 30.0), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(vec2(width, height - 46.0), Sense::hover());
             let w = rect.width() / 7.0;
             weekday_names(ui, rect.left(), rect.top(), w, o.sunday_first);
             let top = rect.top() + 18.0;
@@ -364,7 +365,7 @@ pub fn calendar(ui: &mut Ui, state: &mut CalendarState, events: &[CalEvent], o: 
         }
         CalendarMode::Agenda => {
             let last = shown + Duration::days(o.agenda_days - 1);
-            ScrollArea::vertical().id_salt(("pyegui-cal-agenda", &o.id)).max_height(height - 30.0).auto_shrink([false, false]).show(ui, |ui| {
+            ScrollArea::vertical().id_salt(("pyegui-cal-agenda", &o.id)).max_height(height - 46.0).auto_shrink([false, false]).show(ui, |ui| {
                 let mut any = false;
                 let mut day = shown;
                 while day <= last {

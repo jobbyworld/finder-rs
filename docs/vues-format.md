@@ -15,7 +15,7 @@ expression language, so that the parser, the line-by-line edit and the toolbar c
 | an edit writes | the note | the database (`meta_values` with `source = 'user'`, or `items` for the tags), never a file |
 | views | `table`, `cards`, `list` | `table`, `calendar`, `kanban` |
 
-The model, the reading, the line-by-line edit and the check of the file are in `core/src/vues.rs` (`Vues::parse`, `apply` of `VuesEdit`, `validate`), the query in `core/src/vues_query.rs` (§ 8), the table view in `core/src/vues_table.rs` (§ 6.1), the kanban in `core/src/kanban.rs` (the board) and `core/src/vues_kanban.rs` (§ 6.3), the calendar in `core/src/calendar.rs` and `core/src/vues_calendar.rs` (§ 6.2), the file drawn whole (tabs, toolbar) in `core/src/vues_view.rs` (§ 10). The Python bindings and the apps are not done yet.
+The model, the reading, the line-by-line edit and the check of the file are in `core/src/vues.rs` (`Vues::parse`, `apply` of `VuesEdit`, `validate`), the query in `core/src/vues_query.rs` (§ 8), the table view in `core/src/vues_table.rs` (§ 6.1), the kanban in `core/src/kanban.rs` (the board) and `core/src/vues_kanban.rs` (§ 6.3), the calendar in `core/src/calendar.rs` and `core/src/vues_calendar.rs` (§ 6.2), the file drawn whole (tabs, toolbar) in `core/src/vues_view.rs` (§ 10). The Python bindings are in `src/vues.rs` (`VuesFile`, `vues_view`, `vues_parse`, `vues_apply`, `vues_validate`, see `docs/framework/vues.md`). Both Finders open a `.vues` in the viewer (`vues_reader` of `examples/finder.py`, `finder-rs/src/vuesbody.rs`) and have the action *Créer une vue (.vues)* (category *Outils*), which writes `Vues.vues` in the target folder. Not done: the Source mode of a `.vues`, and the PDF thumbnail of a kanban card.
 
 ## 1. The file
 

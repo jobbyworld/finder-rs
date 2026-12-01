@@ -104,6 +104,7 @@ an example. They are generated from the docstrings, see "Keeping the reference u
 | Panels and popups | [panels.md](docs/framework/panels.md) | `sidebar_panel`/`topbar_panel`/`bottombar_panel`, side/top/bottom panels, window, modal, menus, tooltips, context menu |
 | Data | [data.md](docs/framework/data.md) | `table`, `table_ui`, `tree_view`, plots |
 | Shell | [shell.md](docs/framework/shell.md) | `macshell` (the whole window of a quick app in one call: a sidebar of three slots, a body column of a top bar, a `Dock` and a bottom bar, the chrome and the background), `macbar` (a bar of three slots, the center really centered, the background moves the window), `macshell_state`/`macshell_restore`, the `shell.*` tokens |
+| Views of the database | [vues.md](docs/framework/vues.md) | `VuesFile` (the state of a `.vues`: `query` gives the SQL and its parameters for the app's `sqlite3`, `set_rows` takes the rows with the meta values and the tags), `vues_view` (tabs, toolbar, table / calendar / kanban; returns the cells, tags and configuration changed), `vues_parse`, `vues_apply`, `vues_validate` |
 | Docking | [docking.md](docs/framework/docking.md) | `Dock`, `DockPane`, `DockContainer`, `DockTabBar`, `dock_area` |
 | Terminal | [terminal.md](docs/framework/terminal.md) | `Terminal` (a shell in a pseudo terminal: `run`, `send`, `restart`, `title`, `text`, `set_colors` for light and dark, `font`), `terminal` to draw it, e.g. in a `DockPane` |
 | File views | [files.md](docs/framework/files.md) | `FileListView`, `FileIconView`, `FileTreeView` and their draw functions, `FileWatcher` (folders kept up to date with the disk), `path_breadcrumb` and `path_combo` |
@@ -156,7 +157,7 @@ The repository is a Cargo workspace of three crates:
   `actions.rs` (one registry of actions read by the pane, the context menu and the shortcuts), `app.rs` (window,
   state, file operations), `dock.rs` (`egui_tiles`), `views.rs` (the file views of the core, fed with the folder, selection and sort of the app), `viewer.rs`
   (markdown, code, image, PDF), `terminals.rs`, `tagstore.rs` (SQLite, same schema as `TagStore` of `examples/finder.py`) and
-  `tagsui.rs`, `metastore.rs` and `metaui.rs` (meta properties: the definitions and values in `tags.db`, the "Propriétés" pane and the window of the definitions), `search.rs` (the "Recherche" pane: a walk of the disk), `indexsearch.rs` (the "Index" pane: the same criteria plus the ones of the PDF files, as one bound SQL query on `files` and `pdf_info` of `tags.db`, read only), `model.rs`. Build `cargo build --profile dist -p finder-rs`; on macOS
+  `tagsui.rs`, `metastore.rs` and `metaui.rs` (meta properties: the definitions and values in `tags.db`, the "Propriétés" pane and the window of the definitions), `search.rs` (the "Recherche" pane: a walk of the disk), `indexsearch.rs` (the "Index" pane: the same criteria plus the ones of the PDF files, as one bound SQL query on `files` and `pdf_info` of `tags.db`, read only), `vuesbody.rs` (a `.vues` in the viewer: the query of the core run on its own read connection and read again when the file, the view or the database changes, `data_version` included; the cells go to the meta store, the tag moves to the tag store, the configuration to the file by `basewrite::write_guarded`), `model.rs`. Build `cargo build --profile dist -p finder-rs`; on macOS
 
   `python scripts/bundle_finder_macos.py makes dist/Finder.app and dist/Finder.dmg`. The CI builds
   and attaches the executables of Windows (x64, ARM64), macOS (x86_64, aarch64) and Linux to the release.
@@ -214,6 +215,7 @@ The repository is a Cargo workspace of three crates:
 | `tags.rs` | `Tags`, `tags_edit`, `TagTreeView` and `tag_tree_view` |
 | `frontmatter.rs` | `frontmatter_*` and `NoteProperties` / `note_properties`: the wrappers of `pyegui_core::frontmatter` and `note_properties` |
 | `base.rs` | `BaseView`, `base_view`, `base_parse`, `base_eval`, `base_apply`, `base_validate`: the wrappers of `pyegui_core::base*` (events as tuples) |
+| `vues.rs` | `VuesFile`, `vues_view`, `vues_parse`, `vues_apply`, `vues_validate`: the wrappers of `pyegui_core::vues*` (edits and events as tuples, rows of `sqlite3` as sequences of the columns of the SELECT) |
 | `property_set.rs` | `PropertySet` and `property_set`: the wrappers (dicts to `Property`, `Change` to tuples) of `pyegui_core::property_set` |
 | `embed.rs` | `VaultIndex`, `embeds_parse`, `wikilinks_parse`, `note_extract`, `note_body`, `body_with_front`: the wrappers of `pyegui_core::embed` and `note_view` (the index keeps the resolved embeds of each `id`) |
 | `pdf_view.rs` | `PdfDocument`, `PdfView`, `pdf_view`, `pdf_thumbnail`: pages drawn by threads (`craft-pdf` raster), textures kept in a cache with a memory budget, the search thread, selection, rotation |
@@ -244,5 +246,5 @@ module. The themes and their introductions are in its `THEMES` list. A public na
 theme makes the script fail, so add a new function to a theme there. Never edit the generated
 files by hand: fix the docstring in `src/` instead.
 
-Other documentation: `README.rst` (install and usage), `docs/` (Sphinx site), [docs/finder-database.md](docs/finder-database.md) (the SQLite schema shared by `finder.py` and `finder-rs`: tags, items, files, pdf_info, favorites, meta properties), [docs/vues-format.md](docs/vues-format.md) (the `.vues` files: a target compiled to an SQL query on `tags.db` and table / calendar / kanban views, specified, not implemented yet; examples in `examples/vues/`), `CHANGELOG.md`,
+Other documentation: `README.rst` (install and usage), `docs/` (Sphinx site), [docs/finder-database.md](docs/finder-database.md) (the SQLite schema shared by `finder.py` and `finder-rs`: tags, items, files, pdf_info, favorites, meta properties), [docs/vues-format.md](docs/vues-format.md) (the `.vues` files: a target compiled to an SQL query on `tags.db` and table / calendar / kanban views; in the core, in Python and in both Finders; examples in `examples/vues/`), `CHANGELOG.md`,
 `TODO.md` (egui features not bound yet), `guides/` (small how-to scripts).

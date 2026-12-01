@@ -439,6 +439,9 @@ fn path_bar_path(viewer: Option<&Path>, selected: &[PathBuf], folder: &Path, exi
     }
 }
 
+/// The content of a new `.vues` (same text as finder.py)
+const NEW_VUES: &str = "# Vues : un tableau, un calendrier et un kanban sur les fichiers de ce dossier\nversion: 1\ntarget:\n  roots: [\".\"]\n  kind: files\n  recursive: true\nviews:\n  - type: table\n    name: Tableau\n    order: [file.name, file.mtime, file.size]\n  - type: calendar\n    name: Calendrier\n    date: file.mtime\n  - type: kanban\n    name: Kanban\n";
+
 #[cfg(test)]
 mod path_bar_tests {
     use super::*;
@@ -1442,6 +1445,25 @@ impl FinderApp {
         crate::notelinks::refresh(&folder.join("x"), &self.core);
     }
 
+    /// A new `.vues` in `folder` (Vues.vues, Vues 2.vues... never over a file), opened in the viewer
+    pub fn make_vues(&mut self, folder: &Path) {
+        for n in 1..1000 {
+            let name = if n == 1 { "Vues.vues".to_owned() } else { format!("Vues {n}.vues") };
+            let file = folder.join(name);
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&file).and_then(|mut f| std::io::Write::write_all(&mut f, NEW_VUES.as_bytes())) {
+                Ok(()) => {
+                    self.follow(&file);
+                    return;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => {
+                    self.notice = Some(format!("Impossible de créer la vue: {e}"));
+                    return;
+                }
+            }
+        }
+    }
+
     /// A new folder in the current folder holding the selected items, then its renaming starts
     pub fn group_selection(&mut self) {
         let paths = self.selected_paths();
@@ -2298,6 +2320,11 @@ impl FinderApp {
         }
         if let Some(mut viewer) = self.viewer.take() {
             let shown = viewer::show(&mut viewer, ui, &self.core);
+            if shown.db_written {
+                if let Some(store) = self.tags.as_mut() {
+                    store.changed();
+                }
+            }
             if !shown.close {
                 self.viewer = Some(viewer);
             }

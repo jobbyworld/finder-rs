@@ -203,6 +203,11 @@ pub fn calendar_view(ui: &mut Ui, state: &mut CalendarViewState, input: &Calenda
     if let Some(m) = c.mode_changed {
         out.config.push(VuesEdit::SetCalendarMode { view: input.view, mode: mode_from(m) });
     }
+    if input.editable {
+        // the file is the truth: the mode chosen is written (and shown at once by the model of the view), so the
+        // calendar does not keep one of its own that the file would not have
+        state.cal.mode = None;
+    }
     out.clicked = c.clicked;
     out.opened.extend(c.opened);
     if let Some(m) = c.moved {
@@ -276,6 +281,15 @@ mod tests {
         assert!(!events[0].movable && events[0].start == NaiveDate::from_ymd_opt(2025, 11, 20).unwrap());
 
         let ctx = egui::Context::default();
+        // the mode of the file wins over the one the calendar was left in
+        let mut state = CalendarViewState::new();
+        state.cal.mode = Some(Mode::Agenda);
+        let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 600.0))), ..Default::default() };
+        let mut o = ctx.run_ui(raw, |ui| {
+            calendar_view(ui, &mut state, &input);
+        });
+        o.textures_delta.clear();
+        assert_eq!(state.cal.mode, None);
         for view in 0..3 {
             let mut state = CalendarViewState::new();
             for n in 0..3 {

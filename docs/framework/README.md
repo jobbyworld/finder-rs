@@ -11,6 +11,7 @@ Generated from the docstrings by `scripts/gen_framework_docs.py`, do not edit by
 - [Panels, windows, menus and popups](panels.md): 24 names
 - [Shell: the window of a quick app](shell.md): 6 names
 - [Tables, tree views and plots](data.md): 13 names
+- [Views of the database (.vues files)](vues.md): 5 names
 - [Docking tabs](docking.md): 8 names
 - [Terminal](terminal.md): 2 names
 - [File views and watcher](files.md): 14 names

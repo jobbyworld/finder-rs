@@ -103,6 +103,16 @@ THEMES = [
      "frame.",
      ["table", "TableView", "table_ui", "DataGrid", "data_grid", "tree_view", "TreeView", "TreeNode", "plot", "PlotLine",
       "PlotPoints", "PlotBars", "PlotRule"]),
+    ("vues", "Views of the database (.vues files)",
+     "A `.vues` file gives a target (the files and folders of the Finder database `tags.db` that a filter keeps) and "
+     "views of it: a table, a calendar, a kanban (see [docs/vues-format.md](../vues-format.md)). `VuesFile` is the state of "
+     "one file: `query` turns the target and the filters of the view shown into one SQL query with bound parameters, the "
+     "app runs it on its own connection and gives the rows to `set_rows` (what does not translate into SQL is evaluated "
+     "there, then the sort and the limit). `vues_view` draws the file: a tab per view, the toolbar (target, settings, sort, "
+     "filters, formulas, view) and the view; it writes nothing and returns the cells, tags and configuration changed. "
+     "`vues_apply` writes the changes of the configuration into the text, line by line; `vues_parse` and `vues_validate` "
+     "read it.",
+     ["VuesFile", "vues_view", "vues_parse", "vues_apply", "vues_validate"]),
     ("docking", "Docking tabs",
      "A `Dock` holds panes shown as tabs that the user can resize, rearrange by dragging and "
      "close. Create it once, add the panes, then show it with `dock_area` every frame.",
