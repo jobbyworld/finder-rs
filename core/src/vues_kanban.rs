@@ -23,8 +23,12 @@ use crate::base_expr::V;
 use crate::kanban::{self, KanbanCard, KanbanColumn, KanbanOptions, KanbanState};
 use crate::meta::{self, MetaDef, MetaType};
 use crate::vues::{field, ColumnSource, Field, KanbanLayout, Layout, Vues};
+use crate::vues_group::groups_of;
 use crate::vues_query::{Evaluator, RowData, TagNode};
 use crate::vues_table::{cell_text, fill, CellEdit, VuesTexts};
+
+/// The height of a lane of a kanban grouped by a field (`groupBy`)
+const LANE_HEIGHT: f32 = 300.0;
 
 /// The key of the column of the cards without a value
 pub const EMPTY: &str = "\u{1}empty";
@@ -251,11 +255,49 @@ pub fn kanban_view(ui: &mut Ui, state: &mut KanbanViewState, input: &KanbanInput
             None => c.clone(),
         })
         .collect();
-    let options = KanbanOptions { id: format!("{}-{}", input.id, input.view), draggable: input.editable, max_height: input.max_height, ..Default::default() };
-    let k = kanban::kanban(ui, &mut state.board, &columns, &cards, &options);
-    out.clicked = k.clicked;
-    out.opened.extend(k.opened);
-    if let Some(m) = k.moved {
+    let lane_options = |lane: Option<usize>, height: Option<f32>| KanbanOptions {
+        id: match lane {
+            Some(g) => format!("{}-{}-{g}", input.id, input.view),
+            None => format!("{}-{}", input.id, input.view),
+        },
+        draggable: input.editable,
+        max_height: height,
+        ..Default::default()
+    };
+    let mut moved = None;
+    match &view.group_by {
+        // one lane per group, each its own board: a card moves between the columns of its lane, never to another lane
+        // (the group is the value of another field)
+        Some(key) => {
+            let groups = groups_of(input.rows, input.ev, key, input.vues, input.defs, input.now, input.texts);
+            egui::ScrollArea::vertical().id_salt(("pyegui-vues-lanes", input.id, input.view)).auto_shrink([false, true]).max_height(input.max_height.unwrap_or(f32::INFINITY)).show(ui, |ui| {
+                for (g, group) in groups.iter().enumerate() {
+                    let lane: Vec<KanbanCard> = group.rows.iter().filter_map(|&i| cards.get(i).cloned()).collect();
+                    // as high as its fullest column needs (about 47 points a card under a 70 points header), at most LANE_HEIGHT
+                    let fullest = columns.iter().map(|c| lane.iter().filter(|k| k.column == c.key).count()).max().unwrap_or(0);
+                    let lane_height = (fullest as f32 * 47.0 + 70.0).clamp(130.0, LANE_HEIGHT);
+                    let title = egui::RichText::new(format!("{} ({})", group.label, group.rows.len())).strong();
+                    egui::CollapsingHeader::new(title).id_salt(("pyegui-vues-lane", input.id, input.view, &group.label)).default_open(true).show(ui, |ui| {
+                        let k = kanban::kanban(ui, &mut state.board, &columns, &lane, &lane_options(Some(g), Some(lane_height)));
+                        if k.clicked.is_some() {
+                            out.clicked = k.clicked;
+                        }
+                        out.opened.extend(k.opened);
+                        if k.moved.is_some() {
+                            moved = k.moved;
+                        }
+                    });
+                }
+            });
+        }
+        None => {
+            let k = kanban::kanban(ui, &mut state.board, &columns, &cards, &lane_options(None, input.max_height));
+            out.clicked = k.clicked;
+            out.opened.extend(k.opened);
+            moved = k.moved;
+        }
+    }
+    if let Some(m) = moved {
         if let Some(row) = input.rows.iter().find(|r| r.path == m.card) {
             match move_of(&board, row, &m.to, input.defs) {
                 Ok(edit) => out.edits.push(edit),

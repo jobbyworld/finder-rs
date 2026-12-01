@@ -221,7 +221,7 @@ pub struct View {
     pub name: String,
     pub filters: Option<Filter>,
     pub sort: Vec<SortKey>,
-    /// reserved for version 1.1: read and kept, not applied
+    /// the rows split by the value of a field (see `crate::vues_group`)
     pub group_by: Option<SortKey>,
     pub limit: Option<usize>,
     pub layout: Layout,
@@ -1172,7 +1172,7 @@ mod tests {
     #[test]
     fn view_edits_keep_comments_and_unknown_keys() {
         let text = format!("{PROJETS}    futureKey: 1\nfuture: 2\n");
-        let check = |o: &str| assert!(o.contains("# version 1.1 : un couloir par client") && o.contains("futureKey: 1") && o.contains("future: 2") && o.contains("# Les dossiers"), "{o}");
+        let check = |o: &str| assert!(o.contains("# décommenter pour un couloir par client") && o.contains("futureKey: 1") && o.contains("future: 2") && o.contains("# Les dossiers"), "{o}");
         let (o, m) = edit(&text, VuesEdit::SetCalendarMode { view: 1, mode: CalendarMode::Week });
         check(&o);
         assert_eq!(diff(&text, &o), (vec!["    mode: month".to_owned()], vec!["    mode: week".to_owned()]));

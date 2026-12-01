@@ -7,8 +7,11 @@
 //! `end`, when it has one) are `meta.*` properties of type date can be dragged. A change of mode gives a
 //! [`VuesEdit::SetCalendarMode`] for the file. The event shows its new days at once, until the next version of the
 //! rows. The rows without a date are counted under the calendar.
+//!
+//! With a `groupBy` the events are colored by group (unless the view has a `color`) and a legend above the calendar
+//! shows the groups with their count: a click on one hides or shows its events (kept in the state, not in the file).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{Duration, NaiveDate, NaiveDateTime};
 use egui::{Color32, Ui};
@@ -17,6 +20,7 @@ use crate::base_expr::V;
 use crate::calendar::{self, CalEvent, CalendarMode as Mode, CalendarOptions, CalendarState};
 use crate::meta::{MetaDef, MetaType};
 use crate::vues::{field, CalendarLayout, CalendarMode, Field, Layout, Vues, VuesEdit};
+use crate::vues_group::{group_of_rows, groups_of, Group};
 use crate::vues_query::{Evaluator, RowData};
 use crate::vues_table::{cell_text, fill, CellEdit, VuesTexts};
 
@@ -56,6 +60,10 @@ pub struct CalendarViewState {
     undated: usize,
     /// event to its new (start, end), until the next version of the rows
     moved: HashMap<String, (NaiveDate, Option<NaiveDate>)>,
+    /// the groups of the rows (`groupBy`), the group of each event (an index in `groups`) and the ones hidden
+    groups: Vec<Group>,
+    event_group: Vec<usize>,
+    hidden: HashSet<String>,
 }
 
 impl CalendarViewState {
@@ -97,14 +105,20 @@ fn color_of(v: &V, def: Option<&MetaDef>) -> Option<Color32> {
     Color32::from_hex(label.trim()).ok()
 }
 
-/// The events of the rows, and how many rows have no date
-pub fn events_of(input: &CalendarInput, layout: &CalendarLayout) -> (Vec<CalEvent>, usize) {
-    let Some(date) = &layout.date else { return (vec![], input.rows.len()) };
+/// The color of a group in a calendar grouped by a field: the palette of the tags, by the place of the group
+pub fn group_color(group: usize) -> Color32 {
+    crate::tags::hex(crate::tags::PALETTE[group % crate::tags::PALETTE.len()])
+}
+
+/// The events of the rows, how many rows have no date, and the index of the row of each event
+pub fn events_of(input: &CalendarInput, layout: &CalendarLayout) -> (Vec<CalEvent>, usize, Vec<usize>) {
+    let Some(date) = &layout.date else { return (vec![], input.rows.len(), vec![]) };
     let movable = input.editable && date_def(input.defs, date).is_some() && layout.end.as_deref().is_none_or(|e| date_def(input.defs, e).is_some());
     let color_def = layout.color.as_deref().and_then(|c| def_of(input.defs, c));
     let mut events = vec![];
+    let mut event_rows = vec![];
     let mut undated = 0;
-    for row in input.rows {
+    for (r, row) in input.rows.iter().enumerate() {
         let note = input.ev.note(row);
         let value = |id: &str| input.ev.value(&note, id).unwrap_or(V::Null);
         let Some(start) = day_of(&value(date)) else {
@@ -128,8 +142,9 @@ pub fn events_of(input: &CalendarInput, layout: &CalendarLayout) -> (Vec<CalEven
             fields: layout.fields.iter().map(|f| text(f)).collect(),
             movable,
         });
+        event_rows.push(r);
     }
-    (events, undated)
+    (events, undated, event_rows)
 }
 
 fn stored_day(day: NaiveDate) -> String {
@@ -181,23 +196,56 @@ pub fn calendar_view(ui: &mut Ui, state: &mut CalendarViewState, input: &Calenda
         if state.computed.map(|c| c.1) != Some(input.view) {
             state.cal = CalendarState::default();
         }
-        (state.events, state.undated) = events_of(input, &layout);
+        let (events, undated, event_rows) = events_of(input, &layout);
+        (state.events, state.undated) = (events, undated);
+        state.groups = match view.group_by.as_ref() {
+            Some(key) => groups_of(input.rows, input.ev, key, input.vues, input.defs, input.now, input.texts),
+            None => vec![],
+        };
+        let of_row = group_of_rows(input.rows.len(), &state.groups);
+        state.event_group = event_rows.iter().map(|&r| of_row.get(r).copied().unwrap_or(0)).collect();
+        // colored by group, unless the view has a color of its own
+        if layout.color.is_none() && !state.groups.is_empty() {
+            for (e, g) in state.events.iter_mut().zip(&state.event_group) {
+                e.color = Some(group_color(*g));
+            }
+        }
+        state.hidden.retain(|h| state.groups.iter().any(|g| g.label == *h));
         state.moved.clear();
         state.computed = Some((input.version, input.view));
     }
     let events: Vec<CalEvent> = state
         .events
         .iter()
-        .map(|e| match state.moved.get(&e.id) {
+        .zip(state.event_group.iter().chain(std::iter::repeat(&0)))
+        .filter(|(_, g)| state.groups.get(**g).is_none_or(|g| !state.hidden.contains(&g.label)))
+        .map(|(e, _)| match state.moved.get(&e.id) {
             Some((start, end)) => CalEvent { start: *start, end: *end, ..e.clone() },
             None => e.clone(),
         })
         .collect();
+    // the legend of the groups: a click hides or shows one
+    if !state.groups.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            for (g, group) in state.groups.iter().enumerate() {
+                let mut shown = !state.hidden.contains(&group.label);
+                let color = if layout.color.is_none() { group_color(g) } else { ui.visuals().text_color() };
+                let label = egui::RichText::new(format!("{} ({})", group.label, group.rows.len())).color(color);
+                if ui.checkbox(&mut shown, label).changed() {
+                    if shown {
+                        state.hidden.remove(&group.label);
+                    } else {
+                        state.hidden.insert(group.label.clone());
+                    }
+                }
+            }
+        });
+    }
     let mut o = CalendarOptions::new(&format!("{}-{}", input.id, input.view), input.now.date());
     o.mode = mode_to(layout.mode);
     o.sunday_first = layout.sunday_first;
     o.draggable = input.editable;
-    o.max_height = input.max_height.map(|h| h - if state.undated > 0 { 20.0 } else { 0.0 });
+    o.max_height = input.max_height.map(|h| h - if state.undated > 0 { 20.0 } else { 0.0 } - if state.groups.is_empty() { 0.0 } else { 30.0 });
     o.texts = input.texts.calendar.clone();
     let c = calendar::calendar(ui, &mut state.cal, &events, &o);
     if let Some(m) = c.mode_changed {
@@ -263,7 +311,8 @@ mod tests {
             Layout::Calendar(c) => c.clone(),
             _ => unreachable!(),
         };
-        let (events, undated) = events_of(&input, &layout(0));
+        let (events, undated, rows) = events_of(&input, &layout(0));
+        assert_eq!(rows, [0, 1]);
         assert_eq!(undated, 1);
         assert_eq!(events.len(), 2);
         let a = &events[0];
@@ -276,7 +325,7 @@ mod tests {
         assert_eq!(edits.iter().map(|e| (e.def_id, e.value.clone().unwrap())).collect::<Vec<_>>(), [(1, (secs(2025, 12, 5) as i64).to_string()), (2, (secs(2025, 12, 7) as i64).to_string())]);
         assert_eq!(move_edits(&layout(0), &d, &events[1], -1).len(), 1);
         // a date of the index: shown, not movable
-        let (events, undated) = events_of(&CalendarInput { view: 1, ..input }, &layout(1));
+        let (events, undated, _) = events_of(&CalendarInput { view: 1, ..input }, &layout(1));
         assert_eq!((events.len(), undated), (3, 0));
         assert!(!events[0].movable && events[0].start == NaiveDate::from_ymd_opt(2025, 11, 20).unwrap());
 

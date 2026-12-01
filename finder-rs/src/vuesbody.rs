@@ -22,7 +22,9 @@ use pyegui_core::vues_table::VuesTexts;
 use pyegui_core::vues_view::{vues_view, VuesViewInput, VuesViewState};
 use rusqlite::types::Value;
 
+use crate::model::NoteMode;
 use crate::tagstore::{key, TagStore};
+use crate::viewer::{leave_source, source_ui, Source};
 
 const MESSAGE_SECONDS: f32 = 8.0;
 /// the rows are read again at most this often when another program writes the database
@@ -46,14 +48,26 @@ struct Built {
 pub struct VuesBody {
     pub(crate) state: VuesViewState,
     pub(crate) message: Option<(String, Instant)>,
-    path: PathBuf,
+    pub(crate) path: PathBuf,
     text: String,
+    /// Vue (Render) or Source
+    pub(crate) mode: NoteMode,
+    /// the text of the Source mode: kept while it holds typing that is not saved
+    pub(crate) source: Option<Source>,
     store: Option<TagStore>,
     built: Option<Built>,
     builds: u64,
     texts: VuesTexts,
     /// the database was written by a change of the views: the app's own caches are stale
     pub(crate) written: bool,
+}
+
+impl Drop for VuesBody {
+    fn drop(&mut self) {
+        if let Some(line) = self.leave() {
+            crate::viewer::push_left(line);
+        }
+    }
 }
 
 fn hash_text(text: &str) -> u64 {
@@ -72,6 +86,8 @@ impl VuesBody {
             state: VuesViewState::new(),
             message: None,
             path: path.to_path_buf(),
+            mode: NoteMode::Render,
+            source: None,
             text: std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n"),
             store,
             built: None,
@@ -81,11 +97,35 @@ impl VuesBody {
         }
     }
 
-    /// The file changed on the disk
+    /// The file changed on the disk (the Source shows it unless it holds typing)
     pub fn reload(&mut self) {
         if let Ok(raw) = std::fs::read_to_string(&self.path) {
             self.text = raw.replace("\r\n", "\n");
         }
+        if let Some(s) = self.source.as_mut().filter(|s| !s.dirty()) {
+            s.reload(&self.path);
+        }
+    }
+
+    /// The mode asked in the topbar: typing that is not saved stays in the Source
+    pub fn set_mode(&mut self, wanted: NoteMode) {
+        let wanted = if wanted == NoteMode::Source { NoteMode::Source } else { NoteMode::Render };
+        if wanted == self.mode {
+            return;
+        }
+        self.mode = wanted;
+        if wanted == NoteMode::Source {
+            if self.source.is_none() {
+                self.source = Source::open(&self.path);
+            }
+        } else if self.source.as_ref().is_some_and(|s| !s.dirty()) {
+            self.source = None;
+        }
+    }
+
+    /// The Source is left (the viewer closes, the app quits): see `viewer::leave_source`
+    pub fn leave(&mut self) -> Option<String> {
+        leave_source(&mut self.source, &self.path)
     }
 
     fn data_version(&self) -> i64 {
@@ -263,6 +303,15 @@ fn run(store: &TagStore, q: &vues_query::Query, ctx: &Ctx) -> Result<Vec<RowData
 
 /// Draws the `.vues` and applies what the person changed. The opened paths go to `opens`
 pub fn show(b: &mut VuesBody, ui: &mut egui::Ui, opens: &mut Vec<OpenRequest>) {
+    if b.mode == NoteMode::Source && b.source.is_none() {
+        b.source = Source::open(&b.path);
+    }
+    if b.mode == NoteMode::Source && b.source.is_some() {
+        if source_ui(ui, &mut b.source, &mut b.message, &b.path) {
+            b.reload(); // the view shows what was saved
+        }
+        return;
+    }
     b.refresh(ui.ctx());
     if let Some((line, since)) = &b.message {
         if since.elapsed().as_secs_f32() < MESSAGE_SECONDS {

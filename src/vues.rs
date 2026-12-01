@@ -296,7 +296,7 @@ macro_rules! vues_text_keys {
 
 vues_text_keys!(
     empty, yes, no, none, not_a_number, not_a_date, not_an_option, not_editable, unknown_property, more, no_value, no_column, multiple_columns,
-    not_a_choice, unknown_tag, no_date, undated, target, roots, add_root_hint, whole_base, kind_files, kind_folders, kind_all, recursive,
+    not_a_choice, unknown_tag, no_group, no_date, undated, target, roots, add_root_hint, whole_base, kind_files, kind_folders, kind_all, recursive,
     target_limit, settings, date, end, title, color, mode, week_start, monday, sunday, fields, columns_by, tag_children, shown_columns,
     all_columns, show_empty, cover, wip, summaries_title, count, read_only,
 );

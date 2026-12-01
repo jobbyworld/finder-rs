@@ -53,6 +53,7 @@ pub mod kanban;
 pub mod vues_kanban;
 pub mod calendar;
 pub mod vues_calendar;
+pub mod vues_group;
 pub mod vues_view;
 pub mod chips;
 pub mod floating;

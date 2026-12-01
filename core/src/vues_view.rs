@@ -515,7 +515,7 @@ fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize
     let result = ViewResult { available: catalog(model, input.defs), total: input.total, ..Default::default() };
     let mut ti = ToolbarInput::new(&base, view, Some(&result), &t.toolbar, false, input.version);
     ti.kinds = Some(&t.kinds);
-    ti.group = false;
+    ti.group = true;
     ti.columns = matches!(w.layout, Layout::Table(_));
     let rows = input.rows;
     let ev = input.ev;
@@ -616,6 +616,55 @@ mod tests {
         let c = catalog(&v, &defs());
         assert!(c.contains(&"file.name".to_owned()) && c.contains(&"meta.Échéance".to_owned()) && c.contains(&"pdf.pages".to_owned()) && c.contains(&"formula.f".to_owned()));
         assert_eq!(date_fields(&v, &defs())[0], "meta.Échéance");
+    }
+
+    #[test]
+    fn a_group_by_draws_in_the_three_views_and_changes_nothing() {
+        use crate::base_expr::V;
+        let text = "version: 1
+views:
+  - type: table
+    name: T
+    order: [file.name, Statut]
+    groupBy: {property: Statut}
+  - type: calendar
+    name: C
+    date: Échéance
+    groupBy: {property: Statut}
+  - type: kanban
+    name: K
+    column: Statut
+    groupBy: {property: Client, direction: desc}
+";
+        let d = defs();
+        let tags: Vec<TagNode> = vec![];
+        let now = chrono::NaiveDate::from_ymd_opt(2025, 12, 1).unwrap().and_hms_opt(10, 0, 0).unwrap();
+        let v = Vues::parse(text).unwrap();
+        let q = Ctx { file: std::path::Path::new("/r/v.vues"), roots: vec!["/r".into()], sep: '/', fold_paths: false, defs: &d, tags: &tags, now, force_residual: false };
+        let ev = Evaluator::new(&v, &q);
+        let day = |n: i64| crate::vues_query::day(1_764_547_200.0 + n as f64 * 86_400.0);
+        let rows: Vec<RowData> = (0..6)
+            .map(|i| RowData {
+                path: format!("/r/{i}.pdf"),
+                name: format!("{i}.pdf"),
+                metas: vec![("Statut".into(), if i % 3 == 0 { V::Null } else { V::Str("Fini".into()) }), ("Échéance".into(), day(i)), ("Client".into(), V::Str(if i % 2 == 0 { "Dupont" } else { "Martin" }.into()))],
+                ..Default::default()
+            })
+            .collect();
+        let texts = VuesTexts::default();
+        let input = VuesViewInput { text, rows: &rows, total: 6, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "g", max_height: Some(600.0), texts: &texts, errors: &[] };
+        let ctx = egui::Context::default();
+        let mut state = VuesViewState::new();
+        for view in 0..3 {
+            state.view = view;
+            for n in 0..3 {
+                let mut out = VuesViewOutput::default();
+                let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 800.0))), time: Some(view as f64 + n as f64 * 0.1), ..Default::default() };
+                let mut o = ctx.run_ui(raw, |ui| out = vues_view(ui, &mut state, &input));
+                o.textures_delta.clear();
+                assert!(!out.view_changed && out.config.is_empty() && out.edits.is_empty() && out.tag_moves.is_empty() && out.opened.is_empty() && out.error.is_none(), "view {view}: {out:?}");
+            }
+        }
     }
 
     #[test]

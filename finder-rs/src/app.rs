@@ -440,11 +440,19 @@ fn path_bar_path(viewer: Option<&Path>, selected: &[PathBuf], folder: &Path, exi
 }
 
 /// The content of a new `.vues` (same text as finder.py)
-const NEW_VUES: &str = "# Vues : un tableau, un calendrier et un kanban sur les fichiers de ce dossier\nversion: 1\ntarget:\n  roots: [\".\"]\n  kind: files\n  recursive: true\nviews:\n  - type: table\n    name: Tableau\n    order: [file.name, file.mtime, file.size]\n  - type: calendar\n    name: Calendrier\n    date: file.mtime\n  - type: kanban\n    name: Kanban\n";
+const NEW_VUES: &str = "# Vues : un modèle à corriger (un tableau, un calendrier et un kanban sur les fichiers de ce dossier)\n# Le format est décrit dans docs/vues-format.md\nversion: 1\ntarget:\n  roots: [\".\"]       # le dossier de ce fichier ; \"~/Documents\" ou un chemin absolu marchent aussi\n  kind: files        # files, folders ou all\n  recursive: false   # true : avec les sous-dossiers\n  # filters: 'file.ext == \"pdf\"'\nviews:\n  - type: table\n    name: Tableau\n    order: [file.name, file.ext, file.size, file.mtime]\n    sort:\n      - property: file.mtime\n        direction: desc\n    # groupBy:\n    #   property: file.ext\n  - type: calendar\n    name: Calendrier\n    date: file.mtime\n  - type: kanban\n    name: Kanban\n    # column: meta.Statut   # une propriété à choix, créée dans le panneau Propriétés\n";
 
 #[cfg(test)]
 mod path_bar_tests {
     use super::*;
+
+    #[test]
+    fn the_new_vues_template_reads_and_has_its_three_views() {
+        assert!(pyegui_core::vues::validate(NEW_VUES).is_empty());
+        let v = pyegui_core::vues::Vues::parse(NEW_VUES).unwrap();
+        assert_eq!(v.views.len(), 3);
+        assert!(NEW_VUES.ends_with("Propriétés\n") && !NEW_VUES.contains('\r'));
+    }
 
     #[test]
     fn the_path_bar_shows_the_viewer_then_the_selection_then_the_folder() {

@@ -76,6 +76,7 @@ from pyegui import (
     vues_view,
     vues_apply,
     vues_parse,
+    vues_validate,
     base_validate,
     VaultIndex,
     sanitize_note_name,
@@ -5045,7 +5046,7 @@ def toolbar():
         window_drag_area(fill_height=True)  # the free space of the bar moves the window, a double click maximizes it
 
     def right():
-        if note_modes_shown() and is_base(reading.value):  # a base: Vue and Source
+        if note_modes_shown() and (is_base(reading.value) or is_vues(reading.value)):  # a base or a .vues: Vue and Source
             mode = segmented_buttons(
                 [
                     {"icon": svg("eye"), "on": base_modes.get(reading.value, 0) == 0, "tooltip": "Vue"},
@@ -5385,7 +5386,7 @@ def leave_reader():
 
 def close_reader():
     note_flush(final=True)
-    if reading.value and is_base(reading.value):
+    if reading.value and (is_base(reading.value) or is_vues(reading.value)):
         base_leave(reading.value)
     if not trail["go"]:
         trail.update(items=[], pos=-1)  # a way out of the notes followed by links
@@ -5768,7 +5769,7 @@ mode_request = {}  # the mode chosen in the topbar, until reader() applies it
 
 
 def note_modes_shown():
-    return bool(reading.value) and (is_markdown(reading.value) or is_base(reading.value))
+    return bool(reading.value) and (is_markdown(reading.value) or is_base(reading.value) or is_vues(reading.value))
 
 
 def viewable(path):
@@ -5796,6 +5797,8 @@ def trail_mark():
     if trail_here():
         if is_base(reading.value):
             trail["items"][trail["pos"]]["edit"] = (base_state(reading.value).view, base_modes.get(reading.value, 0))
+        elif is_vues(reading.value):
+            trail["items"][trail["pos"]]["edit"] = (vues_entry(reading.value)["vf"].view, base_modes.get(reading.value, 0))
         else:
             trail["items"][trail["pos"]]["edit"] = edit_pick.value if note["path"] == reading.value else 0
 
@@ -5811,9 +5814,12 @@ def trail_show(path, edit=0):
         scroll_target.value = str(path)
         open_reader(path)
         note["want_mode"] = edit if is_markdown(path) else 0
-        if is_base(path):
+        if is_base(path) or is_vues(path):
             view_, mode_ = edit if isinstance(edit, tuple) else (edit, 0)
-            base_state(path).view = view_  # the view and the mode the base was left on
+            if is_base(path):
+                base_state(path).view = view_  # the view and the mode the base was left on
+            else:
+                vues_entry(path)["vf"].view = view_
             base_modes[str(path)] = mode_
     finally:
         trail["go"] = False
@@ -6097,6 +6103,19 @@ def base_create(base_path, name, folder, props):
     return file
 
 
+def source_validate(path, text):
+    """the errors of the text of a .base or of a .vues, as (line, column, message)"""
+    return vues_validate(text) if is_vues(path) else base_validate(text)
+
+
+def source_changed(path):
+    """the file was written by the Source mode: the view reads it again"""
+    if is_vues(path):
+        vues_entry(path)["stat"] = None
+    else:
+        base_state(path).invalidate()
+
+
 def base_source_load(path):
     """the Source mode shows the file as the disk has it (what was typed and not saved is kept when there is some)"""
     src = base_src.get(path)
@@ -6140,7 +6159,7 @@ def base_source_save(path, force=False):
         return False
     src.update(raw=new, saved=src["text"].value, conflict=False)
     reading_cache["path"] = None
-    base_state(path).invalidate()
+    source_changed(path)
     return True
 
 
@@ -6150,7 +6169,7 @@ def base_leave(path):
     base_modes.pop(path, None)
     if src and src["text"].value != src["saved"]:
         text = src["text"].value
-        if base_validate(text) or not base_source_save(path):  # a text with errors is never written over the base
+        if source_validate(path, text) or not base_source_save(path):  # a text with errors is never written over the file
             note_aside(path, text, suffix=".txt")
     base_src.pop(path, None)
 
@@ -6185,8 +6204,8 @@ def base_source_view(path):
 
     horizontal(bar)
     value = src["text"].value
-    if base_errors["text"] != value:
-        base_errors.update(text=value, list=base_validate(value))
+    if base_errors["text"] != (is_vues(path), value):
+        base_errors.update(text=(is_vues(path), value), list=source_validate(path, value))
     errors = base_errors["list"][:6]
     line = app("note_edit_line_height")
     rows = max(6, int((available_height() - app("note_edit_rows_margin") - len(errors) * line) / line))
@@ -6342,21 +6361,29 @@ def base_reader():
 vues_files = {}
 VUES_REFRESH = 10.0  # seconds between two readings of the rows of a .vues shown
 
-VUES_TEMPLATE = """# Vues : un tableau, un calendrier et un kanban sur les fichiers de ce dossier
+VUES_TEMPLATE = """# Vues : un modèle à corriger (un tableau, un calendrier et un kanban sur les fichiers de ce dossier)
+# Le format est décrit dans docs/vues-format.md
 version: 1
 target:
-  roots: ["."]
-  kind: files
-  recursive: true
+  roots: ["."]       # le dossier de ce fichier ; "~/Documents" ou un chemin absolu marchent aussi
+  kind: files        # files, folders ou all
+  recursive: false   # true : avec les sous-dossiers
+  # filters: 'file.ext == "pdf"'
 views:
   - type: table
     name: Tableau
-    order: [file.name, file.mtime, file.size]
+    order: [file.name, file.ext, file.size, file.mtime]
+    sort:
+      - property: file.mtime
+        direction: desc
+    # groupBy:
+    #   property: file.ext
   - type: calendar
     name: Calendrier
     date: file.mtime
   - type: kanban
     name: Kanban
+    # column: meta.Statut   # une propriété à choix, créée dans le panneau Propriétés
 """
 
 
@@ -6437,6 +6464,20 @@ def vues_reader():
     path = reading.value
     entry = vues_entry(path)
     vf = entry["vf"]
+    wanted = mode_request.pop("to", None)
+    if wanted is not None:
+        base_modes[path] = 1 if wanted == 1 else 0
+        src = base_src.get(path)
+        if wanted == 1 and src and src["text"].value == src["saved"]:
+            base_src.pop(path)  # Source shows the file as it is now
+    if base_modes.get(path, 0) == 1:
+        message, until = note["message"]
+        if message and time.monotonic() < until:
+            colored_label(app("danger"), message)
+            context[0].request_repaint(after=until - time.monotonic() + 0.05)
+        base_source_load(path)
+        base_source_view(path)
+        return
     try:
         stat = os.stat(path)
         key = (stat.st_mtime_ns, stat.st_size)

@@ -15,7 +15,7 @@ expression language, so that the parser, the line-by-line edit and the toolbar c
 | an edit writes | the note | the database (`meta_values` with `source = 'user'`, or `items` for the tags), never a file |
 | views | `table`, `cards`, `list` | `table`, `calendar`, `kanban` |
 
-The model, the reading, the line-by-line edit and the check of the file are in `core/src/vues.rs` (`Vues::parse`, `apply` of `VuesEdit`, `validate`), the query in `core/src/vues_query.rs` (§ 8), the table view in `core/src/vues_table.rs` (§ 6.1), the kanban in `core/src/kanban.rs` (the board) and `core/src/vues_kanban.rs` (§ 6.3), the calendar in `core/src/calendar.rs` and `core/src/vues_calendar.rs` (§ 6.2), the file drawn whole (tabs, toolbar) in `core/src/vues_view.rs` (§ 10). The Python bindings are in `src/vues.rs` (`VuesFile`, `vues_view`, `vues_parse`, `vues_apply`, `vues_validate`, see `docs/framework/vues.md`). Both Finders open a `.vues` in the viewer (`vues_reader` of `examples/finder.py`, `finder-rs/src/vuesbody.rs`) and have the action *Créer une vue (.vues)* (category *Outils*), which writes `Vues.vues` in the target folder. Not done: the Source mode of a `.vues`, and the PDF thumbnail of a kanban card.
+The model, the reading, the line-by-line edit and the check of the file are in `core/src/vues.rs` (`Vues::parse`, `apply` of `VuesEdit`, `validate`), the query in `core/src/vues_query.rs` (§ 8), the table view in `core/src/vues_table.rs` (§ 6.1), the kanban in `core/src/kanban.rs` (the board) and `core/src/vues_kanban.rs` (§ 6.3), the calendar in `core/src/calendar.rs` and `core/src/vues_calendar.rs` (§ 6.2), the file drawn whole (tabs, toolbar) in `core/src/vues_view.rs` (§ 10). The Python bindings are in `src/vues.rs` (`VuesFile`, `vues_view`, `vues_parse`, `vues_apply`, `vues_validate`, see `docs/framework/vues.md`). Both Finders open a `.vues` in the viewer (`vues_reader` of `examples/finder.py`, `finder-rs/src/vuesbody.rs`) and have the action *Créer une vue (.vues)* (category *Outils*), which writes `Vues.vues` in the target folder. Both have the Vue / Source choice in the topbar, like a `.base` (Source: the YAML in the code editor, the errors of `vues_validate` under it, a guarded save). *Créer une vue (.vues)* writes a model to correct: a table, a calendar and a kanban of the files of the folder, with the other keys in comments. Not done: the PDF thumbnail of a kanban card.
 
 ## 1. The file
 
@@ -168,7 +168,7 @@ Every view has:
 | `filters` | none | a filter tree, added (`and`) to the one of the target |
 | `sort` | none | a list of `{ property: <id>, direction: asc \| desc }` |
 | `limit` | none | most rows shown |
-| `groupBy` | none | **reserved for version 1.1** (§ 7): read and kept, not applied |
+| `groupBy` | none | `{ property: <id>, direction: asc \| desc }`: the rows split by the value of a field (§ 7) |
 
 ### 6.1 `table`
 
@@ -263,14 +263,28 @@ moved (its own value is written), but moving it to *Sans valeur* leaves it where
 says so). The order of the cards inside a column comes from `sort` and is not stored: a card cannot be dropped
 between two others.
 
-## 7. Grouping (version 1.1)
+## 7. Grouping
 
 ```yaml
-groupBy: { property: meta.Client, direction: asc }
+groupBy:
+  property: meta.Client
+  direction: asc
 ```
 
-Reserved now so that version 1 files stay valid: a table shows folding groups, a kanban shows one horizontal lane per
-group, a calendar colors or filters by group. Version 1 reads the key, keeps it and ignores it.
+`groupBy` splits the rows of a view by the value of a field, in any of the three views (`core/src/vues_group.rs`).
+A group is the text of the cell of the field: a choice gives its label, a date the day, a list its items joined, so two
+rows with the same text are in the same group. The rows with no value make the group *(vide)*, always last. The groups
+follow `direction` (`asc` by default): by the place of the option in its list for a choice, else by the value. The rows
+of a group keep the order of the view (its `sort`). The `Grouper` menu of the toolbar changes it.
+
+| View | What a group is |
+|---|---|
+| `table` | a header row with a chevron, the label and the count (`Dupont (3)`): a click folds the group (kept in the state of the window, not in the file) |
+| `kanban` | a lane: the board of the columns repeated under a header that folds; a card moves between the columns of its lane, never to another lane (the group is the value of another field, which a move does not write); a lane is as high as its fullest column, at most 300 points |
+| `calendar` | a color per group (the palette of the tags) unless the view has a `color`, and above the calendar a legend with a box per group and its count: unticking one hides its events (kept in the state, not in the file) |
+
+The summaries of a table (`summaries`) stay over all the rows. The sort of a column (a click on a title) orders the rows
+inside the groups.
 
 ## 8. How the target becomes a query
 
@@ -331,7 +345,7 @@ one of the Bases with the menus of the `.vues` first:
 | Formules | `formulas`, with a preview on the first rows; a formula renamed is renamed everywhere in the file |
 | Vue | `name`, `type` (Tableau, Calendrier, Kanban), `limit`, duplicate, new, delete |
 
-There is no Grouper menu: `groupBy` is for version 1.1. A file of a newer version is drawn read only. Every change is
+The *Grouper* menu changes `groupBy` (§ 7). A file of a newer version is drawn read only. Every change is
 returned as a `VuesEdit` for `vues::apply` and shows at once; a change of view tells the app to build the query again.
 
 ## 11. Complete example

@@ -40,7 +40,7 @@ pub struct BaseBody {
 
 /// The text of a `.base` in the Source mode. It is written only by the "Enregistrer" button, and only when the disk is
 /// still what the typing started from
-struct Source {
+pub(crate) struct Source {
     text: String,
     /// the text of the disk (line endings as LF) the typing started from
     disk: String,
@@ -49,11 +49,18 @@ struct Source {
     conflict: bool,
     /// the text `errors` were computed for
     checked: String,
-    errors: Vec<pyegui_core::base_edit::BaseError>,
+    errors: Vec<(usize, usize, String)>,
+    /// a `.vues` (its errors come from `vues::validate`), else a `.base`
+    vues: bool,
 }
 
 /// Lines for the status of the app, from the viewers that were dropped (a Source left with typing in it)
 static LEFT: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// A line for the status of the app, from a viewer that was dropped
+pub(crate) fn push_left(line: String) {
+    LEFT.lock().unwrap_or_else(|e| e.into_inner()).push(line);
+}
 
 /// What the viewers that were left said (drained by the app, shown in its status line)
 pub fn take_left_messages() -> Vec<String> {
@@ -65,16 +72,23 @@ impl BaseBody {
     /// back as a base and the disk is what it started from; else it goes to a file next to the base that is NOT a
     /// `.base` (a broken base must not land in the vault as one). Says what happened
     fn leave(&mut self) -> Option<String> {
-        let src = self.source.take().filter(|s| s.dirty())?;
+        leave_source(&mut self.source, &self.path)
+    }
+}
+
+/// What `BaseBody::leave` does, for a `.base` or a `.vues`
+pub(crate) fn leave_source(source: &mut Option<Source>, path: &Path) -> Option<String> {
+    {
+        let src = source.take().filter(|s| s.dirty())?;
         let mut src = src;
-        let name = self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        if pyegui_core::base_edit::validate(&src.text).is_empty() && src.save(&self.path, false).is_ok() {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if src.validate().is_empty() && src.save(path, false).is_ok() {
             return Some(format!("« {name} » enregistré"));
         }
         let time = chrono::Local::now().format("%H%M%S");
         for n in 0..100 {
             let more = if n == 0 { String::new() } else { format!(" {}", n + 1) };
-            let target = self.path.with_file_name(format!("{name} (saisie non enregistrée {time}{more}).txt"));
+            let target = path.with_file_name(format!("{name} (saisie non enregistrée {time}{more}).txt"));
             let text = if src.crlf { src.text.replace('\n', "\r\n") } else { src.text.clone() };
             let made = std::fs::OpenOptions::new().write(true).create_new(true).open(&target).and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()));
             match made {
@@ -102,13 +116,23 @@ const CONFLICT: &str = "le fichier a changé sur le disque";
 const MAX_ERRORS: usize = 6;
 
 impl Source {
-    fn open(path: &Path) -> Option<Source> {
+    pub(crate) fn open(path: &Path) -> Option<Source> {
         let raw = std::fs::read_to_string(path).ok()?;
         let text = raw.replace("\r\n", "\n");
-        Some(Source { crlf: raw.contains("\r\n"), disk: text.clone(), text, conflict: false, checked: String::new(), errors: Vec::new() })
+        let vues = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("vues"));
+        Some(Source { crlf: raw.contains("\r\n"), disk: text.clone(), text, conflict: false, checked: String::new(), errors: Vec::new(), vues })
     }
 
-    fn dirty(&self) -> bool {
+    /// The errors of the text as its kind of file reads it: (line, column, message)
+    fn validate(&self) -> Vec<(usize, usize, String)> {
+        if self.vues {
+            pyegui_core::vues::validate(&self.text).into_iter().map(|e| (e.line, e.col, e.message)).collect()
+        } else {
+            pyegui_core::base_edit::validate(&self.text).into_iter().map(|e| (e.line, e.col, e.message)).collect()
+        }
+    }
+
+    pub(crate) fn dirty(&self) -> bool {
         self.text != self.disk
     }
 
@@ -137,7 +161,7 @@ impl Source {
         }
     }
 
-    fn reload(&mut self, path: &Path) {
+    pub(crate) fn reload(&mut self, path: &Path) {
         if let Some(new) = Source::open(path) {
             *self = new;
         }
@@ -230,13 +254,14 @@ impl Viewer {
         match &self.body {
             Body::Markdown { mode, .. } => Some(self.requested.unwrap_or(*mode)),
             Body::Base(b) => Some(self.requested.map_or(b.mode, |m| if m == NoteMode::Source { m } else { NoteMode::Render })),
+            Body::Vues(v) => Some(self.requested.map_or(v.mode, |m| if m == NoteMode::Source { m } else { NoteMode::Render })),
             _ => None,
         }
     }
 
-    /// The viewer shows a `.base`
+    /// The viewer shows a `.base` or a `.vues`: two modes (Vue, Source)
     pub fn is_base(&self) -> bool {
-        matches!(self.body, Body::Base(_))
+        matches!(self.body, Body::Base(_) | Body::Vues(_))
     }
 
     /// What the history keeps of the file shown: where to come back to
@@ -244,6 +269,7 @@ impl Viewer {
         let mode = match &self.body {
             Body::Markdown { mode, .. } => *mode,
             Body::Base(b) => b.mode,
+            Body::Vues(v) => v.mode,
             _ => NoteMode::Render,
         };
         let base_view = match &self.body {
@@ -267,6 +293,10 @@ impl Viewer {
         }
         if let Body::Vues(v) = &mut self.body {
             v.state.view = view.base_view;
+            v.mode = if view.mode == NoteMode::Source { NoteMode::Source } else { NoteMode::Render };
+            if v.mode == NoteMode::Source {
+                v.source = Source::open(&self.path);
+            }
         }
         if let Body::Markdown { text, mode, notes } = &mut self.body {
             *mode = view.mode;
@@ -308,6 +338,11 @@ impl Viewer {
             Body::Markdown { notes, .. } => notes.finish(),
             Body::Base(b) => {
                 if let Some(line) = b.leave() {
+                    LEFT.lock().unwrap_or_else(|e| e.into_inner()).push(line);
+                }
+            }
+            Body::Vues(v) => {
+                if let Some(line) = v.leave() {
                     LEFT.lock().unwrap_or_else(|e| e.into_inner()).push(line);
                 }
             }
@@ -358,6 +393,7 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
     // the mode asked in the topbar: the transitions below write the typing first
     match (viewer.requested.take(), &mut viewer.body) {
         (Some(wanted), Body::Markdown { mode, .. }) => *mode = wanted,
+        (Some(wanted), Body::Vues(v)) => v.set_mode(wanted),
         (Some(wanted), Body::Base(b)) => {
             let wanted = if wanted == NoteMode::Source { NoteMode::Source } else { NoteMode::Render };
             if wanted != b.mode {
@@ -595,10 +631,17 @@ fn base_body(ui: &mut egui::Ui, b: &mut BaseBody, path: &Path, core: &Arc<Mutex<
 /// The Source mode of a base: the text in a code editor, "Enregistrer", the choice after a conflict, and the errors
 /// of the file under the editor (`Ligne {line}, col {col} : {message}`, six at most)
 fn source_body(ui: &mut egui::Ui, b: &mut BaseBody, path: &Path) {
-    let BaseBody { state, message, source, .. } = b;
-    let Some(src) = source.as_mut() else { return };
+    if source_ui(ui, &mut b.source, &mut b.message, path) {
+        b.state.invalidate(); // the view shows what was saved
+    }
+}
+
+/// The Source mode of a `.base` or of a `.vues`. True when the text was saved (the view has to read it again)
+pub(crate) fn source_ui(ui: &mut egui::Ui, source: &mut Option<Source>, message: &mut Option<(String, std::time::Instant)>, path: &Path) -> bool {
+    let mut saved = false;
+    let Some(src) = source.as_mut() else { return false };
     if src.text != src.checked {
-        src.errors = pyegui_core::base_edit::validate(&src.text);
+        src.errors = src.validate();
         src.checked = src.text.clone();
     }
     let mut save = None;
@@ -629,7 +672,7 @@ fn source_body(ui: &mut egui::Ui, b: &mut BaseBody, path: &Path) {
         match src.save(path, overwrite) {
             Ok(()) => {
                 *message = None;
-                state.invalidate(); // the view shows what was saved
+                saved = true;
             }
             Err(line) => *message = Some((line, std::time::Instant::now())),
         }
@@ -640,8 +683,8 @@ fn source_body(ui: &mut egui::Ui, b: &mut BaseBody, path: &Path) {
     }
     if !src.errors.is_empty() {
         egui::Panel::bottom("base-source-errors").show(ui, |ui| {
-            for e in src.errors.iter().take(MAX_ERRORS) {
-                ui.label(RichText::new(format!("Ligne {}, col {} : {}", e.line, e.col, e.message)).color(crate::app::ERROR_COLOR));
+            for (line, col, message) in src.errors.iter().take(MAX_ERRORS) {
+                ui.label(RichText::new(format!("Ligne {line}, col {col} : {message}")).color(crate::app::ERROR_COLOR));
             }
         });
     }
@@ -649,6 +692,7 @@ fn source_body(ui: &mut egui::Ui, b: &mut BaseBody, path: &Path) {
         let rows = ((ui.available_height() / 15.0) as usize).max(6);
         ui.add(egui::TextEdit::multiline(&mut src.text).code_editor().desired_width(f32::INFINITY).desired_rows(rows));
     });
+    saved
 }
 
 fn pdf_body(ui: &mut egui::Ui, p: &mut PdfBody) {
@@ -898,6 +942,34 @@ mod tests {
         b.source.as_mut().unwrap().text = "views: [bad".into();
         drop(b);
         assert!(take_left_messages().iter().any(|l| l.contains("gardée")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_vues_source_is_never_written_over_a_moved_disk_and_a_draft_is_never_named_vues() {
+        let dir = std::env::temp_dir().join(format!("finder-vues-source-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("v.vues");
+        std::fs::write(&path, "version: 1\nviews: []\n").unwrap();
+        let mut src = Source::open(&path).unwrap();
+        assert!(src.vues);
+        src.text.push_str("# a\n");
+        std::fs::write(&path, "version: 1\n# moved\n").unwrap();
+        assert!(src.save(&path, false).is_err() && src.conflict);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "version: 1\n# moved\n");
+        // the errors are those of a `.vues`
+        src.text = "a: [".into();
+        assert!(!src.validate().is_empty());
+        // left with typing that does not read: kept aside, as a .txt
+        let mut body = crate::vuesbody::VuesBody::new(&path);
+        body.set_mode(NoteMode::Source);
+        body.source.as_mut().unwrap().text = "a: [bad".into();
+        let line = body.leave().unwrap();
+        assert!(line.contains("gardée"), "{line}");
+        let kept: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n != "v.vues").collect();
+        assert_eq!(kept.len(), 1);
+        assert!(kept[0].starts_with("v.vues (saisie non enregistrée ") && kept[0].ends_with(").txt"), "{kept:?}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "version: 1\n# moved\n");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -28,6 +28,7 @@ use crate::columns::{DataType, HeaderOptions};
 use crate::grid::{self, GridColumn, GridOptions, GridRow, GridState};
 use crate::meta::{self, MetaDef, MetaType};
 use crate::vues::{field, Field, Layout, Vues, VuesEdit};
+use crate::vues_group::{groups_of, Group, GROUP_PREFIX};
 use crate::vues_query::{Evaluator, RowData};
 
 /// The texts of the view, in French by default
@@ -52,6 +53,8 @@ pub struct VuesTexts {
     pub not_a_choice: String,
     /// `{name}`: the parent tag of `tags.children` does not exist
     pub unknown_tag: String,
+    /// the group of the rows with no value (`groupBy`)
+    pub no_group: String,
     /// a calendar without `date`
     pub no_date: String,
     /// `{count}`: the rows without a date (calendar)
@@ -119,6 +122,7 @@ impl Default for VuesTexts {
             multiple_columns: "« {name} » est un choix multiple : il ne fait pas de colonnes".into(),
             not_a_choice: "« {name} » n’est pas une liste de choix".into(),
             unknown_tag: "le tag « {name} » n’existe pas".into(),
+            no_group: "(vide)".into(),
             no_date: "Choisissez le champ de la date (date)".into(),
             undated: "{count} sans date".into(),
             calendar: Default::default(),
@@ -451,6 +455,9 @@ pub struct TableState {
     told: Option<(usize, Snapshot)>,
     /// the cells the person changed, shown at once until the next version of the rows
     shown: HashMap<(String, usize), (V, String)>,
+    /// the groups of the rows (`groupBy`), and the labels of the ones folded
+    groups: Vec<Group>,
+    collapsed: std::collections::HashSet<String>,
 }
 
 impl TableState {
@@ -519,6 +526,10 @@ fn compute(state: &mut TableState, input: &TableInput, order: &[String]) {
         state.values.push(values);
         state.texts.push(texts);
     }
+    state.groups = match input.vues.views.get(input.view).and_then(|v| v.group_by.as_ref()) {
+        Some(key) => groups_of(input.rows, input.ev, key, input.vues, input.defs, input.now, input.texts),
+        None => vec![],
+    };
     state.shown.clear();
     state.computed = Some((input.version, input.view));
 }
@@ -564,15 +575,26 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
             g
         })
         .collect();
-    let rows: Vec<GridRow> = input
-        .rows
-        .iter()
-        .enumerate()
-        .map(|(r, row)| {
-            let cells = (0..order.len()).map(|c| state.shown.get(&(row.path.clone(), c)).map_or_else(|| state.texts[r][c].clone(), |s| s.1.clone())).collect();
-            GridRow { id: row.path.clone(), cells, ..Default::default() }
-        })
-        .collect();
+    let grid_row = |r: usize| {
+        let row = &input.rows[r];
+        let cells = (0..order.len()).map(|c| state.shown.get(&(row.path.clone(), c)).map_or_else(|| state.texts[r][c].clone(), |s| s.1.clone())).collect();
+        GridRow { id: row.path.clone(), cells, ..Default::default() }
+    };
+    // with a `groupBy`: a header row per group (its label and its count), then its rows unless it is folded
+    let rows: Vec<GridRow> = if state.groups.is_empty() {
+        (0..input.rows.len()).map(grid_row).collect()
+    } else {
+        let mut v = vec![];
+        for g in &state.groups {
+            let mut cells = vec![String::new(); order.len()];
+            cells[0] = format!("{} ({})", g.label, g.rows.len());
+            v.push(GridRow { id: format!("{GROUP_PREFIX}{}", g.label), cells, readonly: true, ..Default::default() });
+            if !state.collapsed.contains(&g.label) {
+                v.extend(g.rows.iter().map(|&r| grid_row(r)));
+            }
+        }
+        v
+    };
     let options = GridOptions {
         header: HeaderOptions { resizable: true, pinnable: true, reorderable: true, filterable: false, drag_out: false, grow_left: false, tinted: false, settings: false },
         multi_select: true,
@@ -594,7 +616,20 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
     let shown = &state.shown;
     let texts = input.texts;
     let error_color = ui.visuals().error_fg_color;
+    let look = crate::grid_style::look(ui.visuals());
+    let collapsed = state.collapsed.clone();
+    let first_key = state.specs.first().map(|s| s.id.clone()).unwrap_or_default();
     let mut cell = |ui: &mut Ui, row: &GridRow, column: &GridColumn, rect: egui::Rect| -> bool {
+        // the header of a group: a chevron and "label (count)" in the first column, nothing in the others
+        if let Some(label) = row.id.strip_prefix(GROUP_PREFIX) {
+            if column.key == first_key {
+                let painter = ui.painter().with_clip_rect(rect);
+                let hovered = ui.ctx().pointer_hover_pos().is_some_and(|p| rect.contains(p));
+                grid::draw_chevron(&painter, egui::pos2(rect.left() + 14.0, rect.center().y), !collapsed.contains(label), &look, hovered);
+                painter.text(egui::pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, row.cells.first().map_or("", |s| s.as_str()), TextStyle::Body.resolve(ui.style()), ui.visuals().strong_text_color());
+            }
+            return true;
+        }
         let Some(c) = specs.iter().position(|s| s.id == column.key) else { return false };
         let Some(&r) = index.get(row.id.as_str()) else { return false };
         let spec = &specs[c];
@@ -699,9 +734,16 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
             }
         }
     }
-    out.opened = grid_out.activated.clone();
+    // a click on a header folds or opens its group
+    if let Some(label) = grid_out.clicked.as_deref().and_then(|id| id.strip_prefix(GROUP_PREFIX)) {
+        if !state.collapsed.remove(label) {
+            state.collapsed.insert(label.to_owned());
+        }
+        ui.ctx().request_repaint();
+    }
+    out.opened = grid_out.activated.iter().filter(|id| !id.starts_with(GROUP_PREFIX)).cloned().collect();
     if grid_out.selection_changed {
-        out.selection = Some(state.grid.selected.clone());
+        out.selection = Some(state.grid.selected.iter().filter(|id| !id.starts_with(GROUP_PREFIX)).cloned().collect());
     }
 
     // the configuration: told when the mouse is released
@@ -935,6 +977,44 @@ mod tests {
         });
         output.textures_delta.clear();
         out
+    }
+
+    #[test]
+    fn a_group_by_makes_header_rows_that_fold_and_changes_nothing() {
+        let v = Vues::parse("version: 1
+views:
+  - type: table
+    order: [file.name, Montant, Statut]
+    groupBy:
+      property: Statut
+      direction: asc
+").unwrap();
+        let d = defs();
+        let tags: Vec<TagNode> = vec![];
+        let ctx_q = Ctx { file: Path::new("/r/t.vues"), roots: vec!["/r".into()], sep: '/', fold_paths: false, defs: &d, tags: &tags, now: now(), force_residual: false };
+        let ev = Evaluator::new(&v, &ctx_q);
+        let rows = vec![
+            row("/r/a.pdf", vec![("Statut", V::Str("Fini".into())), ("Montant", V::Num(1.0))]),
+            row("/r/b.pdf", vec![("Statut", V::Str("À faire".into()))]),
+            row("/r/c.pdf", vec![("Statut", V::Str("Fini".into()))]),
+            row("/r/d.pdf", vec![]),
+        ];
+        let texts = VuesTexts::default();
+        let input = TableInput { vues: &v, view: 0, rows: &rows, total: 4, ev: &ev, defs: &d, version: 1, now: now(), editable: true, id: "g", max_height: None, texts: &texts };
+        let ctx = egui::Context::default();
+        let mut state = TableState::new();
+        for n in 0..3 {
+            let out = frame(&ctx, &mut state, &input, n as f64 * 0.1, vec![]);
+            assert!(out.edits.is_empty() && out.config.is_empty() && out.opened.is_empty() && out.selection.is_none(), "{out:?}");
+        }
+        // the choice sorts by the place of its option; the empty group is last
+        assert_eq!(state.groups.iter().map(|g| (g.label.as_str(), g.rows.len())).collect::<Vec<_>>(), [("À faire", 1), ("Fini", 2), ("(vide)", 1)]);
+        // a group folded: still draws, still changes nothing
+        state.collapsed.insert("Fini".into());
+        for n in 3..6 {
+            let out = frame(&ctx, &mut state, &input, n as f64 * 0.1, vec![]);
+            assert!(out.edits.is_empty() && out.opened.is_empty());
+        }
     }
 
     #[test]
