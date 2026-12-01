@@ -1,0 +1,41 @@
+# Les factures PDF du dossier de ce fichier
+version: 1
+
+target:
+  roots: ["."]
+  kind: files
+  filters:
+    and:
+      - 'file.ext == "pdf"'
+      - or:
+          - 'file.hasTag("Facture")'
+          - 'file.name.lower().contains("facture")'
+      - 'pdf.error.isEmpty()'
+
+properties:
+  pdf.pages: { displayName: "Pages" }
+  file.mtime: { displayName: "Modifié", format: relative }
+
+views:
+  - type: table
+    name: Factures
+    order: [file.name, meta.Montant, meta.Payée, pdf.pages, file.mtime]
+    sort:
+      - { property: file.mtime, direction: desc }
+    summaries: { meta.Montant: sum, meta.Payée: filled }
+
+  - type: calendar
+    name: Par date d'émission
+    date: pdf.created
+    mode: agenda
+    title: file.basename
+    fields: [meta.Montant]
+
+  - type: kanban
+    name: Paiement
+    column: tags.children("Paiement")
+    showEmpty: true
+    card:
+      title: file.basename
+      fields: [meta.Montant]
+      cover: thumbnail

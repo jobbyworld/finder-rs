@@ -46,6 +46,8 @@ pub mod base;
 pub mod base_edit;
 pub mod base_view;
 pub mod base_config;
+pub mod vues;
+pub mod vues_query;
 pub mod chips;
 pub mod floating;
 pub mod settings;

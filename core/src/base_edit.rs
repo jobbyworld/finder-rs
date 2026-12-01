@@ -298,16 +298,16 @@ fn rename_refs_edits(base: &Base, from: &str, to: &str) -> Vec<BaseEdit> {
 
 // ---- lines
 
-struct Doc {
+pub(crate) struct Doc {
     /// (text without its line ending, the line ending)
-    lines: Vec<(String, String)>,
-    eol: String,
+    pub(crate) lines: Vec<(String, String)>,
+    pub(crate) eol: String,
     /// the text starts with a byte order mark: kept, and not part of the first key
-    bom: bool,
+    pub(crate) bom: bool,
 }
 
 impl Doc {
-    fn parse(text: &str) -> Doc {
+    pub(crate) fn parse(text: &str) -> Doc {
         let (bom, text) = match text.strip_prefix('\u{feff}') {
             Some(rest) => (true, rest),
             None => (false, text),
@@ -327,16 +327,16 @@ impl Doc {
         Doc { lines, eol, bom }
     }
 
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         let body: String = self.lines.iter().map(|(t, e)| format!("{t}{e}")).collect();
         if self.bom { format!("\u{feff}{body}") } else { body }
     }
 
-    fn t(&self, i: usize) -> &str {
+    pub(crate) fn t(&self, i: usize) -> &str {
         &self.lines[i].0
     }
 
-    fn splice(&mut self, start: usize, end: usize, new: Vec<String>) {
+    pub(crate) fn splice(&mut self, start: usize, end: usize, new: Vec<String>) {
         let eol = self.eol.clone();
         self.lines.splice(start..end, new.into_iter().map(|t| (t, eol.clone())));
         let n = self.lines.len();
@@ -348,11 +348,11 @@ impl Doc {
     }
 }
 
-fn indent(s: &str) -> usize {
+pub(crate) fn indent(s: &str) -> usize {
     s.len() - s.trim_start_matches(' ').len()
 }
 
-fn is_skip(s: &str) -> bool {
+pub(crate) fn is_skip(s: &str) -> bool {
     let t = s.trim();
     t.is_empty() || t.starts_with('#')
 }
@@ -411,7 +411,7 @@ fn parse_key(s: &str) -> Option<(String, usize)> {
 
 /// The key a line has at column `col`: a line indented by `col`, or the line of a list item (`  - key:`) whose key
 /// starts at `col`
-fn key_here(text: &str, col: usize) -> Option<(String, usize)> {
+pub(crate) fn key_here(text: &str, col: usize) -> Option<(String, usize)> {
     if text.len() <= col || !text.is_char_boundary(col) {
         return None;
     }
@@ -428,10 +428,10 @@ fn key_here(text: &str, col: usize) -> Option<(String, usize)> {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct KeySpan {
-    start: usize,
-    end: usize,
-    col: usize,
+pub(crate) struct KeySpan {
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) col: usize,
 }
 
 fn block_end(doc: &Doc, j: usize, col: usize, colon_end: usize, to: usize) -> usize {
@@ -460,7 +460,7 @@ fn block_end(doc: &Doc, j: usize, col: usize, colon_end: usize, to: usize) -> us
     end
 }
 
-fn find_key(doc: &Doc, from: usize, to: usize, col: usize, key: &str) -> Option<KeySpan> {
+pub(crate) fn find_key(doc: &Doc, from: usize, to: usize, col: usize, key: &str) -> Option<KeySpan> {
     for j in from..to {
         if let Some((k, e)) = key_here(doc.t(j), col) {
             if k == key {
@@ -471,12 +471,12 @@ fn find_key(doc: &Doc, from: usize, to: usize, col: usize, key: &str) -> Option<
     None
 }
 
-fn top(doc: &Doc, key: &str) -> Option<KeySpan> {
+pub(crate) fn top(doc: &Doc, key: &str) -> Option<KeySpan> {
     find_key(doc, 0, doc.lines.len(), 0, key)
 }
 
 /// The value on the line of a key (after the colon), without a comment
-fn inline_value(doc: &Doc, span: &KeySpan) -> String {
+pub(crate) fn inline_value(doc: &Doc, span: &KeySpan) -> String {
     let l = doc.t(span.start);
     let Some((_, e)) = key_here(l, span.col) else { return String::new() };
     let v = l[e..].trim();
@@ -484,20 +484,20 @@ fn inline_value(doc: &Doc, span: &KeySpan) -> String {
 }
 
 /// The column of the first line of the content of a block (what its children are indented by)
-fn children_col(doc: &Doc, span: &KeySpan, default: usize) -> usize {
+pub(crate) fn children_col(doc: &Doc, span: &KeySpan, default: usize) -> usize {
     (span.start + 1..span.end).map(|i| doc.t(i)).find(|l| !is_skip(l)).map(indent).unwrap_or(default)
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Item {
-    start: usize,
-    end: usize,
-    dash: usize,
-    key_col: usize,
+pub(crate) struct Item {
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) dash: usize,
+    pub(crate) key_col: usize,
 }
 
 /// The views: the block of `views` and its items
-fn view_items(doc: &Doc) -> Result<Option<(KeySpan, Vec<Item>)>, EditError> {
+pub(crate) fn view_items(doc: &Doc) -> Result<Option<(KeySpan, Vec<Item>)>, EditError> {
     let Some(span) = top(doc, "views") else { return Ok(None) };
     let inline = inline_value(doc, &span);
     if !inline.is_empty() {
@@ -518,6 +518,13 @@ fn view_items(doc: &Doc) -> Result<Option<(KeySpan, Vec<Item>)>, EditError> {
         while end > s + 1 && (doc.t(end - 1).trim().is_empty() || (is_skip(doc.t(end - 1)) && indent(doc.t(end - 1)) <= dash)) {
             end -= 1;
         }
+        // the comments indented under the last view, after its last key, are its own (a view added after it goes
+        // below them)
+        if n + 1 == starts.len() {
+            while end < doc.lines.len() && doc.t(end).trim_start().starts_with('#') && indent(doc.t(end)) > dash {
+                end += 1;
+            }
+        }
         let after = &doc.t(s)[dash + 1..];
         let key_col = dash + 1 + (after.len() - after.trim_start_matches(' ').len());
         if after.trim().starts_with('{') {
@@ -528,27 +535,27 @@ fn view_items(doc: &Doc) -> Result<Option<(KeySpan, Vec<Item>)>, EditError> {
     Ok(Some((span, items)))
 }
 
-fn item_key(doc: &Doc, item: &Item, key: &str) -> Option<KeySpan> {
+pub(crate) fn item_key(doc: &Doc, item: &Item, key: &str) -> Option<KeySpan> {
     find_key(doc, item.start, item.end, item.key_col, key)
 }
 
-fn sp(n: usize) -> String {
+pub(crate) fn sp(n: usize) -> String {
     " ".repeat(n)
 }
 
 // ---- generated text
 
-fn q(s: &str) -> String {
+pub(crate) fn q(s: &str) -> String {
     scalar(s, false)
 }
 
-fn gen_list(ind: &str, key: &str, items: &[String]) -> Vec<String> {
+pub(crate) fn gen_list(ind: &str, key: &str, items: &[String]) -> Vec<String> {
     let mut v = vec![format!("{ind}{}:", q(key))];
     v.extend(items.iter().map(|i| format!("{ind}  - {}", q(i))));
     v
 }
 
-fn gen_sort(ind: &str, sort: &[SortKey]) -> Vec<String> {
+pub(crate) fn gen_sort(ind: &str, sort: &[SortKey]) -> Vec<String> {
     let mut v = vec![format!("{ind}sort:")];
     for s in sort {
         v.push(format!("{ind}  - property: {}", q(&s.property)));
@@ -557,7 +564,7 @@ fn gen_sort(ind: &str, sort: &[SortKey]) -> Vec<String> {
     v
 }
 
-fn gen_group(ind: &str, g: &SortKey) -> Vec<String> {
+pub(crate) fn gen_group(ind: &str, g: &SortKey) -> Vec<String> {
     vec![format!("{ind}groupBy:"), format!("{ind}  property: {}", q(&g.property)), format!("{ind}  direction: {}", if g.descending { "DESC" } else { "ASC" })]
 }
 
@@ -587,7 +594,7 @@ fn node(f: &Filter) -> (&'static str, &[Filter]) {
     }
 }
 
-fn gen_filters(ind: &str, f: &Filter) -> Vec<String> {
+pub(crate) fn gen_filters(ind: &str, f: &Filter) -> Vec<String> {
     match f {
         Filter::Expr(s) => vec![format!("{ind}filters: {}", q(s))],
         other => {
@@ -604,7 +611,7 @@ fn gen_filters(ind: &str, f: &Filter) -> Vec<String> {
     }
 }
 
-fn gen_view(d: usize, kind: &str, name: &str, order: &[String]) -> Vec<String> {
+pub(crate) fn gen_view(d: usize, kind: &str, name: &str, order: &[String]) -> Vec<String> {
     let ind = sp(d);
     let mut v = vec![format!("{ind}- type: {}", q(kind)), format!("{ind}  name: {}", q(name))];
     if !order.is_empty() {
@@ -615,7 +622,7 @@ fn gen_view(d: usize, kind: &str, name: &str, order: &[String]) -> Vec<String> {
 
 // ---- editing
 
-fn set_item_key(doc: &mut Doc, view: usize, key: &str, new: Option<Vec<String>>) -> Result<(), EditError> {
+pub(crate) fn set_item_key(doc: &mut Doc, view: usize, key: &str, new: Option<Vec<String>>) -> Result<(), EditError> {
     let (_, items) = view_items(doc)?.ok_or(EditError::NoView(view))?;
     let item = *items.get(view).ok_or(EditError::NoView(view))?;
     match (item_key(doc, &item, key), new) {
@@ -639,7 +646,7 @@ fn set_item_key(doc: &mut Doc, view: usize, key: &str, new: Option<Vec<String>>)
     Ok(())
 }
 
-fn insert_top(doc: &mut Doc, lines: Vec<String>, before: &[&str]) {
+pub(crate) fn insert_top(doc: &mut Doc, lines: Vec<String>, before: &[&str]) {
     let at = before.iter().filter_map(|k| top(doc, k)).map(|s| s.start).min();
     match at {
         Some(i) => doc.splice(i, i, lines),
@@ -651,7 +658,7 @@ fn insert_top(doc: &mut Doc, lines: Vec<String>, before: &[&str]) {
 }
 
 /// A top level key whose block is replaced (None removes it)
-fn set_top(doc: &mut Doc, key: &str, new: Option<Vec<String>>, before: &[&str]) {
+pub(crate) fn set_top(doc: &mut Doc, key: &str, new: Option<Vec<String>>, before: &[&str]) {
     match (top(doc, key), new) {
         (Some(s), n) => doc.splice(s.start, s.end, n.unwrap_or_default()),
         (None, Some(lines)) => insert_top(doc, lines, before),
@@ -660,7 +667,7 @@ fn set_top(doc: &mut Doc, key: &str, new: Option<Vec<String>>, before: &[&str]) 
 }
 
 /// A child of a top level map (`formulas`, `properties`): `gen` writes it at the indentation it is given
-fn set_top_child(doc: &mut Doc, top_key: &str, child: &str, gen: Option<&dyn Fn(&str) -> Vec<String>>, before: &[&str]) -> Result<(), EditError> {
+pub(crate) fn set_top_child(doc: &mut Doc, top_key: &str, child: &str, gen: Option<&dyn Fn(&str) -> Vec<String>>, before: &[&str]) -> Result<(), EditError> {
     let Some(mut span) = top(doc, top_key) else {
         if let Some(g) = gen {
             let mut lines = vec![format!("{top_key}:")];
@@ -690,7 +697,7 @@ fn set_top_child(doc: &mut Doc, top_key: &str, child: &str, gen: Option<&dyn Fn(
     Ok(())
 }
 
-fn drop_if_empty(doc: &mut Doc, top_key: &str) {
+pub(crate) fn drop_if_empty(doc: &mut Doc, top_key: &str) {
     if let Some(s) = top(doc, top_key) {
         if (s.start + 1..s.end).all(|i| is_skip(doc.t(i))) && inline_value(doc, &s).is_empty() {
             doc.splice(s.start, s.end, vec![]);
@@ -698,7 +705,7 @@ fn drop_if_empty(doc: &mut Doc, top_key: &str) {
     }
 }
 
-fn set_display_name(doc: &mut Doc, id: &str, name: Option<&str>) -> Result<(), EditError> {
+pub(crate) fn set_display_name(doc: &mut Doc, id: &str, name: Option<&str>) -> Result<(), EditError> {
     let existing = top(doc, "properties").and_then(|span| {
         let col = children_col(doc, &span, 2);
         find_key(doc, span.start + 1, span.end, col, id).map(|c| (span, col, c))
@@ -775,7 +782,7 @@ pub fn apply(text: &str, edits: &[BaseEdit]) -> Result<String, EditError> {
     Ok(doc.text())
 }
 
-fn apply_one(doc: &mut Doc, edit: &BaseEdit) -> Result<(), EditError> {
+pub(crate) fn apply_one(doc: &mut Doc, edit: &BaseEdit) -> Result<(), EditError> {
     let ind = |doc: &Doc, view: usize| -> Result<String, EditError> {
         let (_, items) = view_items(doc)?.ok_or(EditError::NoView(view))?;
         Ok(sp(items.get(view).ok_or(EditError::NoView(view))?.key_col))

@@ -1,0 +1,56 @@
+# Les dossiers de projets actifs : une table, un échéancier et un suivi
+version: 1
+
+target:
+  roots: ["~/Documents/Clients"]
+  kind: all
+  recursive: true
+  filters:
+    and:
+      - 'file.hasTag("Client/Actif")'
+      - 'meta.Statut != "Archivé"'
+      - not:
+          - 'file.inFolder("Archives")'
+
+formulas:
+  retard: 'if(meta.Échéance < today() && meta.Statut != "Validé", "en retard", "")'
+
+properties:
+  meta.Échéance: { displayName: "Échéance" }
+  formula.retard: { displayName: "Retard" }
+  file.size: { displayName: "Taille", format: size }
+
+views:
+  - type: table
+    name: Tous
+    order: [file.name, meta.Client, meta.Statut, meta.Échéance, formula.retard, file.size]
+    sort:
+      - { property: meta.Échéance, direction: asc }
+    columnSize: { file.name: 280 }
+    pinned: 1
+    summaries: { file.size: sum }
+
+  - type: calendar
+    name: Échéancier
+    date: meta.Échéance
+    end: meta.Fin
+    mode: month
+    weekStart: monday
+    title: file.basename
+    color: meta.Statut
+    fields: [meta.Client]
+
+  - type: kanban
+    name: Suivi
+    filters: 'file.isDir'
+    column: meta.Statut
+    columns: [À faire, En cours, En relecture, Validé]
+    showEmpty: true
+    card:
+      title: file.basename
+      fields: [meta.Client, meta.Échéance]
+    sort:
+      - { property: meta.Échéance, direction: asc }
+    wipLimit: { En cours: 5 }
+    # version 1.1 : un couloir par client
+    # groupBy: { property: meta.Client, direction: asc }

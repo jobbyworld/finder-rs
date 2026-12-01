@@ -110,6 +110,8 @@ pub struct NoteData {
     pub tags: Vec<String>,
     /// the targets of the links `[[...]]` of the text, as written
     pub links: Vec<String>,
+    /// more fields of `file`, read before the ones above (`file.isDir` of a `.vues` row...)
+    pub extra: Vec<(String, V)>,
 }
 
 impl NoteData {
@@ -128,7 +130,7 @@ impl NoteData {
             Some((b, e)) => (b.to_owned(), e.to_owned()),
             None => (name.to_owned(), String::new()),
         };
-        NoteData { path: PathBuf::from(name), rel: name.to_owned(), name: name.to_owned(), basename, ext, folder: String::new(), size: 0, ctime: now, mtime: now, mtime_raw: None, props, raw: vec![], tags: vec![], links: vec![] }
+        NoteData { path: PathBuf::from(name), rel: name.to_owned(), name: name.to_owned(), basename, ext, folder: String::new(), size: 0, ctime: now, mtime: now, mtime_raw: None, props, raw: vec![], tags: vec![], links: vec![], extra: vec![] }
     }
 
     fn has_tag(&self, wanted: &str) -> bool {
@@ -838,7 +840,8 @@ fn regex_of(pattern: &str, flags: &str) -> Result<fancy_regex::Regex, String> {
     })
 }
 
-fn truthy(v: &V) -> bool {
+/// Whether a value counts as true in a filter (`null`, `false`, `0`, `""` and `[]` do not)
+pub fn truthy(v: &V) -> bool {
     match v {
         V::Null => false,
         V::Bool(b) => *b,
@@ -992,6 +995,9 @@ impl<'a> EvalCtx<'a> {
     }
 
     fn file_field(&self, f: &Arc<NoteData>, field: &str) -> R {
+        if let Some((_, v)) = f.extra.iter().find(|(k, _)| k == field) {
+            return Ok(v.clone());
+        }
         Ok(match field {
             "name" => V::Str(f.name.clone()),
             "basename" => V::Str(f.basename.clone()),

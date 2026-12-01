@@ -97,11 +97,11 @@ pub struct Base {
     pub views: Vec<View>,
 }
 
-fn get<'a>(h: &'a yaml_rust2::yaml::Hash, key: &str) -> Option<&'a Yaml> {
+pub(crate) fn get<'a>(h: &'a yaml_rust2::yaml::Hash, key: &str) -> Option<&'a Yaml> {
     h.get(&Yaml::String(key.to_owned()))
 }
 
-fn text_of(y: &Yaml) -> Option<String> {
+pub(crate) fn text_of(y: &Yaml) -> Option<String> {
     match y {
         Yaml::String(s) | Yaml::Real(s) => Some(s.clone()),
         Yaml::Integer(i) => Some(i.to_string()),
@@ -110,7 +110,7 @@ fn text_of(y: &Yaml) -> Option<String> {
     }
 }
 
-fn parse_filter(y: &Yaml) -> Option<Filter> {
+pub(crate) fn parse_filter(y: &Yaml) -> Option<Filter> {
     match y {
         Yaml::Hash(h) => {
             let mut parts = vec![];
@@ -134,14 +134,14 @@ fn parse_filter(y: &Yaml) -> Option<Filter> {
     }
 }
 
-fn parse_sort(y: &Yaml) -> Option<SortKey> {
+pub(crate) fn parse_sort(y: &Yaml) -> Option<SortKey> {
     let Yaml::Hash(h) = y else { return None };
     let property = text_of(get(h, "property")?)?;
     let descending = get(h, "direction").and_then(text_of).is_some_and(|d| d.eq_ignore_ascii_case("desc"));
     Some(SortKey { property, descending })
 }
 
-fn string_pairs(y: Option<&Yaml>) -> Vec<(String, String)> {
+pub(crate) fn string_pairs(y: Option<&Yaml>) -> Vec<(String, String)> {
     match y {
         Some(Yaml::Hash(h)) => h.iter().filter_map(|(k, v)| Some((text_of(k)?, text_of(v)?))).collect(),
         _ => vec![],
@@ -307,7 +307,7 @@ pub fn load_note(path: &Path, root: Option<&Path>, meta: &std::fs::Metadata) -> 
     let mtime_raw = meta.modified().ok();
     let mtime = mtime_raw.map(system_time_to_naive).unwrap_or_default();
     let ctime = meta.created().ok().map(system_time_to_naive).unwrap_or(mtime);
-    let mut note = NoteData { path: path.to_owned(), rel, name, basename, ext: ext.clone(), folder, size: meta.len(), ctime, mtime, mtime_raw, props: vec![], raw: vec![], tags: vec![], links: vec![] };
+    let mut note = NoteData { path: path.to_owned(), rel, name, basename, ext: ext.clone(), folder, size: meta.len(), ctime, mtime, mtime_raw, props: vec![], raw: vec![], tags: vec![], links: vec![], extra: vec![] };
     if ext == "md" {
         if let Some(text) = embed::read_text(path) {
             read_properties(&mut note, &text);

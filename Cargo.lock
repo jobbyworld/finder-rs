@@ -4057,6 +4057,7 @@ dependencies = [
  "pulldown-cmark",
  "raw-window-handle",
  "rosetta-date",
+ "rusqlite",
  "serde",
  "serde_json",
  "ttf-parser",
