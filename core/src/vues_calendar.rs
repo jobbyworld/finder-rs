@@ -13,7 +13,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::{Duration, NaiveDate, NaiveDateTime};
+use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime};
 use egui::{Color32, Ui};
 
 use crate::base_expr::V;
@@ -90,6 +90,20 @@ fn day_of(v: &V) -> Option<NaiveDate> {
     }
 }
 
+/// The start and the end of the value of a date field: a date, or a range (a property of type date with the option
+/// `range` gives a list of two dates)
+fn range_of(v: &V) -> Option<(NaiveDateTime, Option<NaiveDateTime>)> {
+    match v {
+        V::Date(d, _) => Some((*d, None)),
+        V::List(l) => match l.as_slice() {
+            [V::Date(a, _), V::Date(b, _)] => Some((*a, Some(*b))),
+            _ => None,
+        },
+        V::Str(s) => crate::base_expr::parse_date(s).map(|(d, _)| (d, None)),
+        _ => None,
+    }
+}
+
 /// The color of an event: the color of the option of a choice, or a `#rrggbb` text
 fn color_of(v: &V, def: Option<&MetaDef>) -> Option<Color32> {
     let label = match v {
@@ -113,7 +127,8 @@ pub fn group_color(group: usize) -> Color32 {
 /// The events of the rows, how many rows have no date, and the index of the row of each event
 pub fn events_of(input: &CalendarInput, layout: &CalendarLayout) -> (Vec<CalEvent>, usize, Vec<usize>) {
     let Some(date) = &layout.date else { return (vec![], input.rows.len(), vec![]) };
-    let movable = input.editable && date_def(input.defs, date).is_some() && layout.end.as_deref().is_none_or(|e| date_def(input.defs, e).is_some());
+    // a range property holds both ends: no `end` field is needed to move it
+    let movable = input.editable && date_def(input.defs, date).is_some_and(|d| d.config.range || layout.end.as_deref().is_none_or(|e| date_def(input.defs, e).is_some()));
     let color_def = layout.color.as_deref().and_then(|c| def_of(input.defs, c));
     let mut events = vec![];
     let mut event_rows = vec![];
@@ -121,10 +136,11 @@ pub fn events_of(input: &CalendarInput, layout: &CalendarLayout) -> (Vec<CalEven
     for (r, row) in input.rows.iter().enumerate() {
         let note = input.ev.note(row);
         let value = |id: &str| input.ev.value(&note, id).unwrap_or(V::Null);
-        let Some(start) = day_of(&value(date)) else {
+        let Some((from, until)) = range_of(&value(date)) else {
             undated += 1;
             continue;
         };
+        let start = from.date();
         let text = |id: &str| match input.ev.value(&note, id) {
             Ok(v) => cell_text(&v, input.vues.format_of(id), input.now, input.texts),
             Err(e) => format!("⚠ {e}"),
@@ -137,7 +153,7 @@ pub fn events_of(input: &CalendarInput, layout: &CalendarLayout) -> (Vec<CalEven
             id: row.path.clone(),
             title,
             start,
-            end: layout.end.as_deref().and_then(|e| day_of(&value(e))).filter(|e| *e >= start),
+            end: until.map(|u| u.date()).or_else(|| layout.end.as_deref().and_then(|e| day_of(&value(e)))).filter(|e| *e >= start),
             color: layout.color.as_deref().and_then(|c| color_of(&value(c), color_def)),
             // "Name: value", nothing for a field without a value
             fields: layout.fields.iter().filter(|f| f.as_str() != "file.icon").map(|f| Some(text(f)).filter(|t| !t.is_empty()).map(|t| format!("{}: {t}", input.vues.title_of(f))).unwrap_or_default()).collect(),
@@ -150,21 +166,43 @@ pub fn events_of(input: &CalendarInput, layout: &CalendarLayout) -> (Vec<CalEven
     (events, undated, event_rows)
 }
 
-fn stored_day(day: NaiveDate) -> String {
-    day.and_hms_opt(0, 0, 0).unwrap_or_default().and_utc().timestamp().to_string()
+fn stored_at(day: NaiveDate, time: NaiveTime) -> i64 {
+    day.and_time(time).and_utc().timestamp()
 }
 
-/// The edits of an event moved by `days` days: its `date`, and its `end` when it has one
+/// The edits of an event moved by `days` days: its `date`, and its `end` when it has one. A property with the
+/// option `range` holds both ends in one value.
 pub fn move_edits(layout: &CalendarLayout, defs: &[MetaDef], e: &CalEvent, days: i64) -> Vec<CellEdit> {
+    move_edits_at(layout, defs, e, days, (NaiveTime::MIN, NaiveTime::MIN))
+}
+
+/// The same, each end keeping its time of day (`times`: the one of the start and the one of the end)
+pub fn move_edits_at(layout: &CalendarLayout, defs: &[MetaDef], e: &CalEvent, days: i64, times: (NaiveTime, NaiveTime)) -> Vec<CellEdit> {
     let mut out = vec![];
     let delta = Duration::days(days);
+    let start = stored_at(e.start + delta, times.0);
+    let end = e.end.map(|d| stored_at(d + delta, times.1));
     if let Some(d) = layout.date.as_deref().and_then(|id| date_def(defs, id)) {
-        out.push(CellEdit { path: e.id.clone(), def_id: d.id, name: d.name.clone(), value: Some(stored_day(e.start + delta)), new_def: None });
+        let value = if d.config.range { crate::meta::encode_date(start, end) } else { start.to_string() };
+        out.push(CellEdit { path: e.id.clone(), def_id: d.id, name: d.name.clone(), value: Some(value), new_def: None });
+        if d.config.range {
+            return out;
+        }
     }
-    if let (Some(end), Some(d)) = (e.end, layout.end.as_deref().and_then(|id| date_def(defs, id))) {
-        out.push(CellEdit { path: e.id.clone(), def_id: d.id, name: d.name.clone(), value: Some(stored_day(end + delta)), new_def: None });
+    if let (Some(end), Some(d)) = (end, layout.end.as_deref().and_then(|id| date_def(defs, id))) {
+        out.push(CellEdit { path: e.id.clone(), def_id: d.id, name: d.name.clone(), value: Some(end.to_string()), new_def: None });
     }
     out
+}
+
+/// The time of day of the start and of the end of the event of a row, to keep them when it is moved
+fn times_of(input: &CalendarInput, layout: &CalendarLayout, path: &str) -> (NaiveTime, NaiveTime) {
+    let Some(row) = input.rows.iter().find(|r| r.path == path) else { return (NaiveTime::MIN, NaiveTime::MIN) };
+    let note = input.ev.note(row);
+    let value = |id: &str| input.ev.value(&note, id).unwrap_or(V::Null);
+    let (from, until) = layout.date.as_deref().and_then(|d| range_of(&value(d))).unzip();
+    let end = until.flatten().or_else(|| layout.end.as_deref().and_then(|e| range_of(&value(e))).map(|(a, _)| a));
+    (from.map_or(NaiveTime::MIN, |d| d.time()), end.map_or(NaiveTime::MIN, |d| d.time()))
 }
 
 fn mode_to(m: CalendarMode) -> Mode {
@@ -264,7 +302,7 @@ pub fn calendar_view(ui: &mut Ui, state: &mut CalendarViewState, input: &Calenda
     if let Some(m) = c.moved {
         if let Some(e) = events.iter().find(|e| e.id == m.event) {
             let days = m.days();
-            out.edits = move_edits(&layout, input.defs, e, days);
+            out.edits = move_edits_at(&layout, input.defs, e, days, times_of(input, &layout, &e.id));
             state.moved.insert(e.id.clone(), (e.start + Duration::days(days), e.end.map(|d| d + Duration::days(days))));
         }
     }
@@ -292,6 +330,42 @@ mod tests {
 
     fn secs(y: i32, m: u32, dd: u32) -> f64 {
         NaiveDate::from_ymd_opt(y, m, dd).unwrap().and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp() as f64
+    }
+
+    #[test]
+    fn a_range_property_is_an_event_of_several_days_and_moves_whole() {
+        let v = Vues::parse("version: 1\nviews:\n  - type: calendar\n    date: meta.Période\n").unwrap();
+        let mut d = defs();
+        d.push(MetaDef { id: 5, name: "Période".into(), ty: MetaType::Date, description: String::new(), config: Config { range: true, time: true, ..Default::default() } });
+        let tags: Vec<TagNode> = vec![];
+        let now = NaiveDate::from_ymd_opt(2025, 12, 1).unwrap().and_hms_opt(10, 0, 0).unwrap();
+        let ctx_q = Ctx { file: std::path::Path::new("/r/t.vues"), roots: vec!["/r".into()], sep: '/', fold_paths: false, defs: &d, tags: &tags, now, force_residual: false };
+        let ev = Evaluator::new(&v, &ctx_q);
+        let at = |y, m, dd, h| NaiveDate::from_ymd_opt(y, m, dd).unwrap().and_hms_opt(h, 30, 0).unwrap();
+        let range = V::List(vec![V::Date(at(2025, 12, 3, 9), true), V::Date(at(2025, 12, 5, 17), true)]);
+        let row = |path: &str, v: V| RowData { path: path.into(), name: path.rsplit('/').next().unwrap().into(), metas: vec![("Période".into(), v)], ..Default::default() };
+        let rows = vec![row("/r/a.pdf", range), row("/r/b.pdf", V::Date(at(2025, 12, 9, 8), true)), row("/r/c.pdf", V::Null)];
+        let texts = VuesTexts::default();
+        let input = CalendarInput { vues: &v, view: 0, rows: &rows, ev: &ev, defs: &d, version: 1, now, editable: true, id: "p", max_height: None, texts: &texts };
+        let layout = match &v.views[0].layout {
+            Layout::Calendar(c) => c.clone(),
+            _ => unreachable!(),
+        };
+        let (events, undated, _) = events_of(&input, &layout);
+        assert_eq!((events.len(), undated), (2, 1));
+        assert_eq!((events[0].start, events[0].end), (NaiveDate::from_ymd_opt(2025, 12, 3).unwrap(), NaiveDate::from_ymd_opt(2025, 12, 5)));
+        assert_eq!(events[1].end, None, "one date is one day");
+        assert!(events[0].movable, "no end field is needed");
+        // moved two days: one value with both ends, each keeping its time of day
+        let times = times_of(&input, &layout, "/r/a.pdf");
+        assert_eq!(times, (NaiveTime::from_hms_opt(9, 30, 0).unwrap(), NaiveTime::from_hms_opt(17, 30, 0).unwrap()));
+        let edits = move_edits_at(&layout, &d, &events[0], 2, times);
+        assert_eq!(edits.len(), 1);
+        let secs = |dt: NaiveDateTime| dt.and_utc().timestamp();
+        assert_eq!((edits[0].def_id, edits[0].value.clone()), (5, Some(format!("{}..{}", secs(at(2025, 12, 5, 9)), secs(at(2025, 12, 7, 17))))));
+        // a single date of a range property stays a single value
+        let one = move_edits_at(&layout, &d, &events[1], 1, times_of(&input, &layout, "/r/b.pdf"));
+        assert_eq!(one[0].value, Some(secs(at(2025, 12, 10, 8)).to_string()));
     }
 
     #[test]
