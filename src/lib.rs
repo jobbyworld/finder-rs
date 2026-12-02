@@ -3553,6 +3553,52 @@ unsafe fn date_range_picker(selection: &mut DateRange, kwargs: Option<&Bound<'_,
     Ok(response.changed())
 }
 
+/// The calendar of a date under a field (or a cell) that was clicked, with its time of day and its range of dates
+/// when asked. The caller draws the field, calls this while the calendar is open and stops when it says closed.
+/// The date is kept as the text a field shows ("12/03/2026", "12/03/2026 14:30", "12/03/2026 → 20/03/2026"):
+/// give back the text it returned.
+///
+/// Args:
+///     id (str): tells apart several calendars
+///
+///     rect (tuple): where the field is, (left, top, right, bottom) as in `Response.rect`; the calendar opens under it
+///
+///     text (str): the date now (anything `parse_date` understands, or the empty text for none)
+///
+/// Keyword args:
+///     time (bool): a time of day for each date. Default is False
+///
+///     range (bool): a start and an end. Default is False
+///
+/// Returns:
+///     tuple: (text, closed). `text` is the new text when the date was changed in this frame (empty when it was
+///     cleared), else None. `closed` is True when a click elsewhere, Escape or the end of the choice closes the calendar.
+///
+/// Example::
+///
+///     if field.clicked:
+///         calendar_open = True
+///     if calendar_open:
+///         new, closed = date_picker_at("due", field.rect, holder.value, time=True)
+///         if new is not None:
+///             holder.value = new
+///         calendar_open = not closed
+#[pyfunction]
+#[pyo3(signature = (id, rect, text, **kwargs))]
+unsafe fn date_picker_at(id: &str, rect: (f32, f32, f32, f32), text: &str, kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<(Option<String>, bool)> {
+    use pyegui_core::date_pick::{date_picker_at as pick, parse_label, DatePickOptions};
+    let ui = current_ui(&UI)?;
+    let o = DatePickOptions { range: kwarg::<bool>(kwargs, "range")?.unwrap_or(false), time: kwarg::<bool>(kwargs, "time")?.unwrap_or(false) };
+    let mut value = parse_label(text, &o, chrono::Local::now().date_naive());
+    let anchor = egui::Rect::from_min_max(egui::pos2(rect.0, rect.1), egui::pos2(rect.2, rect.3));
+    let got = pick(ui.ctx(), id, anchor, &mut value, &o);
+    let new = got.changed.then(|| {
+        let v = value.ordered();
+        if v.is_empty() { String::new() } else { v.label(&o) }
+    });
+    Ok((new, got.closed))
+}
+
 /// The date a text says, in French: "12/03/2026" (day first), "demain", "lundi prochain", "dans 3 jours",
 /// "il y a 2 semaines", "12 mars", "fin mars". None when the text is not understood.
 ///
@@ -3707,6 +3753,7 @@ fn pyegui(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(set_opacity, m)?)?;
     m.add_function(wrap_pyfunction!(date_picker_button, m)?)?;
     m.add_function(wrap_pyfunction!(date_range_picker, m)?)?;
+    m.add_function(wrap_pyfunction!(date_picker_at, m)?)?;
     m.add_function(wrap_pyfunction!(parse_date, m)?)?;
     m.add_function(wrap_pyfunction!(parse_date_range, m)?)?;
     m.add_function(wrap_pyfunction!(human_day, m)?)?;

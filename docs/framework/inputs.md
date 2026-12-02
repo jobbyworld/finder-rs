@@ -489,6 +489,42 @@ if date_range_picker(period):
 ```
 
 
+## `date_picker_at(id, rect, text, **kwargs)`
+
+The calendar of a date under a field (or a cell) that was clicked, with its time of day and its range of dates
+when asked. The caller draws the field, calls this while the calendar is open and stops when it says closed.
+The date is kept as the text a field shows ("12/03/2026", "12/03/2026 14:30", "12/03/2026 → 20/03/2026"):
+give back the text it returned.
+
+**Args**
+
+- `id` (str): tells apart several calendars
+- `rect` (tuple): where the field is, (left, top, right, bottom) as in `Response.rect`; the calendar opens under it
+- `text` (str): the date now (anything `parse_date` understands, or the empty text for none)
+
+**Keyword args**
+
+- `time` (bool): a time of day for each date. Default is False
+- `range` (bool): a start and an end. Default is False
+
+**Returns**
+
+- `tuple`: (text, closed). `text` is the new text when the date was changed in this frame (empty when it was
+- cleared), else None. `closed` is True when a click elsewhere, Escape or the end of the choice closes the calendar.
+
+**Example:**
+
+```python
+if field.clicked:
+    calendar_open = True
+if calendar_open:
+    new, closed = date_picker_at("due", field.rect, holder.value, time=True)
+    if new is not None:
+        holder.value = new
+    calendar_open = not closed
+```
+
+
 ## `parse_date(text)`
 
 The date a text says, in French: "12/03/2026" (day first), "demain", "lundi prochain", "dans 3 jours",

@@ -210,6 +210,7 @@ from pyegui import (
     terminal,
     text_edit_multiline,
     text_edit_singleline,
+    date_picker_at,
     text_width,
     toggle_value,
     tooltip,
@@ -8880,6 +8881,7 @@ def meta_cell(d, path):
 
 
 meta_cell_text = {}  # what is typed in the cell of a property column, by property and path
+meta_cell_calendar = {}  # the cells of a date whose calendar is open, with the frames it was drawn
 meta_cell_editing = set()  # the cells whose field has the focus: their text is not read again from the base
 
 
@@ -8912,6 +8914,7 @@ def meta_edit_cell(d, path):
         hint = meta_resolved_text(d, resolved)
         hint = f"≈ {hint}" if resolved[0] == "summary" else hint
     answer = text_edit_singleline(holder, hint_text=hint, frame=False, desired_width=float("inf"))
+    gained = answer.has_focus and key not in meta_cell_editing
     if answer.lost_focus:
         meta_cell_editing.discard(key)
         if holder.value != stored:
@@ -8920,6 +8923,25 @@ def meta_edit_cell(d, path):
                 tags.set_meta_value(path, d["id"], typed)
     elif answer.has_focus:
         meta_cell_editing.add(key)
+    if kind == "date":
+        # the calendar of the type under the cell: opened by a click in it, a day chosen is written at once
+        if (gained or answer.clicked) and key not in meta_cell_calendar:
+            meta_cell_calendar[key] = 0
+        if key in meta_cell_calendar:
+            config = d["config"]
+            chosen, closed = date_picker_at(
+                f"meta-cell {key}", answer.rect, holder.value, time=bool(config.get("time")), range=bool(config.get("range"))
+            )
+            if chosen is not None:
+                holder.value = chosen
+                typed = meta_typed(d, chosen, own)
+                if typed != own:
+                    tags.set_meta_value(path, d["id"], typed)
+            # the press that gave the cell the focus is outside the calendar: it does not close it
+            if closed and meta_cell_calendar[key] > 0:
+                del meta_cell_calendar[key]
+            elif key in meta_cell_calendar:
+                meta_cell_calendar[key] += 1
 
 
 def meta_choice_cell(d, path, resolved):
