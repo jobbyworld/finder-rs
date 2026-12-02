@@ -682,7 +682,12 @@ pub fn parse_input(def: &mut MetaDef, text: &str, today: chrono::NaiveDate) -> O
         MetaType::Number => t.replace(',', ".").parse::<f64>().ok().filter(|n| n.is_finite()).map(|n| n.to_string()),
         MetaType::Date => {
             let at = |d: chrono::NaiveDate| d.and_time(chrono::NaiveTime::MIN).and_utc().timestamp();
-            if def.config.range {
+            if def.config.range && def.config.time {
+                let o = crate::date_pick::DatePickOptions { range: true, time: true };
+                let r = crate::date_pick::parse_label(t, &o, today);
+                let start = r.start.or(r.end)?;
+                Some(encode_date(start.and_utc().timestamp(), r.end.map(|e| e.and_utc().timestamp())))
+            } else if def.config.range {
                 let (start, end) = crate::date_input::parse_any_range(t, today)?;
                 let start = start.or(end)?;
                 Some(encode_date(at(start), end.map(at)))

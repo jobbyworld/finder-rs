@@ -61,6 +61,24 @@ impl DateTimeRange {
     }
 }
 
+/// What a label (or anything typed: "demain", "12/03/2026 14:30 → 20/03/2026") says, by the options. Empty when it is not understood.
+pub fn parse_label(text: &str, o: &DatePickOptions, today: NaiveDate) -> DateTimeRange {
+    let midnight = today.and_time(NaiveTime::MIN);
+    let side = |t: &str| -> Option<NaiveDateTime> {
+        let t = t.trim();
+        if o.time {
+            let d = crate::date_input::parse_datetime(t, midnight)?;
+            Some(d.date.and_time(d.time.unwrap_or(NaiveTime::MIN)))
+        } else {
+            crate::date_input::parse_date(t, today).map(|d| d.and_time(NaiveTime::MIN))
+        }
+    };
+    match text.split_once('→') {
+        Some((a, b)) if o.range => DateTimeRange { start: side(a), end: side(b) }.ordered(),
+        _ => DateTimeRange::single(side(text)),
+    }
+}
+
 /// The time said as "9h", "9h30", "09:30", "930" is not understood. None when it is not a time
 pub fn parse_clock(text: &str) -> Option<NaiveTime> {
     let t = text.trim().to_lowercase().replace(' ', "");
@@ -267,6 +285,18 @@ mod tests {
 
     fn at(y: i32, m: u32, d: u32, h: u32, min: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(y, m, d).unwrap().and_hms_opt(h, min, 0).unwrap()
+    }
+
+    #[test]
+    fn a_label_is_read_back_by_the_options() {
+        let today = NaiveDate::from_ymd_opt(2026, 3, 1).unwrap();
+        let o = DatePickOptions { range: true, time: true };
+        let r = DateTimeRange { start: Some(at(2026, 3, 12, 9, 30)), end: Some(at(2026, 3, 20, 18, 0)) };
+        assert_eq!(parse_label(&r.label(&o), &o, today), r);
+        let one = DatePickOptions::default();
+        let d = DateTimeRange::single(Some(at(2026, 3, 12, 0, 0)));
+        assert_eq!(parse_label(&d.label(&one), &one, today), d);
+        assert!(parse_label("n'importe quoi", &one, today).is_empty());
     }
 
     #[test]

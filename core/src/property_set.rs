@@ -104,6 +104,8 @@ pub struct Property {
     /// a suffix after a number ("kg")
     pub unit: String,
     pub readonly: bool,
+    /// a date: the calendar offers a time of day and a range of dates when asked
+    pub date: crate::date_pick::DatePickOptions,
     /// the menu of the row (rename, remove, type...): empty for none
     pub menu: Vec<MenuItem>,
 }
@@ -122,6 +124,7 @@ impl Property {
             hint: String::new(),
             unit: String::new(),
             readonly: false,
+            date: Default::default(),
             menu: Vec::new(),
         }
     }
@@ -173,6 +176,8 @@ pub struct PropertySetState {
     new_option: HashMap<String, String>,
     key: String,
     menu_choices: Vec<(String, String)>,
+    /// the date being picked: the row, and the value the calendar holds
+    date_open: Option<(String, crate::date_pick::DateTimeRange)>,
 }
 
 impl PropertySetState {
@@ -188,7 +193,7 @@ impl PropertySetState {
 
 impl Default for PropertySetState {
     fn default() -> Self {
-        PropertySetState { grouped: true, collapsed: HashSet::new(), filter: String::new(), selected: None, split: 0.42, buffers: HashMap::new(), colors: HashMap::new(), new_option: HashMap::new(), key: String::new(), menu_choices: Vec::new() }
+        PropertySetState { grouped: true, collapsed: HashSet::new(), filter: String::new(), selected: None, split: 0.42, buffers: HashMap::new(), colors: HashMap::new(), new_option: HashMap::new(), key: String::new(), menu_choices: Vec::new(), date_open: None }
     }
 }
 
@@ -588,7 +593,10 @@ fn editor(ui: &mut Ui, state: &mut PropertySetState, p: &Property, o: &PropertyS
             } else {
                 egui::TextEdit::singleline(buffer).desired_width(width - unit_room)
             };
+            let cal_room = if p.kind == Kind::Date { 24.0 } else { 0.0 };
+            let edit = if cal_room > 0.0 { edit.desired_width(width - unit_room - cal_room) } else { edit };
             let response = ui.add_enabled(p.editable(), edit.hint_text(RichText::new(hint).italics()).frame(egui::Frame::NONE));
+            let field_rect = response.rect;
             if response.has_focus() {
                 ui.painter().rect_stroke(response.rect.expand(2.0), crate::style::fit_radius(ui.visuals(), 3.0), Stroke::new(1.0, ui.visuals().selection.stroke.color), egui::StrokeKind::Inside);
             }
@@ -605,6 +613,33 @@ fn editor(ui: &mut Ui, state: &mut PropertySetState, p: &Property, o: &PropertyS
             if unit_room > 0.0 {
                 ui.label(RichText::new(&p.unit).weak());
             }
+            if p.kind == Kind::Date {
+                date_calendar(ui, state, p, field_rect, changes);
+            }
+        }
+    }
+}
+
+/// The button of the calendar after a date field, and the calendar under the field: a day (and the times) chosen is a `Change::Set` of its text
+fn date_calendar(ui: &mut Ui, state: &mut PropertySetState, p: &Property, field: Rect, changes: &mut Vec<Change>) {
+    use crate::date_pick::{date_picker_at, parse_label};
+    let today = chrono::Local::now().date_naive();
+    let open = state.date_open.as_ref().is_some_and(|(id, _)| *id == p.id);
+    let button = ui.add_enabled(p.editable(), egui::Button::new("📅").frame(false).small());
+    if button.clicked() {
+        state.date_open = if open { None } else { Some((p.id.clone(), parse_label(&p.value, &p.date, today))) };
+    }
+    if let Some((id, mut value)) = state.date_open.clone() {
+        if id == p.id {
+            let anchor = Rect::from_min_max(field.left_top(), egui::pos2(button.rect.right(), field.bottom()));
+            let got = date_picker_at(ui.ctx(), &format!("property-set {id}"), anchor, &mut value, &p.date);
+            if got.changed {
+                let value = value.ordered();
+                let text = if value.is_empty() { String::new() } else { value.label(&p.date) };
+                changes.push(if text.is_empty() { Change::Clear { id: p.id.clone() } } else { Change::Set { id: p.id.clone(), value: text } });
+                state.buffers.remove(&p.id);
+            }
+            state.date_open = (!got.closed).then_some((id, value));
         }
     }
 }

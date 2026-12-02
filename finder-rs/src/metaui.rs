@@ -277,6 +277,32 @@ fn edit_cell(ui: &mut egui::Ui, app: &FinderApp, def: &MetaDef, path: &std::path
             let id = egui::Id::unique(("meta-cell", def.id, path));
             let mut buffer = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| stored.clone());
             let response = ui.add(egui::TextEdit::singleline(&mut buffer).frame(egui::Frame::NONE).hint_text(RichText::new(hint).italics()).desired_width(f32::INFINITY));
+            if def.ty == MetaType::Date {
+                // the calendar of the type under the cell, opened by a click in it: a day chosen is written at once
+                use pyegui_core::date_pick::{date_picker_at, parse_label, DatePickOptions, DateTimeRange};
+                let o = DatePickOptions { range: def.config.range, time: def.config.time };
+                let state_id = id.with("calendar");
+                let mut open: Option<DateTimeRange> = ui.data(|d| d.get_temp(state_id));
+                if response.clicked() && open.is_none() {
+                    open = Some(parse_label(&stored, &o, chrono::Local::now().date_naive()));
+                }
+                if let Some(mut value) = open {
+                    let got = date_picker_at(ui.ctx(), &format!("meta-cell {} {}", def.id, path.display()), response.rect, &mut value, &o);
+                    if got.changed {
+                        let v = value.ordered();
+                        let text = if v.is_empty() { None } else { Some(v.label(&o)) };
+                        let stored_value = match text.as_deref().map(|t| parse_typed(def, t)) {
+                            Some(Typed::Value(v)) => Some(Some(v)),
+                            Some(_) => None,
+                            None => Some(None),
+                        };
+                        if let Some(value) = stored_value {
+                            app.meta_edits.borrow_mut().push(MetaEdit::Set { path: path.to_path_buf(), def: def.id, value });
+                        }
+                    }
+                    ui.data_mut(|d| if got.closed { d.remove::<DateTimeRange>(state_id); } else { { d.insert_temp(state_id, value); } });
+                }
+            }
             if response.lost_focus() {
                 if buffer != stored {
                     let value = match parse_typed(def, &buffer) {
@@ -402,6 +428,7 @@ fn property_of(app: &FinderApp, def: &MetaDef, resolved: &Resolved, stored: Opti
     let mut p = Property::new(&def.id.to_string(), &def.name, kind);
     p.group = def.config.group.clone();
     p.description = def.description.clone();
+    p.date = pyegui_core::date_pick::DatePickOptions { range: def.config.range, time: def.config.time };
     p.hint = match def.ty {
         MetaType::Date => "jj/mm/aaaa, demain, 12 mars…".into(),
         MetaType::Number => "nombre".into(),

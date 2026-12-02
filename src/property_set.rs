@@ -187,6 +187,7 @@ fn read_property(d: &Bound<'_, PyDict>) -> PyResult<Property> {
     p.hint = item::<String>(d, "hint")?.unwrap_or_default();
     p.unit = item::<String>(d, "unit")?.unwrap_or_default();
     p.readonly = item::<bool>(d, "readonly")?.unwrap_or(false);
+    p.date = pyegui_core::date_pick::DatePickOptions { range: item::<bool>(d, "range")?.unwrap_or(false), time: item::<bool>(d, "time")?.unwrap_or(false) };
     if let Some(v) = d.get_item("value")?.filter(|v| !v.is_none()) {
         if let Ok(b) = v.extract::<bool>() {
             // a bool before an int: True is 1

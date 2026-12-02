@@ -1591,6 +1591,24 @@ def date_typed(d, text):
     is not one"""
     t = text.strip()
     config = d["config"]
+
+    def one(part):
+        clock = re.search(r"\s(\d{1,2})[:h](\d{2})$", part.strip()) if config.get("time") else None
+        day = parse_date(part.strip()[: clock.start()] if clock else part.strip())
+        if not day:
+            return None
+        return day_seconds(day) + (int(clock.group(1)) * 3600 + int(clock.group(2)) * 60 if clock else 0)
+
+    if config.get("range") and config.get("time"):
+        # "12/03/2026 09:30 → 20/03/2026 18:00" (what the calendar writes), or one date with its time
+        a, _, b = t.partition("→")
+        start, end = one(a), one(b) if b.strip() else None
+        start = start if start is not None else end
+        if start is None:
+            return None
+        if end is None or end == start:
+            return str(start)
+        return f"{min(start, end)}..{max(start, end)}"
     if config.get("range"):
         start, end = parse_date_range(t) or (None, None)
         start = start or end
@@ -9046,6 +9064,9 @@ def meta_property(d, path, stored):
         row["hint"] = {"date": "jj/mm/aaaa, demain, 12 mars…", "number": "nombre"}.get(kind, "")
         if kind == "number":
             row["unit"] = config["unit"]
+        if kind == "date":
+            row["time"] = bool(config.get("time"))
+            row["range"] = bool(config.get("range"))
     if stored is None:
         resolved = meta_resolved(d, path)
         if resolved and resolved[0] == "inherited":
