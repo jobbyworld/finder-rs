@@ -25,6 +25,7 @@ use egui::{Align2, Frame, Sense, TextStyle, Ui};
 use crate::base::SortKey;
 use crate::base_expr::V;
 use crate::columns::{DataType, HeaderOptions};
+use crate::date_pick::{date_picker_at, DatePickOptions, DateTimeRange};
 use crate::grid::{self, GridColumn, GridOptions, GridRow, GridState};
 use crate::meta::{self, MetaDef, MetaType};
 use crate::vues::{field, Field, Layout, Vues, VuesEdit};
@@ -436,6 +437,15 @@ struct ChoiceEditor {
     fresh: bool,
 }
 
+/// The calendar open under a date cell, with the value it is changing
+#[derive(Clone, Debug)]
+struct DateEditor {
+    row: String,
+    column: usize,
+    anchor: egui::Rect,
+    value: DateTimeRange,
+}
+
 /// What the configuration of the grid was when it was last told
 #[derive(Clone, PartialEq, Debug, Default)]
 struct Snapshot {
@@ -456,6 +466,7 @@ pub struct TableState {
     texts: Vec<Vec<String>>,
     specs: Vec<ColumnSpec>,
     editor: Option<ChoiceEditor>,
+    date_editor: Option<DateEditor>,
     told: Option<(usize, Snapshot)>,
     /// the cells the person changed, shown at once until the next version of the rows
     shown: HashMap<(String, usize), (V, String)>,
@@ -618,6 +629,7 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
     let index: HashMap<&str, usize> = input.rows.iter().enumerate().map(|(i, r)| (r.path.as_str(), i)).collect();
     let mut pending: Vec<(String, usize, Option<String>, V)> = vec![];
     let mut open_editor: Option<(String, usize, egui::Rect)> = None;
+    let mut open_date: Option<(String, usize, egui::Rect, Option<NaiveDateTime>)> = None;
     let specs = state.specs.clone();
     let values = &state.values;
     let shown = &state.shown;
@@ -675,20 +687,19 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
                 true
             }
             EditKind::Date => {
-                let day = match &current {
-                    Some(V::Date(d, _)) => d.date(),
-                    _ => input.now.date(),
-                };
-                let mut picked = jiff::civil::Date::new(day.year() as i16, day.month() as i8, day.day() as i8).unwrap_or_default();
-                let spot = rect.shrink2(egui::vec2(4.0, 1.0));
-                let salt = format!("vues-date-{}-{c}", row.id);
-                let r = ui.put(spot, egui_extras::DatePickerButton::new(&mut picked).id_salt(&salt).show_icon(false).format("%d/%m/%Y"));
-                if r.changed() {
-                    if let Some(d) = NaiveDate::from_ymd_opt(picked.year() as i32, picked.month() as u32, picked.day() as u32) {
-                        let naive = d.and_hms_opt(0, 0, 0).unwrap_or_default();
-                        pending.push((row.id.clone(), c, Some(naive.and_utc().timestamp().to_string()), V::Date(naive, false)));
-                    }
+                // the date as text; a click opens the calendar under the cell
+                let resp = ui.interact(rect, egui::Id::unique(("vues-date-cell", &row.id, c)), Sense::click());
+                if resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
+                if resp.clicked() {
+                    let at = match &current {
+                        Some(V::Date(d, _)) => Some(*d),
+                        _ => None,
+                    };
+                    open_date = Some((row.id.clone(), c, rect, at));
+                }
+                painter.text(at, Align2::LEFT_CENTER, text, TextStyle::Body.resolve(ui.style()), ui.visuals().text_color());
                 true
             }
             EditKind::Choice { .. } => {
@@ -731,7 +742,13 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
     }
     if let Some((row, column, anchor)) = open_editor {
         state.editor = Some(ChoiceEditor { row, column, anchor, fresh: true });
+        state.date_editor = None;
     }
+    if let Some((row, column, anchor, at)) = open_date {
+        state.date_editor = Some(DateEditor { row, column, anchor, value: DateTimeRange::single(at) });
+        state.editor = None;
+    }
+    date_editor(ui, state, input, &mut out);
     choice_editor(ui, state, input, &mut out);
 
     if let Some((row, key, text)) = grid_out.edited {
@@ -809,6 +826,25 @@ fn stored_of(def: &MetaDef, v: &V) -> Option<String> {
         (_, V::Str(s)) => Some(s.clone()),
         (_, other) => Some(other.show()),
     }
+}
+
+/// The calendar of the date cell that was clicked, under it: the value is written as it is changed
+fn date_editor(ui: &mut Ui, state: &mut TableState, input: &TableInput, out: &mut TableOutput) {
+    let Some(mut ed) = state.date_editor.clone() else { return };
+    if !input.rows.iter().any(|x| x.path == ed.row) || state.specs.get(ed.column).and_then(|s| s.def).is_none() {
+        state.date_editor = None;
+        return;
+    }
+    let id = format!("vues-date {} {} {}", input.id, input.view, ed.row);
+    let got = date_picker_at(ui.ctx(), &format!("{id} {}", ed.column), ed.anchor, &mut ed.value, &DatePickOptions::default());
+    if got.changed {
+        let (stored, v) = match ed.value.start {
+            Some(d) => (Some(d.and_utc().timestamp().to_string()), V::Date(d, false)),
+            None => (None, V::Null),
+        };
+        push(state, input, &ed.row.clone(), ed.column, stored, v, None, out);
+    }
+    state.date_editor = (!got.closed).then_some(ed);
 }
 
 /// The options of the choice of the cell that was clicked, in a popup under it

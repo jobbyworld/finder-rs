@@ -58,12 +58,12 @@ enum Mode {
 }
 
 #[derive(Clone, Default)]
-struct Popup {
+pub(crate) struct Popup {
     /// the first day of the month shown
-    month: Option<NaiveDate>,
+    pub(crate) month: Option<NaiveDate>,
     mode: Mode,
     /// the start already clicked in `Between`, waiting for the end
-    pending: Option<NaiveDate>,
+    pub(crate) pending: Option<NaiveDate>,
     /// the day under the pointer, to draw the range being made
     hover: Option<NaiveDate>,
     /// what is typed in the field of the popup
@@ -124,15 +124,29 @@ pub fn date_range_inline(ui: &mut Ui, id: &str, range: &mut DateRange) -> bool {
     *range != before
 }
 
+/// What the calendar shows: the field that says a range, the three modes (between, from, until), and whether a
+/// click on a day makes a single day. The pickers of a filter have the field and the modes, the picker of a value
+/// (`date_pick`) draws its own field and has no open end.
+#[derive(Clone, Copy)]
+pub(crate) struct CalendarOptions {
+    pub field: bool,
+    pub modes: bool,
+    pub single: bool,
+}
+
 fn calendar(ui: &mut Ui, popup: &mut Popup, range: &mut DateRange) {
+    calendar_with(ui, popup, range, CalendarOptions { field: true, modes: true, single: false });
+}
+
+pub(crate) fn calendar_with(ui: &mut Ui, popup: &mut Popup, range: &mut DateRange, o: CalendarOptions) {
     ui.set_width(250.0);
     let today = chrono::Local::now().date_naive();
     let shown = *popup.month.get_or_insert_with(|| first_of_month(range.start.or(range.end).unwrap_or(today)));
 
     // the field: a range said in French, applied with Enter ("cette semaine", "depuis lundi", "12/03 au 20/03")
-    let typed = ui.add(egui::TextEdit::singleline(&mut popup.text).hint_text("ex : cette semaine, depuis lundi").desired_width(f32::INFINITY));
-    let understood = if popup.text.trim().is_empty() { None } else { crate::date_input::parse_any_range(&popup.text, today) };
-    if !popup.text.trim().is_empty() {
+    let typed = o.field.then(|| ui.add(egui::TextEdit::singleline(&mut popup.text).hint_text("ex : cette semaine, depuis lundi").desired_width(f32::INFINITY)));
+    let understood = if popup.text.trim().is_empty() || !o.field { None } else { crate::date_input::parse_any_range(&popup.text, today) };
+    if o.field && !popup.text.trim().is_empty() {
         match understood {
             Some((start, end)) => {
                 ui.weak(format!("↵  {}", DateRange { start, end }.human_daterange_label()));
@@ -142,7 +156,7 @@ fn calendar(ui: &mut Ui, popup: &mut Popup, range: &mut DateRange) {
             }
         }
     }
-    if typed.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+    if typed.is_some_and(|t| t.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
         if let Some((start, end)) = understood {
             *range = DateRange::new(start, end);
             popup.pending = None;
@@ -151,7 +165,8 @@ fn calendar(ui: &mut Ui, popup: &mut Popup, range: &mut DateRange) {
         }
     }
     ui.add_space(4.0);
-    ui.horizontal(|ui| {
+    if o.modes {
+        ui.horizontal(|ui| {
         for (mode, text) in [(Mode::Between, "Entre"), (Mode::From, "À partir de"), (Mode::Until, "Jusqu'à")] {
             if ui.selectable_label(popup.mode == mode, text).clicked() {
                 popup.mode = mode;
@@ -164,7 +179,8 @@ fn calendar(ui: &mut Ui, popup: &mut Popup, range: &mut DateRange) {
                 }
             }
         }
-    });
+        });
+    }
     ui.separator();
     ui.horizontal(|ui| {
         if ui.small_button("«").clicked() {
@@ -247,6 +263,7 @@ fn calendar(ui: &mut Ui, popup: &mut Popup, range: &mut DateRange) {
 
     if let Some(day) = clicked {
         match popup.mode {
+            _ if o.single => *range = DateRange { start: Some(day), end: Some(day) },
             Mode::From => *range = DateRange { start: Some(day), end: None },
             Mode::Until => *range = DateRange { start: None, end: Some(day) },
             Mode::Between => match popup.pending.take() {
