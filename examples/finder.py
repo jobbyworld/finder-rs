@@ -103,6 +103,7 @@ from pyegui import (
     hovered_files,
     human_day,
     parse_date,
+    parse_date_range,
     Backdrop,
     Bool,
     Dock,
