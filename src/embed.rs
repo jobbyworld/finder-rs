@@ -310,6 +310,9 @@ fn body_with_front(original: &str, new_body: &str) -> String {
 ///
 ///     max_image_width (int), max_width (float), mermaid_theme (str): as for `markdown`
 ///
+///     number_headings (bool | dict), toc (bool | int), scroll_to (str): as for `markdown`. The headings are numbered and the
+///         ``[TOC]`` made for the whole note, not for each piece between two embeds
+///
 ///     base_label (str), missing_text (str), circular_text (str), too_deep_text (str): the texts, to translate
 ///
 /// Returns:
@@ -341,7 +344,12 @@ unsafe fn note_body(py: Python<'_>, index: &Bound<'_, VaultIndex>, text: &str, p
         }
         o.refresh = Duration::from_secs_f64(s);
     }
+    let (number_headings, toc, toc_depth) = crate::markdown::outline_kwargs(kwargs)?;
     o.markdown = MarkdownOptions {
+        number_headings,
+        toc,
+        toc_depth,
+        scroll_to: kwarg::<String>(kwargs, "scroll_to")?,
         max_image_width: kwarg::<usize>(kwargs, "max_image_width")?,
         max_width: kwarg::<f32>(kwargs, "max_width")?.filter(|w| *w > 0.0),
         mermaid_theme: kwarg::<String>(kwargs, "mermaid_theme")?,

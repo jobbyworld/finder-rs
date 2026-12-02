@@ -208,6 +208,9 @@ struct Saved {
     /// an accent chosen with the color picker
     accent_custom: Option<[u8; 3]>,
     show_hidden: bool,
+    /// the headings of the markdown notes are numbered / the `[TOC]` lines are made
+    md_number: bool,
+    md_toc: bool,
     /// Windows: the folders in the blue of the Finder, not the yellow of the Explorer
     blue_folders: bool,
     /// reload the style sheet when its file changes
@@ -254,6 +257,8 @@ impl Default for Saved {
             looks: Default::default(),
             accent_custom: None,
             show_hidden: false,
+            md_number: false,
+            md_toc: true,
             blue_folders: !cfg!(target_os = "macos"),
             watch_sheet: false,
             dock: None,
@@ -334,6 +339,9 @@ pub struct FinderApp {
     custom_titlebar: bool,
     terminals: Terminals,
     pub show_hidden: bool,
+    /// the headings of the markdown notes are numbered, the `[TOC]` lines are made (the Sommaire pane)
+    pub md_number: bool,
+    pub md_toc: bool,
     blue_folders: bool,
     closed_sections: std::collections::BTreeSet<String>,
     pub search: String,
@@ -767,6 +775,8 @@ impl FinderApp {
             custom_titlebar,
             terminals: Terminals::new(&folder_for_terminal, font_path.as_deref()),
             show_hidden: saved.show_hidden,
+            md_number: saved.md_number,
+            md_toc: saved.md_toc,
             blue_folders: saved.blue_folders,
             closed_sections: saved.closed_sections.iter().cloned().collect(),
             search: String::new(),
@@ -1249,6 +1259,18 @@ impl FinderApp {
         cache.1.get(&crate::tagstore::key(path)).map(|t| std::time::UNIX_EPOCH + std::time::Duration::from_secs_f64(*t))
     }
 
+    /// The headings of the markdown note shown in the viewer (empty for anything else)
+    pub fn md_outline(&mut self) -> Vec<pyegui_core::md_outline::Heading> {
+        self.viewer.as_mut().map(|v| v.outline()).unwrap_or_default()
+    }
+
+    /// Brings a heading of the note shown into view
+    pub fn md_goto(&mut self, slug: &str, line: usize) {
+        if let Some(v) = self.viewer.as_mut() {
+            v.goto_heading(slug, line);
+        }
+    }
+
     /// The file shown in the central viewer
     pub fn viewer_path(&self) -> Option<&Path> {
         self.viewer.as_ref().map(|v| v.path.as_path())
@@ -1450,6 +1472,38 @@ impl FinderApp {
                 self.start_rename(path);
             }
             Err(e) => self.notice = Some(format!("Impossible de créer le dossier: {e}")),
+        }
+    }
+
+    /// Opens the note shown in Typora: what was typed is written first
+    pub fn open_in_typora(&mut self) {
+        if let Some(v) = self.viewer.as_mut() {
+            v.finish();
+        }
+        let Some(path) = self.viewer_path().map(Path::to_path_buf) else { return };
+        if let Some(command) = crate::openapps::typora_command() {
+            crate::openapps::launch(command, &[path]);
+        }
+    }
+
+    /// A new empty markdown note in the current folder (never over a file), selected, its renaming starts
+    pub fn new_note(&mut self) {
+        let folder = self.folder().to_path_buf();
+        // `create_new` never writes over a file made since the name was chosen: the next name is tried
+        for _ in 0..1000 {
+            let path = actions::unique_note(&folder);
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(_) => {
+                    self.select_after = vec![path.clone()];
+                    self.start_rename(path);
+                    return;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => {
+                    self.notice = Some(format!("Impossible de créer la note: {e}"));
+                    return;
+                }
+            }
         }
     }
 
@@ -2189,7 +2243,7 @@ impl FinderApp {
         if frame == 25 {
             if let (Some(mode), Some(v)) = (std::env::var("FINDER_NOTE_MODE").ok().or(Some(String::new())), self.viewer.as_mut()) {
                 let mut view = v.view_state();
-                view.mode = if mode == "edit" { crate::model::NoteMode::Edit } else if mode == "source" { crate::model::NoteMode::Source } else { view.mode };
+                view.mode = if mode == "edit" { crate::model::NoteMode::Edit } else if mode == "live" { crate::model::NoteMode::Live } else if mode == "source" { crate::model::NoteMode::Source } else { view.mode };
                 if let Some(y) = std::env::var("FINDER_SCROLL").ok().and_then(|y| y.parse().ok()) {
                     view.scroll = y;
                 }
@@ -2338,6 +2392,8 @@ impl FinderApp {
             self.notice = Some(line);
         }
         if let Some(mut viewer) = self.viewer.take() {
+            viewer.number_headings = self.md_number;
+            viewer.toc = self.md_toc;
             let shown = viewer::show(&mut viewer, ui, &self.core);
             if shown.db_written {
                 if let Some(store) = self.tags.as_mut() {
@@ -2480,15 +2536,22 @@ impl FinderApp {
                     use crate::model::NoteMode;
                     let mut cells = vec![glyphs::cell(glyphs::by_name("eye"), current == NoteMode::Render, "Vue")];
                     if !base_open {
-                        cells.push(glyphs::cell(glyphs::by_name("pencil"), current == NoteMode::Edit, "Édition"));
+                        cells.push(glyphs::cell(glyphs::by_name("pencil"), matches!(current, NoteMode::Live | NoteMode::Edit), "Éditable : un clic sur un bloc le modifie"));
                     }
                     cells.push(glyphs::cell(glyphs::by_name("code"), current == NoteMode::Source, "Source"));
                     let modes = glyphs::segmented(ui, "note-modes", 16.0, &cells);
                     // the click only asks: the viewer applies it at the start of its frame
-                    let all = if base_open { vec![NoteMode::Render, NoteMode::Source] } else { vec![NoteMode::Render, NoteMode::Edit, NoteMode::Source] };
+                    let all = if base_open { vec![NoteMode::Render, NoteMode::Source] } else { vec![NoteMode::Render, NoteMode::Live, NoteMode::Source] };
                     let wanted = modes.clicked.map(|i| all[i]);
                     if let (Some(mode), Some(v)) = (wanted, self.viewer.as_mut()) {
                         v.requested = Some(mode);
+                    }
+                    // a markdown note can be opened in Typora, when it is installed
+                    if !base_open && crate::openapps::typora_command().is_some() {
+                        ui.add_space(6.0);
+                        if glyphs::button(ui, glyphs::by_name("document"), 16.0, false, "Ouvrir dans Typora").clicked() {
+                            self.open_in_typora();
+                        }
                     }
                 }
             });
@@ -3795,6 +3858,8 @@ impl eframe::App for FinderApp {
             looks: self.looks.clone(),
             accent_custom: self.accent_custom,
             show_hidden: self.show_hidden,
+            md_number: self.md_number,
+            md_toc: self.md_toc,
             blue_folders: self.blue_folders,
             watch_sheet: self.watch_sheet,
             dock: self.dock.as_ref().and_then(|d| serde_json::to_string(d).ok()),
@@ -3839,6 +3904,7 @@ impl eframe::App for FinderApp {
                     "tags" => Some(crate::dock::Pane::Tags),
                     "recent" => Some(crate::dock::Pane::Recent),
                     "properties" => Some(crate::dock::Pane::Properties),
+                    "outline" => Some(crate::dock::Pane::Outline),
                     "actions" => Some(crate::dock::Pane::Actions),
                     _ => None,
                 };

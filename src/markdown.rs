@@ -1,10 +1,44 @@
 use pyegui_core::markdown::{self as core, MarkdownOptions, Policies, TableFit, MERMAID_THEMES};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyegui_core::md_outline::{self, NumberOptions};
+use pyo3::types::{PyDict, PyList};
 
 use crate::{current_ui, kwarg, UI};
 
+
+/// `number_headings` and `toc` of `markdown` and `note_body`: the numbering, whether the `[TOC]` lines are made, and the
+/// deepest level of the table of contents
+pub(crate) fn outline_kwargs(kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<(Option<NumberOptions>, bool, Option<u8>)> {
+    let number_headings = match kwargs.and_then(|k| k.get_item("number_headings").ok().flatten()) {
+        None => None,
+        Some(v) => {
+            if let Ok(on) = v.extract::<bool>() {
+                on.then(NumberOptions::default)
+            } else if let Ok(d) = v.cast::<PyDict>() {
+                let level = |name: &str, default: u8| -> PyResult<u8> {
+                    Ok(kwarg::<u8>(Some(d), name)?.unwrap_or(default).clamp(1, 6))
+                };
+                Some(NumberOptions { min_level: level("min_level", 1)?, max_level: level("max_level", 6)? })
+            } else {
+                return Err(PyValueError::new_err("'number_headings' takes a bool or a dict(min_level=..., max_level=...)"));
+            }
+        }
+    };
+    let (toc, toc_depth) = match kwargs.and_then(|k| k.get_item("toc").ok().flatten()) {
+        None => (false, None),
+        Some(v) => {
+            if let Ok(on) = v.extract::<bool>() {
+                (on, None)
+            } else if let Ok(depth) = v.extract::<u8>() {
+                (true, Some(depth.clamp(1, 6)))
+            } else {
+                return Err(PyValueError::new_err("'toc' takes a bool or the deepest level (an int)"));
+            }
+        }
+    };
+    Ok((number_headings, toc, toc_depth))
+}
 
 /// Shows markdown text: headings, lists, tables, quotes, code blocks, links and images.
 ///
@@ -38,6 +72,18 @@ use crate::{current_ui, kwarg, UI};
 ///
 ///     open_links (bool): a click on a link opens it in the browser. False: it is only returned, so
 ///         that the app opens it itself, e.g. a link to another markdown file. Default is True
+///
+///     number_headings (bool | dict): number the headings in what is drawn (``1``, ``1.1``, ``1.2``, ``2``...);
+///         the text is not changed. True numbers the levels 1 to 6, ``dict(min_level=2, max_level=3)`` the
+///         levels 2 to 3 (the first one of them is ``1``). Default is False
+///
+///     toc (bool | int): replace the lines ``[TOC]``, ``[[_TOC_]]`` and ``<!-- toc -->`` (outside the code
+///         blocks) by the table of contents, a list of links to the headings; an int is its deepest level.
+///         Default is False, the lines stay as they are
+///
+///     scroll_to (str): the id of a heading to scroll to (``markdown_outline`` gives them). A link
+///         ``[text](#id)`` in the text scrolls to its heading by itself. Every heading has an id: the one
+///         written in the text (``## Title {#id}``), else its text in lower case with dashes
 ///
 /// Returns:
 ///     str | None: the url of the link clicked during this frame, as written in the text (a relative
@@ -116,7 +162,12 @@ unsafe fn markdown(text: &str, kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<O
             )))
         }
     };
+    let (number_headings, toc, toc_depth) = outline_kwargs(kwargs)?;
     let options = MarkdownOptions {
+        number_headings,
+        toc,
+        toc_depth,
+        scroll_to: kwarg::<String>(kwargs, "scroll_to")?,
         max_image_width: kwarg::<usize>(kwargs, "max_image_width")?,
         default_width: kwarg::<usize>(kwargs, "default_width")?,
         mermaid_theme,
@@ -165,6 +216,57 @@ unsafe fn code_view(text: &str, language: &str, kwargs: Option<&Bound<'_, PyDict
     Ok(())
 }
 
+/// The headings of a markdown text: what a table of contents or a pane of outline shows.
+///
+/// The headings in a code block or in the front matter are not headings. A text written ``{#id}`` after a
+/// heading gives it its id, else the id is its text in lower case with dashes (``a-1``, ``a-2`` when the text
+/// is the same).
+///
+/// Args:
+///     text (str): the markdown text
+///
+/// Keyword args:
+///
+///     number_headings (bool | dict): fill ``number`` (``1``, ``1.1``...) like ``markdown`` does. Default is False
+///
+/// Returns:
+///     list[dict]: one dict per heading, in order: ``level`` (1 to 6), ``text``, ``number`` (empty if not
+///     numbered), ``id`` (to give to ``markdown(scroll_to=...)``) and ``line`` (from 0)
+///
+/// Example::
+///
+///     for h in markdown_outline(text, number_headings=True):
+///         if button_clicked("  " * (h["level"] - 1) + h["number"] + " " + h["text"]):
+///             scroll_to = h["id"]
+#[pyfunction]
+#[pyo3(signature = (text, **kwargs))]
+fn markdown_outline<'py>(py: Python<'py>, text: &str, kwargs: Option<&Bound<'py, PyDict>>) -> PyResult<Bound<'py, PyList>> {
+    let mut headings = md_outline::headings(text);
+    match kwargs.and_then(|k| k.get_item("number_headings").ok().flatten()) {
+        Some(v) if v.extract::<bool>().unwrap_or(false) => md_outline::number(&mut headings, NumberOptions::default()),
+        Some(v) => {
+            if let Ok(d) = v.cast::<PyDict>() {
+                let level = |name: &str, default: u8| -> PyResult<u8> {
+                    Ok(kwarg::<u8>(Some(d), name)?.unwrap_or(default).clamp(1, 6))
+                };
+                md_outline::number(&mut headings, NumberOptions { min_level: level("min_level", 1)?, max_level: level("max_level", 6)? });
+            }
+        }
+        None => {}
+    }
+    let list = PyList::empty(py);
+    for h in headings {
+        let d = PyDict::new(py);
+        d.set_item("level", h.level)?;
+        d.set_item("text", h.text)?;
+        d.set_item("number", h.number)?;
+        d.set_item("id", h.slug)?;
+        d.set_item("line", h.line)?;
+        list.append(d)?;
+    }
+    Ok(list)
+}
+
 /// Loads, on a thread of its own, the system fonts that the mermaid diagrams of `markdown` need.
 ///
 /// Without it the first diagram loads them (about two seconds, on a thread too: the text of the diagram
@@ -182,6 +284,7 @@ fn preload_markdown_fonts() {
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(preload_markdown_fonts, m)?)?;
     m.add_function(wrap_pyfunction!(markdown, m)?)?;
+    m.add_function(wrap_pyfunction!(markdown_outline, m)?)?;
     m.add_function(wrap_pyfunction!(code_view, m)?)?;
     Ok(())
 }

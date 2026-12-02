@@ -634,6 +634,14 @@ pub struct MarkdownOptions {
     /// 0 left, 0.5 center, 1 right
     pub align: f32,
     pub policies: Policies,
+    /// number the headings (`1`, `1.1`...) in what is drawn; the text is not changed
+    pub number_headings: Option<crate::md_outline::NumberOptions>,
+    /// replace the lines `[TOC]`, `[[_TOC_]]` and `<!-- toc -->` by the table of contents
+    pub toc: bool,
+    /// the deepest level of the table of contents
+    pub toc_depth: Option<u8>,
+    /// the id of a heading to scroll to (`md_outline::headings` gives them), once
+    pub scroll_to: Option<String>,
 }
 
 impl Default for MarkdownOptions {
@@ -648,8 +656,36 @@ impl Default for MarkdownOptions {
             max_width: None,
             align: 0.0,
             policies: Policies { table: TableFit::Scroll, code_wide: false, image_wide: false, mermaid_wide: false },
+            number_headings: None,
+            toc: false,
+            toc_depth: None,
+            scroll_to: None,
         }
     }
+}
+
+thread_local! {
+    /// the texts prepared with what they were prepared for: a text is drawn every frame, parsed once
+    static PREPARED: RefCell<HashMap<u64, String>> = RefCell::new(HashMap::new());
+}
+
+/// `md_outline::prepare`, kept while the text and the options do not change
+pub fn prepared_text(text: &str, prepare: &crate::md_outline::Prepare) -> String {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    (prepare.number.map(|n| (n.min_level, n.max_level)), prepare.toc, prepare.toc_depth).hash(&mut hasher);
+    let key = hasher.finish();
+    PREPARED.with_borrow_mut(|cache| {
+        if let Some(out) = cache.get(&key) {
+            return out.clone();
+        }
+        if cache.len() >= 256 {
+            cache.clear(); // the texts of a note that is left are not kept
+        }
+        let out = crate::md_outline::prepare(text, prepare);
+        cache.insert(key, out.clone());
+        out
+    })
 }
 
 /// Shows a markdown text. Returns the url of the link clicked, if any.
@@ -658,7 +694,8 @@ pub fn show(ui: &mut egui::Ui, text: &str, options: &MarkdownOptions) -> Option<
     let default_width = options.default_width;
     // a viewer is used up by one call: one is made for every part of the text
     let viewer = || {
-        let mut viewer = CommonMarkViewer::new();
+        // the headings have an id (see `md_outline::prepare`): a link `#id` scrolls to its heading
+        let mut viewer = CommonMarkViewer::new().enable_scroll_to_heading(true);
         if let Some(width) = max_image_width {
             viewer = viewer.max_image_width(Some(width));
         }
@@ -673,8 +710,16 @@ pub fn show(ui: &mut egui::Ui, text: &str, options: &MarkdownOptions) -> Option<
         None if ui.visuals().dark_mode => "dark".to_string(),
         None => "default".to_string(),
     };
-    let text = replace_mermaid(ui.ctx(), text, &theme, false);
+    let prepare = crate::md_outline::Prepare { number: options.number_headings, toc: options.toc, toc_depth: options.toc_depth };
+    let prepared = prepared_text(text, &prepare);
+    let text = replace_mermaid(ui.ctx(), &prepared, &theme, false);
     let text = text.as_ref();
+    if let Some(slug) = &options.scroll_to {
+        // only the part of the text that has the heading asks: the parts drawn after it would ask again
+        if text.contains(&format!("{{#{slug}}}")) {
+            CACHE.with_borrow_mut(|cache| cache.scroll_to_heading(&egui::Id::NULL, Some(slug.clone())));
+        }
+    }
 
     let scrollable = options.scrollable;
     let id = options.id.clone();

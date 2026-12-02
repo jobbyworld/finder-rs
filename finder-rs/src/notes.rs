@@ -10,6 +10,7 @@
 //! ma saisie" / "Recharger le fichier"), and a typing that cannot be written when the note is left goes to a file
 //! next to the note.
 
+use pyegui_core::note_live::LiveState;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -56,6 +57,13 @@ pub struct NoteEditor {
     /// the body field of the "Édition" mode, and what it held at the last frame
     edit_text: String,
     last: String,
+    /// a line of the body to bring into view at the next frame of the field (the Sommaire pane asks)
+    pub scroll_line: Option<usize>,
+    /// the blocks of the "Direct" mode
+    pub live: LiveState,
+    /// the file as text in the "Source" mode, and the line about its last write
+    pub(crate) source: Option<crate::viewer::Source>,
+    pub(crate) source_message: Option<(String, Instant)>,
     /// the disk changed under the typing: the body waits for the person to choose
     conflict: bool,
     /// the embeds resolved for the body drawn
@@ -183,6 +191,10 @@ impl NoteEditor {
             body: None,
             base: String::new(),
             edit_text: String::new(),
+            scroll_line: None,
+            live: LiveState::new(),
+            source: None,
+            source_message: None,
             last: String::new(),
             conflict: false,
             body_state: NoteBodyState::new(),
@@ -395,6 +407,34 @@ impl NoteEditor {
     /// file as the disk has it
     pub fn edit_body(&mut self, ui: &mut egui::Ui, text: &str) {
         let dark = ui.visuals().dark_mode;
+        self.edit_prepare(ui, text);
+        let line = number("note_edit_line_height", EDIT_LINE, dark);
+        let margin = number("note_edit_rows_margin", EDIT_ROWS_MARGIN, dark);
+        let rows = (((ui.available_height() - margin) / line) as usize).max(6);
+        let mut area = egui::ScrollArea::vertical().id_salt(("note-edit", &self.path)).auto_shrink([false, false]);
+        if let Some(wanted) = self.scroll_line.take() {
+            area = area.vertical_scroll_offset(wanted as f32 * line);
+        }
+        area.show(ui, |ui| {
+            ui.add(egui::TextEdit::multiline(&mut self.edit_text).code_editor().desired_width(f32::INFINITY).desired_rows(rows));
+        });
+        self.edit_finish();
+    }
+
+    /// The body drawn by `draw` (the note block by block, each block editable): it is given the body typed and the state
+    /// of the blocks, and gives the new body when it was typed in. The disk, the conflicts and the writing are the ones of
+    /// the Édition mode.
+    pub fn live_body(&mut self, ui: &mut egui::Ui, text: &str, draw: impl FnOnce(&mut egui::Ui, &str, &mut LiveState) -> Option<String>) {
+        self.edit_prepare(ui, text);
+        let current = self.edit_text.clone();
+        if let Some(new) = draw(ui, &current, &mut self.live) {
+            self.edit_text = new;
+        }
+        self.edit_finish();
+    }
+
+    /// What both ways of typing the body begin with: the disk changed under the typing, or not
+    fn edit_prepare(&mut self, ui: &mut egui::Ui, text: &str) {
         let disk_body = norm(frontmatter::split(text).body);
         let typed = self.edit_text != self.base;
         self.settle_conflict(text);
@@ -411,12 +451,10 @@ impl NoteEditor {
             self.conflict = false;
         }
         self.conflict_ui(ui, text);
-        let line = number("note_edit_line_height", EDIT_LINE, dark);
-        let margin = number("note_edit_rows_margin", EDIT_ROWS_MARGIN, dark);
-        let rows = (((ui.available_height() - margin) / line) as usize).max(6);
-        egui::ScrollArea::vertical().id_salt(("note-edit", &self.path)).auto_shrink([false, false]).show(ui, |ui| {
-            ui.add(egui::TextEdit::multiline(&mut self.edit_text).code_editor().desired_width(f32::INFINITY).desired_rows(rows));
-        });
+    }
+
+    /// What both ways of typing the body end with: what was typed waits to be written
+    fn edit_finish(&mut self) {
         if self.edit_text != self.last {
             self.last = self.edit_text.clone();
             let new = self.edit_text.clone();
@@ -482,6 +520,13 @@ impl NoteEditor {
     }
 
     /// The space between the bar of the note and what follows
+    /// The line of the body (the text without its front matter) for a line of the whole file
+    pub fn body_line(text: &str, line: usize) -> usize {
+        let body = frontmatter::split(text).body;
+        let front = text.len().saturating_sub(body.len());
+        line.saturating_sub(text.get(..front).map_or(0, |p| p.matches('\n').count()))
+    }
+
     pub fn edit_gap(&self, dark: bool) -> f32 {
         number("note_edit_gap", EDIT_GAP, dark)
     }

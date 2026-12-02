@@ -21,6 +21,8 @@ pub enum NoteMode {
     Render,
     Edit,
     Source,
+    /// the rendered note, each block editable where it is shown
+    Live,
 }
 
 /// The file open in the viewer at a stop of the history: where to come back to

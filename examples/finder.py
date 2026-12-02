@@ -2353,6 +2353,8 @@ def accent_value():
     if given:
         return given
     return "#%02x%02x%02x" % rgb_of(accent_rgb) if accent_custom.value else ACCENTS[accent_name.value]
+md_number = Bool(False)  # the headings of the markdown notes are numbered (at the display only)
+md_toc = Bool(True)  # [TOC], [[_TOC_]] and <!-- toc --> alone on a line become the table of contents
 show_hidden = Bool(False)  # the hidden items (a name with a dot, a hidden flag), faded when shown
 path_edit_asked = [False]  # Cmd+L: the path bar opens its field at its next frame (the breadcrumb edits itself)
 ZONES = ["sidebar", "content", "dock"]  # F6 goes through them, left to right
@@ -3601,6 +3603,8 @@ def snapshot():
         "show_dock": show_dock.value,
         "closed_sections": sorted(t for t, o in section_open.items() if not o.value),
         "show_hidden": show_hidden.value,
+        "md_number": md_number.value,
+        "md_toc": md_toc.value,
         "blue_folders": blue_folders.value,
         "index_ignore": {"hidden": index_ignore_hidden.value, "names": list(index_ignore_names)},
         "meta_columns": list(meta_columns),
@@ -3677,6 +3681,8 @@ def restore(saved):
     if isinstance(saved.get("meta_columns"), list):
         meta_columns[:] = [i for i in saved["meta_columns"] if isinstance(i, int)]
     set_hidden(bool(saved.get("show_hidden", show_hidden.value)))
+    md_number.value = bool(saved.get("md_number", md_number.value))
+    md_toc.value = bool(saved.get("md_toc", md_toc.value))
     set_blue(bool(saved.get("blue_folders", blue_folders.value)))
     for look, data in zip(looks, saved.get("looks") if isinstance(saved.get("looks"), list) else []):
         look.load(data)
@@ -5279,6 +5285,40 @@ def opened_cell(path):
         weak(short_date(when))
 
 
+outline_goto = {}  # the heading the Sommaire pane asks to scroll to (its id), until the note shows it
+outline_memo = {}
+
+
+def outline_panel():
+    """the Sommaire pane: the headings of the markdown note shown (numbered like the note when it is), a click brings
+    one into view. The two settings are those of the notes: the numbering and the [TOC]"""
+    checkbox(md_number, "Numéroter les titres")
+    checkbox(md_toc, "Table des matières à la place de [TOC]")
+    separator()
+    if not (reading.value and is_markdown(reading.value)):
+        weak("Aucune note ouverte")
+        return
+    text = reader_text()
+    shown = note_apply(text, note["pending"]) if note["path"] == reading.value and note["pending"] else text
+    key = (hash(shown), md_number.value)
+    if outline_memo.get("key") != key:
+        outline_memo.update(key=key, headings=markdown_outline(shown, number_headings=md_number.value))
+    headings = outline_memo["headings"]
+    if not headings:
+        weak("Aucun titre")
+        return
+    top = min(h["level"] for h in headings)
+    for n, h in enumerate(headings):
+        name = (h["number"] + " " if h["number"] else "") + (h["text"] or "(sans titre)")
+
+        def row(h=h, name=name, n=n):
+            add_space((h["level"] - top) * 14)
+            if link_clicked(name + "\u200b" * n):  # two headings of one text keep two ids: the suffix is not seen
+                outline_goto["to"] = h["id"]
+
+        horizontal(row)
+
+
 def recent_panel():
     """the Recent pane: the items last opened, the latest first. A click shows the item in its
     folder (or enters the folder), the mouse over it gives its path"""
@@ -6762,6 +6802,7 @@ def reader():
         note_clicks(note_body(
             index, shown, reading.value, id=f"reader {reading.value}",
             max_depth=app("note_embed_depth"), refresh=app("note_embed_refresh"), open_links=True, **NOTE_BODY_TEXTS,
+            number_headings=md_number.value, toc=md_toc.value, **({"scroll_to": outline_goto.pop("to")} if "to" in outline_goto else {}),
         ))
 
     scroll_area_vertical(body, persist_id=f"note scroll {reading.value}")
@@ -7179,6 +7220,20 @@ def open_in_new_window():
 def new_folder():
     target = unique(current() / "untitled folder")
     target.mkdir()
+    refresh(current())
+    select_path(target)
+    start_rename(target)
+
+
+def new_note():
+    """an empty markdown note in the current folder (never over a file), selected, its renaming starts"""
+    target = unique(current() / "untitled note.md")
+    try:
+        with open(target, "x", encoding="utf-8"):
+            pass
+    except OSError as error:
+        print(f"new_note: {target}: {error}", file=sys.stderr)
+        return
     refresh(current())
     select_path(target)
     start_rename(target)
@@ -8114,6 +8169,7 @@ ACTIONS = [
         lambda: True,
         new_folder,
     ),
+    ("Édition", "Nouvelle note", "document", None, lambda: True, new_note),
     (
         "Édition",
         "Supprimer définitivement",
@@ -9660,6 +9716,7 @@ PANES = {
     "Preview": zone_pane("dock", lambda: scroll_area_vertical(preview)),
     "Tags": zone_pane("dock", lambda: scroll_area_vertical(tags_panel)),
     "Propriétés": zone_pane("dock", meta_panel),
+    "Sommaire": zone_pane("dock", lambda: scroll_area_vertical(outline_panel)),
     "Recent": zone_pane("dock", lambda: scroll_area_vertical(recent_panel)),
     "Recherche": zone_pane("dock", lambda: scroll_area_vertical(find_panel)),
     "Dossiers surveillés": zone_pane("dock", lambda: scroll_area_vertical(watched_panel)),
@@ -9676,7 +9733,7 @@ ALL_PANES = {**PANES, **BOTTOM_PANES}
 central_ui = zone_pane("content", content, margin=8)
 
 PANE_ICONS = {  # the icons of the tabs, the ones of finder-rs (dock.rs)
-    "Actions": "panes", "Preview": "eye", "Tags": "tag", "Propriétés": "list", "Recent": "history", "Recherche": "search",
+    "Actions": "panes", "Preview": "eye", "Tags": "tag", "Propriétés": "list", "Sommaire": "list", "Recent": "history", "Recherche": "search",
     "Dossiers surveillés": "eye", "Activités": "refresh", "Indexation": "search", "Base SQL": "list",
     "Terminal": "terminal", "Python": "terminal",
 }

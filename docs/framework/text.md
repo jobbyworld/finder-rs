@@ -222,6 +222,9 @@ Shows markdown text: headings, lists, tables, quotes, code blocks, links and ima
 - `mermaid_theme` (str): theme of the mermaid diagrams: "default", "dark", "forest", "neutral" or "base".
 - Default follows the theme of the app
 - `open_links` (bool): a click on a link opens it in the browser. False: it is only returned, so that the app opens it itself, e.g. a link to another markdown file. Default is True
+- `number_headings` (bool | dict): number the headings in what is drawn (``1``, ``1.1``, ``1.2``, ``2``...); the text is not changed. True numbers the levels 1 to 6, ``dict(min_level=2, max_level=3)`` the levels 2 to 3 (the first one of them is ``1``). Default is False
+- `toc` (bool | int): replace the lines ``[TOC]``, ``[[_TOC_]]`` and ``<!-- toc -->`` (outside the code blocks) by the table of contents, a list of links to the headings; an int is its deepest level. Default is False, the lines stay as they are
+- `scroll_to` (str): the id of a heading to scroll to (``markdown_outline`` gives them). A link ``[text](#id)`` in the text scrolls to its heading by itself. Every heading has an id: the one written in the text (``## Title {#id}``), else its text in lower case with dashes
 
 **Returns**
 
@@ -256,6 +259,36 @@ flowchart LR
     B -->|Yes| C[Done]
 ~~~
 ''')
+```
+
+
+## `markdown_outline(text, **kwargs)`
+
+The headings of a markdown text: what a table of contents or a pane of outline shows.
+
+The headings in a code block or in the front matter are not headings. A text written ``{#id}`` after a
+heading gives it its id, else the id is its text in lower case with dashes (``a-1``, ``a-2`` when the text
+is the same).
+
+**Args**
+
+- `text` (str): the markdown text
+
+**Keyword args**
+
+- `number_headings` (bool | dict): fill ``number`` (``1``, ``1.1``...) like ``markdown`` does. Default is False
+
+**Returns**
+
+- list[dict]: one dict per heading, in order: ``level`` (1 to 6), ``text``, ``number`` (empty if not
+- numbered), ``id`` (to give to ``markdown(scroll_to=...)``) and ``line`` (from 0)
+
+**Example:**
+
+```python
+for h in markdown_outline(text, number_headings=True):
+    if button_clicked("  " * (h["level"] - 1) + h["number"] + " " + h["text"]):
+        scroll_to = h["id"]
 ```
 
 

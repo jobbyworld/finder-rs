@@ -42,6 +42,7 @@ pub mod frontmatter;
 pub mod note_properties;
 pub mod embed;
 pub mod note_view;
+pub mod note_live;
 pub mod base_expr;
 pub mod base;
 pub mod base_edit;
@@ -67,6 +68,9 @@ pub mod segmented;
 pub mod section;
 pub mod tag_tree;
 pub mod markdown;
+pub mod md_outline;
+pub mod md_layout;
+pub mod md_keys;
 #[cfg(feature = "pdf")]
 pub mod pdf_view;
 

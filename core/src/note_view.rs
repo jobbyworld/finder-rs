@@ -182,6 +182,9 @@ fn draw_markdown(ui: &mut Ui, cx: &mut Ctx, text: &str, from: &Path, index: &Vau
     let mut options = cx.o.markdown.clone();
     // a link `[[...]]` is not a url for the system: the click is read here
     options.open_links = false;
+    // the numbers and the table of contents were made once for the whole note, in `note_body`
+    options.number_headings = None;
+    options.toc = false;
     let Some(url) = markdown::show(ui, &linked, &options) else { return };
     match embed::wiki_target(&url) {
         Some(t) => {
@@ -260,7 +263,10 @@ fn draw_chunks(ui: &mut Ui, cx: &mut Ctx, chunks: &[Chunk], from: &Path, index: 
 /// Draws the body of the note `path` (`text` is the whole file: the front matter is not drawn) with its embeds
 /// and returns what was clicked. `index` finds the targets of the embeds and of the links.
 pub fn note_body(ui: &mut Ui, state: &mut NoteBodyState, text: &str, path: &Path, index: &VaultIndex, o: &NoteBodyOptions) -> NoteBodyOutput {
-    let body = frontmatter::split(text).body;
+    // the headings are numbered and the `[TOC]` made for the whole note, before it is cut around its embeds
+    let prepare = crate::md_outline::Prepare { number: o.markdown.number_headings, toc: o.markdown.toc, toc_depth: o.markdown.toc_depth };
+    let prepared = markdown::prepared_text(frontmatter::split(text).body, &prepare);
+    let body = prepared.as_str();
     let key = key_of(body, path, index, o);
     let stale = state.at.is_none_or(|at| at.elapsed() >= o.refresh);
     if state.key != key || stale {

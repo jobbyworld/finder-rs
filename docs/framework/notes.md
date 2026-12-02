@@ -361,6 +361,7 @@ It edits and writes nothing. Edit the body with a multiline field and write it w
 - `refresh` (float): seconds between two reads of the embedded files (default 1.0)
 - `open_links` (bool): default True: a link ``https://`` (a bare url too) is opened in the browser by the core and is NOT returned; False: it is returned once as ``("url", url, None)`` and the app opens it
 - max_image_width (int), max_width (float), mermaid_theme (str): as for `markdown`
+- number_headings (bool | dict), toc (bool | int), scroll_to (str): as for `markdown`. The headings are numbered and the ``[TOC]`` made for the whole note, not for each piece between two embeds
 - base_label (str), missing_text (str), circular_text (str), too_deep_text (str): the texts, to translate
 
 **Returns**

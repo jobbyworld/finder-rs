@@ -52,6 +52,8 @@ pub(crate) struct Source {
     errors: Vec<(usize, usize, String)>,
     /// a `.vues` (its errors come from `vues::validate`), else a `.base`
     vues: bool,
+    /// a markdown note: no errors to show
+    markdown: bool,
 }
 
 /// Lines for the status of the app, from the viewers that were dropped (a Source left with typing in it)
@@ -120,12 +122,15 @@ impl Source {
         let raw = std::fs::read_to_string(path).ok()?;
         let text = raw.replace("\r\n", "\n");
         let vues = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("vues"));
-        Some(Source { crlf: raw.contains("\r\n"), disk: text.clone(), text, conflict: false, checked: String::new(), errors: Vec::new(), vues })
+        let markdown = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"));
+        Some(Source { crlf: raw.contains("\r\n"), disk: text.clone(), text, conflict: false, checked: String::new(), errors: Vec::new(), vues, markdown })
     }
 
     /// The errors of the text as its kind of file reads it: (line, column, message)
     fn validate(&self) -> Vec<(usize, usize, String)> {
-        if self.vues {
+        if self.markdown {
+            Vec::new()
+        } else if self.vues {
             pyegui_core::vues::validate(&self.text).into_iter().map(|e| (e.line, e.col, e.message)).collect()
         } else {
             pyegui_core::base_edit::validate(&self.text).into_iter().map(|e| (e.line, e.col, e.message)).collect()
@@ -192,6 +197,14 @@ pub struct Viewer {
     set_scroll: Option<f32>,
     /// the mode chosen in the topbar, applied at the start of the next frame of the viewer (it belongs to this note)
     pub requested: Option<NoteMode>,
+    /// the headings of a markdown note are numbered, and its `[TOC]` lines are made (set by the app each frame)
+    pub number_headings: bool,
+    pub toc: bool,
+    /// a heading to scroll to (its id) and the line of the body to show in the Édition mode: asked by the Sommaire pane
+    scroll_heading: Option<String>,
+    scroll_line: Option<usize>,
+    /// the headings of the text shown, with the hash of the text they were read from
+    outline: Option<(u64, Vec<pyegui_core::md_outline::Heading>)>,
 }
 
 /// What the viewer asks of the app after a frame
@@ -246,10 +259,40 @@ impl Viewer {
             return None;
         };
         lock(core).watch_path(path);
-        Some(Viewer { path: path.to_path_buf(), body, scroll: 0.0, set_scroll: None, requested: None })
+        Some(Viewer { path: path.to_path_buf(), body, scroll: 0.0, set_scroll: None, requested: None, number_headings: false, toc: true, scroll_heading: None, scroll_line: None, outline: None })
     }
 
     /// The mode of the note shown (None when the viewer shows no markdown note): what the topbar offers to change
+    /// The headings of the markdown shown (what is typed included), numbered like the view if it is: empty for another file
+    pub fn outline(&mut self) -> Vec<pyegui_core::md_outline::Heading> {
+        use std::hash::{Hash, Hasher};
+        let Body::Markdown { text, notes, .. } = &self.body else { return Vec::new() };
+        let shown = notes.shown(text);
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        shown.hash(&mut hasher);
+        self.number_headings.hash(&mut hasher);
+        let key = hasher.finish();
+        if let Some((k, headings)) = &self.outline {
+            if *k == key {
+                return headings.clone();
+            }
+        }
+        let mut headings = pyegui_core::md_outline::headings(&shown);
+        if self.number_headings {
+            pyegui_core::md_outline::number(&mut headings, Default::default());
+        }
+        self.outline = Some((key, headings.clone()));
+        headings
+    }
+
+    /// Brings a heading into view: in Vue by its id, in Édition by its line
+    pub fn goto_heading(&mut self, slug: &str, line: usize) {
+        if let Body::Markdown { text, notes, .. } = &self.body {
+            self.scroll_heading = Some(slug.to_owned());
+            self.scroll_line = Some(NoteEditor::body_line(&notes.shown(text), line));
+        }
+    }
+
     pub fn note_mode(&self) -> Option<NoteMode> {
         match &self.body {
             Body::Markdown { mode, .. } => Some(self.requested.unwrap_or(*mode)),
@@ -308,7 +351,7 @@ impl Viewer {
         }
         if let Body::Markdown { text, mode, notes } = &mut self.body {
             *mode = view.mode;
-            if view.mode == NoteMode::Edit {
+            if matches!(view.mode, NoteMode::Edit | NoteMode::Live) {
                 notes.edit_start(text);
             }
         }
@@ -343,7 +386,12 @@ impl Viewer {
     /// What was typed in the Properties block and is not written yet goes to the file (the window closes)
     pub fn finish(&mut self) {
         match &mut self.body {
-            Body::Markdown { notes, .. } => notes.finish(),
+            Body::Markdown { notes, .. } => {
+                notes.finish();
+                if let Some(line) = leave_source(&mut notes.source, &self.path) {
+                    LEFT.lock().unwrap_or_else(|e| e.into_inner()).push(line);
+                }
+            }
             Body::Base(b) => {
                 if let Some(line) = b.leave() {
                     LEFT.lock().unwrap_or_else(|e| e.into_inner()).push(line);
@@ -434,14 +482,27 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
     let dark = ui.visuals().dark_mode;
     let set_scroll = viewer.set_scroll.take();
     let mut scroll = viewer.scroll;
+    let (number_headings, toc) = (viewer.number_headings, viewer.toc);
+    let scroll_heading = viewer.scroll_heading.take();
+    let scroll_line = viewer.scroll_line.take();
     match &mut viewer.body {
         Body::Markdown { text, mode, notes } => {
             if let Some(before) = mode_before.filter(|b| b != mode) {
                 // the typing goes to the file before the mode changes; Édition starts from what waits
-                if before == NoteMode::Edit {
+                if matches!(before, NoteMode::Edit | NoteMode::Live) {
                     notes.edit_stop(text);
+                    notes.live.reset();
                 }
-                if *mode == NoteMode::Edit {
+                if before == NoteMode::Source {
+                    // what was typed in the file goes to the disk, and the note is read again from it
+                    if let Some(line) = leave_source(&mut notes.source, &path) {
+                        push_left(line);
+                    }
+                    if let Ok(read) = std::fs::read_to_string(&path) {
+                        *text = read;
+                    }
+                }
+                if matches!(*mode, NoteMode::Edit | NoteMode::Live) {
                     notes.edit_start(text);
                 } else if *mode == NoteMode::Source {
                     notes.flush_now(text);
@@ -449,21 +510,28 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
             }
             if *mode == NoteMode::Source {
                 notes.tick(ui.ctx(), dark, text); // a body that waits is written, and the file is shown as it is
-                markdown::code_view(ui, text, "md", true, "viewer-source");
+                if notes.source.is_none() {
+                    notes.source = Source::open(&path);
+                }
+                source_ui(ui, &mut notes.source, &mut notes.source_message, &path);
             } else {
                 let options = MarkdownOptions {
                     max_width: Some(820.0),
                     align: 0.5,
                     policies: markdown::Policies { table: TableFit::Reformat, code_wide: false, image_wide: false, mermaid_wide: false },
+                    number_headings: number_headings.then(Default::default),
+                    toc,
+                    scroll_to: scroll_heading,
                     ..Default::default()
                 };
                 // the Properties block of the front matter above the body, which is shown without it
                 let shown = notes.show(ui, text);
                 ui.add_space(notes.edit_gap(dark));
-                if *mode != NoteMode::Edit {
+                if !matches!(*mode, NoteMode::Edit | NoteMode::Live) {
                     notes.conflict_ui(ui, text); // the choice is offered in the Rendu mode too
                 }
                 if *mode == NoteMode::Edit {
+                    notes.scroll_line = scroll_line;
                     notes.edit_body(ui, text);
                 } else {
                     let mut body_options = NoteBodyOptions::new(format!("reader {}", path.display()));
@@ -479,17 +547,42 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
                     if let Some(y) = set_scroll {
                         area = area.vertical_scroll_offset(y);
                     }
-                    let result = area.show(ui, |ui| {
-                        notelinks::with_index(&path, core, dark, |index| {
-                            let out = note_view::note_body(ui, &mut notes.body_state, &shown, &path, index, &body_options);
-                            if index.truncated() {
-                                ui.label(RichText::new(format!("Index tronqué : seuls les {} premiers fichiers sont connus", thousands(pyegui_core::embed::MAX_SCAN_ENTRIES))).weak());
-                            }
-                            out
-                        })
-                    });
-                    scroll = result.state.clamped_offset().y;
-                    out.opens = result.inner.opens;
+                    if *mode == NoteMode::Live {
+                        // each block of the note is drawn by itself, and a click on it turns it into a field
+                        let live = pyegui_core::note_live::LiveOptions {
+                            number: body_options.markdown.number_headings,
+                            toc: body_options.markdown.toc,
+                            toc_depth: body_options.markdown.toc_depth,
+                            new_block_text: "Cliquer pour écrire…".into(),
+                            style: None,
+                        };
+                        body_options.markdown.number_headings = None;
+                        body_options.markdown.toc = false;
+                        let mut offset = scroll;
+                        let mut opens = Vec::new();
+                        notes.live_body(ui, text, |ui, body, state| {
+                            let result = area.show(ui, |ui| {
+                                notelinks::with_index(&path, core, dark, |index| pyegui_core::note_live::note_live(ui, state, body, &path, index, &body_options, &live))
+                            });
+                            offset = result.state.clamped_offset().y;
+                            opens = result.inner.opens;
+                            result.inner.body
+                        });
+                        scroll = offset;
+                        out.opens = opens;
+                    } else {
+                        let result = area.show(ui, |ui| {
+                            notelinks::with_index(&path, core, dark, |index| {
+                                let out = note_view::note_body(ui, &mut notes.body_state, &shown, &path, index, &body_options);
+                                if index.truncated() {
+                                    ui.label(RichText::new(format!("Index tronqué : seuls les {} premiers fichiers sont connus", thousands(pyegui_core::embed::MAX_SCAN_ENTRIES))).weak());
+                                }
+                                out
+                            })
+                        });
+                        scroll = result.state.clamped_offset().y;
+                        out.opens = result.inner.opens;
+                    }
                 }
             }
         }
@@ -987,7 +1080,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("a.base");
         std::fs::write(&path, "views: []\n").unwrap();
-        let mut viewer = Viewer { path: path.clone(), body: Body::Base(Box::new(body(&path))), scroll: 0.0, set_scroll: None, requested: None };
+        let mut viewer = Viewer { path: path.clone(), body: Body::Base(Box::new(body(&path))), scroll: 0.0, set_scroll: None, requested: None, number_headings: false, toc: true, scroll_heading: None, scroll_line: None, outline: None };
         if let Body::Base(b) = &mut viewer.body {
             b.source.as_mut().unwrap().text = "views: [bad".into();
         }

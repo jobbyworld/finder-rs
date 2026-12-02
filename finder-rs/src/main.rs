@@ -16,6 +16,7 @@ mod metaui;
 mod model;
 mod notelinks;
 mod notes;
+mod outline;
 mod openapps;
 mod tagsui;
 mod tagstore;
