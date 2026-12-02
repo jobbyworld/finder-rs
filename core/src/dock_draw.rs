@@ -328,3 +328,6 @@ mod tests {
         assert!(left(&wide) < left(&auto));
     }
 }
+
+/// The empty space above the tab of a joined pane
+pub const TAB_TOP_GAP: f32 = 6.0;

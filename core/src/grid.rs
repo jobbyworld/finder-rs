@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use egui::{pos2, vec2, Align2, Key, Rect, Sense, TextStyle};
 
 use crate::columns::{hscroll_bar, hscroll_wheel, zoned_header, Cell, ColumnsState, DataType, Filter, HeaderOptions, Value, Zones};
-use crate::files::{lock_arrows, selection_colors};
+use crate::view_input::{lock_arrows, selection_colors};
 use crate::table::{value_of, DEFAULT_WIDTH};
 
 /// A column of the grid
@@ -669,8 +669,8 @@ pub fn show(
                     painter.text(pos2(left, cell_rect.center().y), Align2::LEFT_CENTER, text, font.clone(), ink);
                 }
                 if is_first && !row.badges.is_empty() {
-                    let dots = crate::files::dots_width(&row.badges, 9.0);
-                    crate::files::paint_dots(ui, &row.badges, clip.right() - dots - 8.0, cell_rect.center().y, 9.0);
+                    let dots = crate::view_input::dots_width(&row.badges, 9.0);
+                    crate::view_input::paint_dots(ui, &row.badges, clip.right() - dots - 8.0, cell_rect.center().y, 9.0);
                 }
             }
             if response.clicked() && state.editing.is_none() {
@@ -792,7 +792,7 @@ pub fn show(
 
 #[allow(clippy::too_many_arguments)]
 fn keyboard(ui: &egui::Ui, state: &mut GridState, shown: &[String], rows: &[GridRow], columns: &[GridColumn], lines: &[Shown], options: &GridOptions, out: &mut GridOutput, page: f32) -> bool {
-    let keys = crate::files::read_keys(ui);
+    let keys = crate::view_input::read_keys(ui);
     let mut changed = false;
     let multi = options.multi_select;
     let page = page.max(1.0) as i64;

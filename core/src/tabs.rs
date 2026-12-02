@@ -271,7 +271,7 @@ pub fn look(visuals: &egui::Visuals, pill: bool, given: TabSet) -> TabLook {
         outline,
         radius: set.radius.unwrap_or(if joined { theme_radius.max(6.0) } else { theme_radius }),
         foot: set.foot,
-        top_gap: set.top_gap.unwrap_or(if joined { crate::columns::TAB_TOP_GAP } else { 0.0 }),
+        top_gap: set.top_gap.unwrap_or(if joined { crate::dock_draw::TAB_TOP_GAP } else { 0.0 }),
         icon_size: set.icon_size.unwrap_or(14.0),
         font_size: set.font_size,
         close_stroke: set.close_stroke,
@@ -456,7 +456,7 @@ mod tests {
         assert_eq!(joined.hovered_fill, Color32::from_white_alpha(14));
         assert_eq!(joined.arrow_hovered_fill, Some(Color32::from_white_alpha(20)));
         assert_eq!(joined.arrow_active_fill, Some(Color32::from_white_alpha(32)));
-        assert_eq!(joined.top_gap, crate::columns::TAB_TOP_GAP);
+        assert_eq!(joined.top_gap, crate::dock_draw::TAB_TOP_GAP);
         assert!(joined.radius >= 6.0);
         // light: the hover is the sheet of the active tab, fainter
         let light = egui::Visuals::light();

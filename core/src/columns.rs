@@ -9,7 +9,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use egui::{
     self, pos2, vec2, Color32, CursorIcon, Id, Pos2, Rect, Sense, Stroke, TextStyle, TextWrapMode,
 };
-use crate::watcher::natural_cmp;
 
 /// The smallest and the largest width of a column
 pub const WIDTH_RANGE: (f32, f32) = (40.0, 1200.0);
@@ -308,7 +307,7 @@ pub const ICON_SIZE: f32 = 13.0;
 pub const HEADER_H: f32 = 40.0;
 
 /// The gap above the tabs of a bar of tabs, which the titles of a tinted header keep too
-pub const TAB_TOP_GAP: f32 = 6.0;
+pub use crate::dock_draw::TAB_TOP_GAP;
 
 /// Where a tinted header leaves the rectangle of the last one drawn (read by the pane that holds it)
 pub const HEADER_BAND: &str = "pyegui-header-band";
@@ -952,5 +951,46 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
     let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
     if escape || (!gear.clicked() && state.settings_drag.is_none() && area.response.clicked_elsewhere()) {
         state.settings_open = false;
+    }
+}
+
+/// Compares names like a file manager: without case, and "file2" before "file10"
+pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        match (a.peek().copied(), b.peek().copied()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
+                let mut na = String::new();
+                while let Some(c) = a.peek().copied().filter(char::is_ascii_digit) {
+                    na.push(c);
+                    a.next();
+                }
+                let mut nb = String::new();
+                while let Some(c) = b.peek().copied().filter(char::is_ascii_digit) {
+                    nb.push(c);
+                    b.next();
+                }
+                let (ta, tb) = (na.trim_start_matches('0'), nb.trim_start_matches('0'));
+                let order = ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb));
+                if order != Ordering::Equal {
+                    return order;
+                }
+            }
+            (Some(x), Some(y)) => {
+                let order = x
+                    .to_lowercase()
+                    .cmp(y.to_lowercase())
+                    .then(Ordering::Equal);
+                if order != Ordering::Equal {
+                    return order;
+                }
+                a.next();
+                b.next();
+            }
+        }
     }
 }

@@ -20,13 +20,8 @@ use egui::{self, Color32, FontId, Key, Modifiers, Pos2, Rect, Sense, Stroke, Vec
 
 /// The egui id of the terminal that had the keyboard focus when it was last drawn (0 for none).
 /// `key_pressed` reads it, so the shortcuts of the app do not fire while the user types in a shell.
-static FOCUSED_TERMINAL: AtomicU64 = AtomicU64::new(0);
 
-/// True when a terminal has the keyboard focus
-pub fn terminal_focused(ctx: &egui::Context) -> bool {
-    let id = FOCUSED_TERMINAL.load(Ordering::Relaxed);
-    id != 0 && ctx.memory(|m| m.focused()).map(|focused| focused.value()) == Some(id)
-}
+pub use crate::view_input::terminal_focused;
 
 /// Receives the events of the terminal from its reading thread and wakes the GUI up
 #[derive(Clone)]
@@ -702,7 +697,7 @@ pub fn show(ui: &mut egui::Ui, term: &mut Terminal, look: TerminalOptions) -> Re
     let focused = ui.memory(|m| m.has_focus(id));
     term.focused = focused;
     if focused {
-        FOCUSED_TERMINAL.store(id.value(), Ordering::Relaxed);
+        crate::view_input::set_focused_terminal(id.value());
         // Tab, the arrows and Escape are for the shell, not for moving the focus
         ui.memory_mut(|m| {
             m.set_focus_lock_filter(

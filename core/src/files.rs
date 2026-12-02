@@ -9,57 +9,16 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use egui::{
-    self, pos2, vec2, Align, Align2, Color32, EventFilter, FontId, Id, Key, Pos2, Rect, Response, Sense,
+    self, pos2, vec2, Align, Align2, Color32, FontId, Id, Key, Pos2, Rect, Response, Sense,
     Stroke, TextStyle, TextWrapMode,
 };
 use egui_ltreeview::{Action, NodeBuilder, TreeViewBuilder, TreeViewState};
 
 use crate::columns::{self, hscroll_bar, hscroll_wheel, Cell, ColumnsState, DataType, Filter, HeaderOptions, Value, Zones};
-use crate::watcher::{entry, expand, lock, natural_cmp, Core, Entry};
-
-static NAME_SIZE: RwLock<[Option<f32>; 2]> = RwLock::new([None, None]);
-
-pub fn name_size(dark: bool) -> Option<f32> {
-    NAME_SIZE.read().unwrap_or_else(|e| e.into_inner())[usize::from(dark)]
-}
-
-pub fn update_name_size(dark: bool, size: Option<f32>) {
-    NAME_SIZE.write().unwrap_or_else(|e| e.into_inner())[usize::from(dark)] = size;
-}
-
-static LIST_ICON_SIZE: RwLock<[Option<f32>; 2]> = RwLock::new([None, None]);
-
-/// The side of the icons of the list view (the `files.list_icon_size` token), 16 by default. The
-/// rows of the list must be at least this tall plus a margin, see `list_row_height`
-pub fn list_icon_size(dark: bool) -> f32 {
-    LIST_ICON_SIZE.read().unwrap_or_else(|e| e.into_inner())[usize::from(dark)].unwrap_or(16.0).clamp(12.0, 64.0)
-}
-
-pub fn update_list_icon_size(dark: bool, size: Option<f32>) {
-    LIST_ICON_SIZE.write().unwrap_or_else(|e| e.into_inner())[usize::from(dark)] = size;
-}
-
-/// The height of a row of the list for icons of this side: `base` unless the icon needs more room
-pub fn list_row_height(base: f32, icon: f32) -> f32 {
-    base.max(icon + 8.0)
-}
-
-static TREE_ICON_SIZE: RwLock<[Option<f32>; 2]> = RwLock::new([None, None]);
-
-/// The side of the icons of the tree view (the `files.tree_icon_size` token), 16 by default
-pub fn tree_icon_size(dark: bool) -> f32 {
-    TREE_ICON_SIZE.read().unwrap_or_else(|e| e.into_inner())[usize::from(dark)].unwrap_or(16.0).clamp(12.0, 64.0)
-}
-
-pub fn update_tree_icon_size(dark: bool, size: Option<f32>) {
-    TREE_ICON_SIZE.write().unwrap_or_else(|e| e.into_inner())[usize::from(dark)] = size;
-}
-
-pub fn reset_style_tokens() {
-    *TREE_ICON_SIZE.write().unwrap_or_else(|e| e.into_inner()) = [None, None];
-    *NAME_SIZE.write().unwrap_or_else(|e| e.into_inner()) = [None, None];
-    *LIST_ICON_SIZE.write().unwrap_or_else(|e| e.into_inner()) = [None, None];
-}
+use crate::columns::natural_cmp;
+use crate::watcher::{entry, expand, lock, Core, Entry};
+pub use crate::grid_style::{list_icon_size, list_row_height, name_size, reset_style_tokens, tree_icon_size, update_list_icon_size, update_name_size, update_tree_icon_size};
+pub use crate::view_input::{dots_width, lock_arrows, paint_dots, read_keys, selection_colors, Keys};
 
 fn name_font(style: &egui::Style) -> FontId {
     let mut font = TextStyle::Body.resolve(style);
@@ -228,16 +187,6 @@ pub fn paint_icon(ui: &egui::Ui, e: &Entry, rect: Rect) {
     }
 }
 
-/// The colors of a selected item: full when the view has the keyboard, faint otherwise
-pub fn selection_colors(ui: &egui::Ui, focused: bool) -> (Color32, Color32) {
-    let v = ui.visuals();
-    if focused {
-        (v.selection.bg_fill, v.selection.stroke.color)
-    } else {
-        (v.text_color().gamma_multiply(0.15), v.strong_text_color())
-    }
-}
-
 pub fn truncated(ui: &egui::Ui, text: &str, width: f32, color: Option<Color32>) -> Arc<egui::Galley> {
     let mut text = egui::RichText::new(text);
     if let Some(color) = color {
@@ -257,69 +206,6 @@ fn truncated_name(ui: &egui::Ui, text: &str, width: f32, color: Option<Color32>)
         width.max(1.0),
         name_font(ui.style()),
     )
-}
-
-/// The keys of a view, read once per frame when it has the focus
-#[derive(Default)]
-pub struct Keys {
-    pub down: bool,
-    pub up: bool,
-    pub left: bool,
-    pub right: bool,
-    pub home: bool,
-    pub end: bool,
-    pub page_up: bool,
-    pub page_down: bool,
-    pub enter: bool,
-    pub select_all: bool,
-    pub parent: bool,
-    pub shift: bool,
-    pub text: String,
-}
-
-pub fn read_keys(ui: &egui::Ui) -> Keys {
-    ui.input(|i| {
-        let m = i.modifiers;
-        let mut keys = Keys {
-            down: i.key_pressed(Key::ArrowDown) && !m.command,
-            up: i.key_pressed(Key::ArrowUp) && !m.command,
-            left: i.key_pressed(Key::ArrowLeft),
-            right: i.key_pressed(Key::ArrowRight),
-            home: i.key_pressed(Key::Home),
-            end: i.key_pressed(Key::End),
-            page_up: i.key_pressed(Key::PageUp),
-            page_down: i.key_pressed(Key::PageDown),
-            // Cmd+Down opens like Enter, as in the Finder
-            enter: i.key_pressed(Key::Enter) || (m.command && i.key_pressed(Key::ArrowDown)),
-            select_all: m.command && i.key_pressed(Key::A),
-            parent: m.command && i.key_pressed(Key::ArrowUp),
-            shift: m.shift,
-            text: String::new(),
-        };
-        if !m.command && !m.ctrl {
-            for event in &i.events {
-                if let egui::Event::Text(t) = event {
-                    keys.text.push_str(t);
-                }
-            }
-        }
-        keys
-    })
-}
-
-/// The view takes the arrows while it has the focus, Tab still moves to the next widget
-pub fn lock_arrows(ui: &egui::Ui, id: Id) {
-    ui.memory_mut(|m| {
-        m.set_focus_lock_filter(
-            id,
-            EventFilter {
-                tab: false,
-                escape: false,
-                horizontal_arrows: true,
-                vertical_arrows: true,
-            },
-        )
-    });
 }
 
 /// The context menus to open after the view is drawn, once the Python object is free again: the
@@ -352,22 +238,6 @@ pub struct Extra<'a> {
 impl Hooks<'_> {
     pub fn badges(&self, path: &Path) -> Vec<Color32> {
         self.badges.as_ref().map_or_else(Vec::new, |f| f(path))
-    }
-}
-
-/// The dots of the badges, from `left` to the right, centered on `y`
-pub fn paint_dots(ui: &egui::Ui, colors: &[Color32], left: f32, y: f32, size: f32) {
-    for (i, color) in colors.iter().enumerate() {
-        let center = pos2(left + size / 2.0 + i as f32 * (size + 3.0), y);
-        ui.painter().circle_filled(center, size / 2.0, *color);
-    }
-}
-
-pub fn dots_width(colors: &[Color32], size: f32) -> f32 {
-    if colors.is_empty() {
-        0.0
-    } else {
-        colors.len() as f32 * (size + 3.0) - 3.0
     }
 }
 
@@ -1181,7 +1051,7 @@ pub fn draw_folder_in(
     match view.focus.take() {
         Some(true) => ui.memory_mut(|m| m.request_focus(id)),
         Some(false) => ui.memory_mut(|m| m.surrender_focus(id)),
-        None if view.keep_focus && !ui.ctx().text_edit_focused() && !crate::terminal::terminal_focused(ui.ctx()) => ui.memory_mut(|m| m.request_focus(id)),
+        None if view.keep_focus && !ui.ctx().text_edit_focused() && !crate::view_input::terminal_focused(ui.ctx()) => ui.memory_mut(|m| m.request_focus(id)),
         None => {}
     }
     lock_arrows(ui, id);
@@ -1944,7 +1814,7 @@ pub fn draw_tree(
         match v.focus.take() {
             Some(true) => ui.memory_mut(|m| m.request_focus(id)),
             Some(false) => ui.memory_mut(|m| m.surrender_focus(id)),
-            None if v.keep_focus && !ctx.text_edit_focused() && !crate::terminal::terminal_focused(&ctx) => ui.memory_mut(|m| m.request_focus(id)),
+            None if v.keep_focus && !ctx.text_edit_focused() && !crate::view_input::terminal_focused(&ctx) => ui.memory_mut(|m| m.request_focus(id)),
             None => {}
         }
         (state, nodes, v.multi_select, v.show_root, v.activatable_dirs, v.scroll_to.take(), rules, given)
@@ -2346,7 +2216,7 @@ pub fn draw_tree_grid(
         match v.focus.take() {
             Some(true) => ctx.memory_mut(|m| m.request_focus(focus_id)),
             Some(false) => ctx.memory_mut(|m| m.surrender_focus(focus_id)),
-            None if v.keep_focus && !ctx.text_edit_focused() && !crate::terminal::terminal_focused(&ctx) => ctx.memory_mut(|m| m.request_focus(focus_id)),
+            None if v.keep_focus && !ctx.text_edit_focused() && !crate::view_input::terminal_focused(&ctx) => ctx.memory_mut(|m| m.request_focus(focus_id)),
             None => {}
         }
         if let Some(target) = v.scroll_to.take() {

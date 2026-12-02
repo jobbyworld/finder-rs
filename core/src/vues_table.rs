@@ -777,7 +777,7 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
                 for l in labels {
                     // the colors of the chips of the tags; an option without a color has the gray of the meta pane
                     let color = def.config.options.iter().find(|o| o.label == l).and_then(|o| egui::Color32::from_hex(&o.color).ok()).unwrap_or(egui::Color32::from_gray(150));
-                    let colors = crate::tags::chip_colors(color, ui.visuals().dark_mode, false);
+                    let colors = crate::chips::chip_colors(color, ui.visuals().dark_mode, false);
                     let galley = painter.layout_no_wrap(l, font.clone(), colors.text);
                     let chip = egui::Rect::from_min_size(egui::pos2(x, rect.center().y - galley.size().y / 2.0 - 2.0), galley.size() + egui::vec2(12.0, 4.0));
                     painter.rect(chip, chip.height() / 2.0, colors.fill, egui::Stroke::new(1.2, colors.edge), egui::StrokeKind::Inside);

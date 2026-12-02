@@ -114,7 +114,7 @@ pub fn app_value(sheet: &StyleSheet, dark: bool, name: &str) -> Option<Value> {
 /// sheets, the contexts and the paddings. The egui style of the themes is not changed (`Context.reset_style` in Python resets it too).
 pub fn reset_tokens() {
     tabs::reset_tokens();
-    crate::files::reset_style_tokens();
+    crate::grid_style::reset_style_tokens();
     crate::path::reset_tokens();
     grid_style::reset_tokens();
     popup_style::reset_tokens();
@@ -419,13 +419,13 @@ fn apply_one(style: &mut egui::Style, theme: Theme, path: &str, value: &Value) -
             return Ok(known);
         }
         ["files", "name_size"] => {
-            crate::files::update_name_size(dark, number(value).ok());
+            crate::grid_style::update_name_size(dark, number(value).ok());
         }
         ["files", "list_icon_size"] => {
-            crate::files::update_list_icon_size(dark, number(value).ok());
+            crate::grid_style::update_list_icon_size(dark, number(value).ok());
         }
         ["files", "tree_icon_size"] => {
-            crate::files::update_tree_icon_size(dark, number(value).ok());
+            crate::grid_style::update_tree_icon_size(dark, number(value).ok());
         }
         ["path", "breadcrumb_size"] => {
             crate::path::update_breadcrumb_size(dark, number(value).ok());
@@ -1268,7 +1268,7 @@ mod tests {
         assert_eq!(t.outline, Some(tabs::TabOutline::Joined));
         assert_eq!((t.radius, t.foot, t.top_gap, t.icon_size), (Some(7.0), Some(5.0), Some(6.0), Some(16.0)));
         assert_eq!(t.font_size, Some(13.0));
-        assert_eq!(crate::files::name_size(true), Some(12.0));
+        assert_eq!(crate::grid_style::name_size(true), Some(12.0));
         assert_eq!(crate::path::breadcrumb_size(true), Some(11.0));
         assert_eq!(t.close_stroke, Some(Stroke::new(1.5, Color32::WHITE)));
         assert_eq!(t.arrow_hovered_fill, Some(Color32::from_white_alpha(20)));
@@ -1292,7 +1292,7 @@ mod tests {
         reset_tokens();
         assert_eq!(layout_sheet("sidebar", true), None);
         assert_eq!(popup_style::tokens(true).menu_fill, None);
-        assert_eq!(crate::files::name_size(true), None);
+        assert_eq!(crate::grid_style::name_size(true), None);
         assert_eq!(crate::path::breadcrumb_size(true), None);
 
         // the sheet finder of the examples: loaded, listed, applied with no unknown path

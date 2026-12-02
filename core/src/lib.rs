@@ -28,7 +28,7 @@ pub mod meta;
 pub mod table;
 pub mod grid;
 pub mod grid_style;
-pub mod popup_style;
+pub mod view_input;pub mod popup_style;
 pub mod context_style;
 pub mod date_range;
 pub mod date_pick;

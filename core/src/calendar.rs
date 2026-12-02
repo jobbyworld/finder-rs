@@ -183,7 +183,7 @@ fn fill(template: &str, k: &str, v: &str) -> String {
 fn chip_colors(ui: &Ui, c: Option<Color32>) -> (Color32, Color32, Color32) {
     match c {
         Some(c) => {
-            let k = crate::tags::chip_colors(c, ui.visuals().dark_mode, false);
+            let k = crate::chips::chip_colors(c, ui.visuals().dark_mode, false);
             (k.fill, k.edge, k.text)
         }
         None => {

@@ -146,3 +146,48 @@ mod tests {
         assert_eq!(Chevron::parse("x"), None);
     }
 }
+
+// sizes of the names and of the icons of the file views (tokens `files.*`), kept for each theme
+static NAME_SIZE: RwLock<[Option<f32>; 2]> = RwLock::new([None, None]);
+
+pub fn name_size(dark: bool) -> Option<f32> {
+    NAME_SIZE.read().unwrap_or_else(|e| e.into_inner())[usize::from(dark)]
+}
+
+pub fn update_name_size(dark: bool, size: Option<f32>) {
+    NAME_SIZE.write().unwrap_or_else(|e| e.into_inner())[usize::from(dark)] = size;
+}
+
+static LIST_ICON_SIZE: RwLock<[Option<f32>; 2]> = RwLock::new([None, None]);
+
+/// The side of the icons of the list view (the `files.list_icon_size` token), 16 by default. The
+/// rows of the list must be at least this tall plus a margin, see `list_row_height`
+pub fn list_icon_size(dark: bool) -> f32 {
+    LIST_ICON_SIZE.read().unwrap_or_else(|e| e.into_inner())[usize::from(dark)].unwrap_or(16.0).clamp(12.0, 64.0)
+}
+
+pub fn update_list_icon_size(dark: bool, size: Option<f32>) {
+    LIST_ICON_SIZE.write().unwrap_or_else(|e| e.into_inner())[usize::from(dark)] = size;
+}
+
+/// The height of a row of the list for icons of this side: `base` unless the icon needs more room
+pub fn list_row_height(base: f32, icon: f32) -> f32 {
+    base.max(icon + 8.0)
+}
+
+static TREE_ICON_SIZE: RwLock<[Option<f32>; 2]> = RwLock::new([None, None]);
+
+/// The side of the icons of the tree view (the `files.tree_icon_size` token), 16 by default
+pub fn tree_icon_size(dark: bool) -> f32 {
+    TREE_ICON_SIZE.read().unwrap_or_else(|e| e.into_inner())[usize::from(dark)].unwrap_or(16.0).clamp(12.0, 64.0)
+}
+
+pub fn update_tree_icon_size(dark: bool, size: Option<f32>) {
+    TREE_ICON_SIZE.write().unwrap_or_else(|e| e.into_inner())[usize::from(dark)] = size;
+}
+
+pub fn reset_style_tokens() {
+    *TREE_ICON_SIZE.write().unwrap_or_else(|e| e.into_inner()) = [None, None];
+    *NAME_SIZE.write().unwrap_or_else(|e| e.into_inner()) = [None, None];
+    *LIST_ICON_SIZE.write().unwrap_or_else(|e| e.into_inner()) = [None, None];
+}

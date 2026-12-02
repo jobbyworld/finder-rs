@@ -4,6 +4,7 @@
 //! last level, its full path in the colors of its levels on hover, a field to add one. Shared by the
 //! Python extension (`Tags`, `tags_edit`) and the Rust applications.
 
+use crate::chips::{chip_colors, ChipColors};
 use std::collections::{HashMap, HashSet};
 
 use egui::{self, vec2, Color32, Id, Rect, Sense, Stroke, StrokeKind, TextStyle};
@@ -194,72 +195,6 @@ pub fn soft_fill(ui: &egui::Ui) -> Color32 {
     surface
         .to_opaque()
         .lerp_to_gamma(visuals.text_color(), amount)
-}
-
-/// The three colors of a chip, derived from the base color of the tag in HSL: the outline and the
-/// dot keep the hue with a lightness kept in a range that reads on the theme, the fill is the same
-/// color with an alpha (so it follows the surface behind the chip), the text is the same hue pulled
-/// to a dark (light theme) or a pale (dark theme) lightness.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ChipColors {
-    pub edge: Color32,
-    pub fill: Color32,
-    pub text: Color32,
-}
-
-fn to_hsl(c: Color32) -> (f32, f32, f32) {
-    let (r, g, b) = (c.r() as f32 / 255.0, c.g() as f32 / 255.0, c.b() as f32 / 255.0);
-    let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
-    let l = (mx + mn) / 2.0;
-    if (mx - mn).abs() < f32::EPSILON {
-        return (0.0, 0.0, l);
-    }
-    let d = mx - mn;
-    let s = if l > 0.5 { d / (2.0 - mx - mn) } else { d / (mx + mn) };
-    let h = if mx == r {
-        (g - b) / d + if g < b { 6.0 } else { 0.0 }
-    } else if mx == g {
-        (b - r) / d + 2.0
-    } else {
-        (r - g) / d + 4.0
-    };
-    (h * 60.0, s, l)
-}
-
-fn from_hsl(h: f32, s: f32, l: f32, alpha: f32) -> Color32 {
-    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
-    let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
-    let m = l - c / 2.0;
-    let (r, g, b) = match (h / 60.0) as u32 {
-        0 => (c, x, 0.0),
-        1 => (x, c, 0.0),
-        2 => (0.0, c, x),
-        3 => (0.0, x, c),
-        4 => (x, 0.0, c),
-        _ => (c, 0.0, x),
-    };
-    let byte = |v: f32| ((v + m).clamp(0.0, 1.0) * 255.0).round() as u8;
-    Color32::from_rgba_unmultiplied(byte(r), byte(g), byte(b), (alpha.clamp(0.0, 1.0) * 255.0).round() as u8)
-}
-
-pub fn chip_colors(color: Color32, dark: bool, hovered: bool) -> ChipColors {
-    let (h, s, l) = to_hsl(color);
-    let hover = if hovered { 0.07 } else { 0.0 };
-    if dark {
-        let edge_l = l.clamp(0.58, 0.72);
-        ChipColors {
-            edge: from_hsl(h, s, edge_l, 1.0),
-            fill: from_hsl(h, s, edge_l, 0.22 + hover),
-            text: from_hsl(h, s * 0.8, 0.84, 1.0),
-        }
-    } else {
-        let edge_l = l.clamp(0.36, 0.50);
-        ChipColors {
-            edge: from_hsl(h, s, edge_l, 1.0),
-            fill: from_hsl(h, s, edge_l, 0.13 + hover),
-            text: from_hsl(h, s * 0.9, 0.24, 1.0),
-        }
-    }
 }
 
 /// The outline of a pill as a closed path, to draw it dashed
@@ -1056,38 +991,4 @@ pub fn tags_pick(ui: &mut egui::Ui, tags: &mut Tags, o: &TagsOptions) -> bool {
 mod tests {
     use super::*;
 
-    #[test]
-    fn chip_colors_follow_the_theme() {
-        let tag = Color32::from_rgb(59, 130, 246);
-        let light = chip_colors(tag, false, false);
-        let dark = chip_colors(tag, true, false);
-        let (_, _, l_edge_light) = to_hsl(light.edge);
-        let (_, _, l_edge_dark) = to_hsl(dark.edge);
-        let (_, _, l_text_light) = to_hsl(light.text);
-        let (_, _, l_text_dark) = to_hsl(dark.text);
-        // outline: darker in the light theme, paler in the dark one
-        assert!(l_edge_light <= 0.51 && l_edge_dark >= 0.57);
-        // text: dark on the light theme, pale on the dark one
-        assert!(l_text_light < 0.3 && l_text_dark > 0.8);
-        // fill: the color of the outline, translucent, a little stronger in the dark theme
-        let [fr, fg, fb, _] = light.fill.to_srgba_unmultiplied();
-        // premultiplied storage at a low alpha loses a few levels
-        assert!((fr as i32 - light.edge.r() as i32).abs() <= 12);
-        assert!((fg as i32 - light.edge.g() as i32).abs() <= 12);
-        assert!((fb as i32 - light.edge.b() as i32).abs() <= 12);
-        assert!(light.fill.a() > 25 && light.fill.a() < 45);
-        assert!(dark.fill.a() > light.fill.a());
-        assert!(chip_colors(tag, false, true).fill.a() > light.fill.a());
-    }
-
-    #[test]
-    fn hsl_round_trip_keeps_the_color() {
-        for c in [Color32::from_rgb(239, 68, 68), Color32::from_rgb(34, 197, 94), Color32::from_rgb(120, 120, 120)] {
-            let (h, s, l) = to_hsl(c);
-            let back = from_hsl(h, s, l, 1.0);
-            assert!((back.r() as i32 - c.r() as i32).abs() <= 1);
-            assert!((back.g() as i32 - c.g() as i32).abs() <= 1);
-            assert!((back.b() as i32 - c.b() as i32).abs() <= 1);
-        }
-    }
 }
