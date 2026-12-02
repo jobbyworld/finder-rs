@@ -60,6 +60,8 @@ pub struct VuesBody {
     texts: VuesTexts,
     /// the database was written by a change of the views: the app's own caches are stale
     pub(crate) written: bool,
+    /// the items selected in the view (a table, a calendar or a kanban), told to the panes
+    pub(crate) selection: Vec<PathBuf>,
 }
 
 impl Drop for VuesBody {
@@ -94,6 +96,7 @@ impl VuesBody {
             builds: 0,
             texts: VuesTexts::default(),
             written: false,
+            selection: Vec::new(),
         }
     }
 
@@ -339,6 +342,9 @@ pub fn show(b: &mut VuesBody, ui: &mut egui::Ui, opens: &mut Vec<OpenRequest>) {
         errors: &built.errors,
     };
     let out = vues_view(ui, &mut b.state, &input);
+    if let Some(s) = &out.selection {
+        b.selection = s.iter().map(PathBuf::from).collect();
+    }
     let mut lines = Vec::new();
     for r in &out.rejected {
         lines.push(if r.field.is_empty() { r.reason.clone() } else { format!("Valeur refusée pour « {} » : {}", r.field, r.reason) });

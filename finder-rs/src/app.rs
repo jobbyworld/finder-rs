@@ -1254,6 +1254,11 @@ impl FinderApp {
         self.viewer.as_ref().map(|v| v.path.as_path())
     }
 
+    /// The items selected in the `.vues` shown in the viewer, the ones that still exist (empty when another file is shown)
+    pub fn vues_selection(&self) -> Vec<PathBuf> {
+        self.viewer.as_ref().map(|v| v.vues_selection()).unwrap_or_default().into_iter().filter(|p| p.exists()).collect()
+    }
+
     pub fn selected_paths(&self) -> Vec<PathBuf> {
         self.items.iter().filter(|e| self.selected.contains(&e.path)).map(|e| e.path.clone()).collect()
     }

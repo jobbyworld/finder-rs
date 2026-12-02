@@ -2130,6 +2130,7 @@ history = [start]
 position = Int(0)
 selected = Str("")  # the item the single-item commands act on: the last one clicked
 picked = set()  # paths of all the selected items
+vues_picked = {"owner": "", "paths": []}  # the items selected in the .vues shown (`owner`), told by its "select" event
 anchor = Str("")  # where a range with Shift starts
 scroll_target = Str("")  # path of the item the view has to scroll to this frame
 view = Int(TREE)
@@ -6571,6 +6572,8 @@ def vues_reader():
             note_say(f"Valeur refusée pour « {event[2]} » : {event[4]}")
         elif kind == "open":
             open_target(event[1])
+        elif kind == "select":
+            vues_picked.update(owner=path, paths=list(event[1]))
     if events:
         context[0].request_repaint()
 
@@ -8911,9 +8914,21 @@ def meta_extra_columns(reserved):
     return columns
 
 
+def vues_selection():
+    """the items selected in the .vues shown in the central view (none when another file or the folder is shown,
+    and the ones that are gone)"""
+    if not reading.value or vues_picked["owner"] != reading.value:
+        return []
+    return [p for p in vues_picked["paths"] if os.path.exists(p)]
+
+
 def meta_target():
-    """the item the pane is about: the one selected, or the file shown, or the folder shown"""
-    if len(picked) == 1:
+    """the item the pane is about: the one selected in the .vues shown or in the files, or the file shown, or the
+    folder shown"""
+    chosen = vues_selection()
+    if len(chosen) == 1:
+        return Path(chosen[0]), True
+    if not chosen and len(picked) == 1:
         return Path(next(iter(picked))), True
     return (Path(reading.value) if reading.value else current()), False
 
@@ -9024,7 +9039,7 @@ def meta_panel():
 
     horizontal(buttons)
     separator()
-    if len(picked) > 1:
+    if len(vues_selection()) > 1 or (not vues_selection() and len(picked) > 1):
         weak("Plusieurs éléments sélectionnés : choisis-en un seul pour éditer ses propriétés.")
         return
     if not defs:

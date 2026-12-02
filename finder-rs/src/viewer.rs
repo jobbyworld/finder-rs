@@ -264,6 +264,14 @@ impl Viewer {
         matches!(self.body, Body::Base(_) | Body::Vues(_))
     }
 
+    /// The items selected in the view of a `.vues` (none for another file)
+    pub fn vues_selection(&self) -> Vec<std::path::PathBuf> {
+        match &self.body {
+            Body::Vues(v) => v.selection.clone(),
+            _ => Vec::new(),
+        }
+    }
+
     /// What the history keeps of the file shown: where to come back to
     pub fn view_state(&self) -> ViewState {
         let mode = match &self.body {

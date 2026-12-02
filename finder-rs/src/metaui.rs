@@ -381,7 +381,9 @@ enum Act {
 
 /// The item the pane is about: the one selected, or the folder shown
 fn target(app: &FinderApp) -> (PathBuf, bool) {
-    match app.selected_paths().as_slice() {
+    let chosen = app.vues_selection();
+    let selected = if chosen.is_empty() { app.selected_paths() } else { chosen };
+    match selected.as_slice() {
         [one] => (one.clone(), true),
         _ => (app.viewer_path().map(std::path::Path::to_path_buf).unwrap_or_else(|| app.folder().to_path_buf()), false),
     }
@@ -438,7 +440,10 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
         ui.weak("Base indisponible");
         return;
     }
-    let many = app.selected_paths().len() > 1;
+    let many = match app.vues_selection().len() {
+        0 => app.selected_paths().len() > 1,
+        n => n > 1,
+    };
     let (path, selected) = target(app);
     let defs = app.tags.as_ref().map(|s| s.meta_defs()).unwrap_or_default();
     ui.horizontal(|ui| {
