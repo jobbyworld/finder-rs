@@ -113,6 +113,9 @@ pub struct Config {
     pub decimals: Option<u8>,
     // formula
     pub formula: String,
+    // date: a time of day with the day, and a start and an end (stored as `start..end`, in seconds)
+    pub time: bool,
+    pub range: bool,
 }
 
 impl Config {
@@ -223,7 +226,11 @@ pub fn is_valid(def: &MetaDef, text: &str) -> bool {
     let t = text.trim();
     match def.ty {
         MetaType::Text | MetaType::LongText | MetaType::Formula => true,
-        MetaType::Number | MetaType::Date => t.parse::<f64>().is_ok_and(f64::is_finite),
+        MetaType::Number => t.parse::<f64>().is_ok_and(f64::is_finite),
+        MetaType::Date => {
+            let (start, end) = date_parts(t);
+            start.is_some() && (end.is_some() || !t.contains(".."))
+        }
         MetaType::Bool => matches!(t, "0" | "1"),
         MetaType::Choice => {
             let ids = decode_ids(t);
@@ -251,9 +258,41 @@ pub fn display(def: &MetaDef, text: &str) -> String {
     }
 }
 
-/// The seconds since 1970 of a stored date
+/// The seconds since 1970 of a stored date (the start of a range)
 pub fn date_seconds(text: &str) -> Option<f64> {
-    text.trim().parse().ok()
+    date_parts(text).0
+}
+
+/// The start and the end of a stored date: `1700000000` is one date, `1700000000..1700086400` a range
+pub fn date_parts(text: &str) -> (Option<f64>, Option<f64>) {
+    let seconds = |s: &str| s.trim().parse::<f64>().ok().filter(|n| n.is_finite());
+    match text.trim().split_once("..") {
+        Some((a, b)) => (seconds(a), seconds(b)),
+        None => (seconds(text), None),
+    }
+}
+
+/// The stored form of a date or a range (seconds): a range with no end is the date of its start
+pub fn encode_date(start: i64, end: Option<i64>) -> String {
+    match end {
+        Some(e) if e != start => format!("{start}..{e}"),
+        _ => start.to_string(),
+    }
+}
+
+/// A stored date as the person reads it, by the configuration: `12/03/2026`, `12/03/2026 14:30`, and
+/// `12/03/2026 → 20/03/2026` for a range. Empty when it is not a date.
+pub fn date_label(def: &MetaDef, text: &str) -> String {
+    let (start, end) = date_parts(text);
+    let one = |s: f64| {
+        let d = chrono::DateTime::from_timestamp(s.floor() as i64, 0).map(|t| t.naive_utc());
+        d.map(|d| if def.config.time { d.format("%d/%m/%Y %H:%M").to_string() } else { d.format("%d/%m/%Y").to_string() }).unwrap_or_default()
+    };
+    match (start, end) {
+        (Some(s), Some(e)) => format!("{} → {}", one(s), one(e)),
+        (Some(s), None) => one(s),
+        _ => String::new(),
+    }
 }
 
 /// The value of a row in a column, to sort and to filter. A choice sorts by the place of its option in the list
@@ -262,7 +301,8 @@ pub fn column_value(def: &MetaDef, text: Option<&str>) -> Value {
     let Some(text) = text else { return Value::None };
     match def.ty {
         MetaType::Text | MetaType::LongText | MetaType::Formula => Value::Text(text.to_owned()),
-        MetaType::Number | MetaType::Date => text.trim().parse().map(Value::Num).unwrap_or(Value::None),
+        MetaType::Number => text.trim().parse().map(Value::Num).unwrap_or(Value::None),
+        MetaType::Date => date_seconds(text).map(Value::Num).unwrap_or(Value::None),
         MetaType::Bool => Value::Text(display(def, text)),
         MetaType::Choice => Value::Text(display(def, text)),
     }
@@ -377,7 +417,11 @@ fn more(items: &[&str]) -> String {
 
 /// The text of a resolved value (empty for none); a date is written by `date`
 pub fn resolved_text(def: &MetaDef, resolved: &Resolved, date: &dyn Fn(f64) -> String) -> String {
-    let one = |v: &str| if def.ty == MetaType::Date { date_seconds(v).map(date).unwrap_or_default() } else { display(def, v) };
+    let one = |v: &str| match (def.ty, date_parts(v)) {
+        (MetaType::Date, (Some(s), Some(e))) => format!("{} → {}", date(s), date(e)),
+        (MetaType::Date, (start, _)) => start.map(date).unwrap_or_default(),
+        _ => display(def, v),
+    };
     match resolved {
         Resolved::Own(v) | Resolved::Inherited { value: v, .. } => one(v),
         Resolved::Summary(s) => summary_text(def, s, date),
@@ -636,7 +680,19 @@ pub fn parse_input(def: &mut MetaDef, text: &str, today: chrono::NaiveDate) -> O
     match def.ty {
         MetaType::Text | MetaType::LongText => Some(text.to_owned()),
         MetaType::Number => t.replace(',', ".").parse::<f64>().ok().filter(|n| n.is_finite()).map(|n| n.to_string()),
-        MetaType::Date => crate::date_input::parse_date(t, today).map(|d| d.and_time(chrono::NaiveTime::MIN).and_utc().timestamp().to_string()),
+        MetaType::Date => {
+            let at = |d: chrono::NaiveDate| d.and_time(chrono::NaiveTime::MIN).and_utc().timestamp();
+            if def.config.range {
+                let (start, end) = crate::date_input::parse_any_range(t, today)?;
+                let start = start.or(end)?;
+                Some(encode_date(at(start), end.map(at)))
+            } else if def.config.time {
+                let d = crate::date_input::parse_datetime(t, today.and_time(chrono::NaiveTime::MIN))?;
+                Some(d.date.and_time(d.time.unwrap_or(chrono::NaiveTime::MIN)).and_utc().timestamp().to_string())
+            } else {
+                crate::date_input::parse_date(t, today).map(|d| at(d).to_string())
+            }
+        }
         MetaType::Bool => match t.to_lowercase().as_str() {
             "1" | "oui" | "yes" | "true" | "vrai" => Some("1".into()),
             "0" | "non" | "no" | "false" | "faux" => Some("0".into()),
@@ -656,6 +712,56 @@ pub fn parse_input(def: &mut MetaDef, text: &str, today: chrono::NaiveDate) -> O
 
 #[cfg(test)]
 mod tests {
+    fn date_def(time: bool, range: bool) -> MetaDef {
+        MetaDef { id: 1, name: "d".into(), ty: MetaType::Date, description: String::new(), config: Config { time, range, ..Config::default() } }
+    }
+
+    #[test]
+    fn a_date_is_one_value_or_a_range() {
+        assert_eq!(date_parts("1700000000"), (Some(1_700_000_000.0), None));
+        assert_eq!(date_parts("1700000000..1700086400"), (Some(1_700_000_000.0), Some(1_700_086_400.0)));
+        assert_eq!(date_parts("x"), (None, None));
+        assert_eq!(date_seconds("1700000000..1700086400"), Some(1_700_000_000.0), "a range sorts by its start");
+        assert_eq!(encode_date(10, Some(20)), "10..20");
+        assert_eq!(encode_date(10, Some(10)), "10");
+        assert_eq!(encode_date(10, None), "10");
+        let d = date_def(false, true);
+        assert!(is_valid(&d, "10..20") && is_valid(&d, "10") && !is_valid(&d, "10..") && !is_valid(&d, "..20") && !is_valid(&d, "a"));
+        assert_eq!(column_value(&d, Some("10..20")), Value::Num(10.0));
+    }
+
+    #[test]
+    fn a_date_is_written_by_its_configuration() {
+        let at = |s: &str| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap().and_utc().timestamp();
+        let (a, b) = (at("2026-03-12 14:30"), at("2026-03-20 09:00"));
+        assert_eq!(date_label(&date_def(false, false), &a.to_string()), "12/03/2026");
+        assert_eq!(date_label(&date_def(true, false), &a.to_string()), "12/03/2026 14:30");
+        assert_eq!(date_label(&date_def(false, true), &encode_date(a, Some(b))), "12/03/2026 → 20/03/2026");
+        assert_eq!(date_label(&date_def(true, true), &encode_date(a, Some(b))), "12/03/2026 14:30 → 20/03/2026 09:00");
+        assert_eq!(date_label(&date_def(true, true), "x"), "");
+    }
+
+    #[test]
+    fn a_typed_date_follows_the_configuration() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 3, 12).unwrap();
+        let at = |s: &str| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap().and_utc().timestamp();
+        let mut d = date_def(false, true);
+        assert_eq!(parse_input(&mut d, "12/03/2026 au 20/03/2026", today), Some(format!("{}..{}", at("2026-03-12 00:00"), at("2026-03-20 00:00"))));
+        assert_eq!(parse_input(&mut d, "pas une date", today), None);
+        let mut t = date_def(true, false);
+        assert_eq!(parse_input(&mut t, "15/03/2026 à 14:00", today), Some(at("2026-03-15 14:00").to_string()));
+        let mut plain = date_def(false, false);
+        assert_eq!(parse_input(&mut plain, "15/03/2026", today), Some(at("2026-03-15 00:00").to_string()));
+    }
+
+    #[test]
+    fn the_configuration_of_a_date_is_kept_in_the_json() {
+        let c = Config::parse(&Config { time: true, range: true, ..Config::default() }.to_json());
+        assert!(c.time && c.range);
+        let old = Config::parse("{\"group\":\"x\"}");
+        assert!(!old.time && !old.range, "a property made before has neither");
+    }
+
     use super::*;
 
     fn choice(multiple: bool) -> MetaDef {

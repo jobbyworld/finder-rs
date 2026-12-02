@@ -879,6 +879,8 @@ pub fn compare(a: &V, b: &V) -> Option<Ordering> {
         (V::Date(x, _), V::Str(s)) => parse_date(s).map(|(y, _)| x.cmp(&y)),
         (V::Str(s), V::Date(y, _)) => parse_date(s).map(|(x, _)| x.cmp(y)),
         (V::Bool(x), V::Bool(y)) => Some(x.cmp(y)),
+        // a range of dates sorts by its start, then by its end
+        (V::List(x), V::List(y)) if x.iter().chain(y).all(|v| matches!(v, V::Date(..))) => x.iter().zip(y).find_map(|(p, q)| compare(p, q).filter(|o| o.is_ne())).or(Some(Ordering::Equal)),
         (V::Dur(x), V::Dur(y)) => x.total_ms().partial_cmp(&y.total_ms()),
         (V::Link(x), V::Link(y)) => Some(x.key().cmp(&y.key())),
         (V::File(x), V::File(y)) => Some(x.name.to_lowercase().cmp(&y.name.to_lowercase())),

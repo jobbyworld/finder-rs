@@ -916,7 +916,17 @@ pub fn meta_value(def: &MetaDef, text: &str) -> V {
             "0" => V::Bool(false),
             _ => V::Null,
         },
-        MetaType::Date => t.parse().map_or(V::Null, day),
+        MetaType::Date => {
+            let at = |s: f64| match day(s) {
+                V::Date(d, _) => V::Date(d, def.config.time),
+                other => other,
+            };
+            match crate::meta::date_parts(t) {
+                (Some(s), Some(e)) => V::List(vec![at(s), at(e)]),
+                (Some(s), None) => at(s),
+                _ => V::Null,
+            }
+        }
         MetaType::Choice => {
             let labels: Vec<V> = crate::meta::decode_ids(t).iter().filter_map(|id| def.config.label_of(*id)).map(|l| V::Str(l.to_owned())).collect();
             if def.is_multiple() {

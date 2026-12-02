@@ -19,7 +19,7 @@
 
 use std::collections::HashMap;
 
-use chrono::{Datelike, NaiveDate, NaiveDateTime};
+use chrono::{NaiveDate, NaiveDateTime};
 use egui::{Align2, Frame, Sense, TextStyle, Ui};
 
 use crate::base::SortKey;
@@ -339,6 +339,8 @@ pub fn cell_text(v: &V, format: Option<&str>, now: NaiveDateTime, texts: &VuesTe
         (V::Date(d, _), Some("datetime")) => d.format("%d/%m/%Y %H:%M").to_string(),
         (V::Date(d, true), _) => d.format("%d/%m/%Y %H:%M").to_string(),
         (V::Date(d, false), _) => d.format("%d/%m/%Y").to_string(),
+        // a range of dates
+        (V::List(items), _) if items.len() == 2 && items.iter().all(|i| matches!(i, V::Date(..))) => items.iter().map(|i| cell_text(i, format, now, texts)).collect::<Vec<_>>().join(" → "),
         (V::List(items), _) => items.iter().map(|i| cell_text(i, format, now, texts)).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", "),
         (other, _) => other.show(),
     }
@@ -629,7 +631,7 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
     let index: HashMap<&str, usize> = input.rows.iter().enumerate().map(|(i, r)| (r.path.as_str(), i)).collect();
     let mut pending: Vec<(String, usize, Option<String>, V)> = vec![];
     let mut open_editor: Option<(String, usize, egui::Rect)> = None;
-    let mut open_date: Option<(String, usize, egui::Rect, Option<NaiveDateTime>)> = None;
+    let mut open_date: Option<(String, usize, egui::Rect, DateTimeRange)> = None;
     let specs = state.specs.clone();
     let values = &state.values;
     let shown = &state.shown;
@@ -693,11 +695,7 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
                 if resp.clicked() {
-                    let at = match &current {
-                        Some(V::Date(d, _)) => Some(*d),
-                        _ => None,
-                    };
-                    open_date = Some((row.id.clone(), c, rect, at));
+                    open_date = Some((row.id.clone(), c, rect, range_of(current.as_ref())));
                 }
                 painter.text(at, Align2::LEFT_CENTER, text, TextStyle::Body.resolve(ui.style()), ui.visuals().text_color());
                 true
@@ -744,8 +742,8 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
         state.editor = Some(ChoiceEditor { row, column, anchor, fresh: true });
         state.date_editor = None;
     }
-    if let Some((row, column, anchor, at)) = open_date {
-        state.date_editor = Some(DateEditor { row, column, anchor, value: DateTimeRange::single(at) });
+    if let Some((row, column, anchor, value)) = open_date {
+        state.date_editor = Some(DateEditor { row, column, anchor, value });
         state.editor = None;
     }
     date_editor(ui, state, input, &mut out);
@@ -818,6 +816,10 @@ fn stored_of(def: &MetaDef, v: &V) -> Option<String> {
         (MetaType::Number, V::Num(n)) => Some(n.to_string()),
         (MetaType::Bool, V::Bool(b)) => Some(if *b { "1" } else { "0" }.into()),
         (MetaType::Date, V::Date(d, _)) => Some(d.and_utc().timestamp().to_string()),
+        (MetaType::Date, V::List(l)) => match l.as_slice() {
+            [V::Date(a, _), V::Date(b, _)] => Some(meta::encode_date(a.and_utc().timestamp(), Some(b.and_utc().timestamp()))),
+            _ => None,
+        },
         (MetaType::Choice, V::Str(l)) => def.config.find(l).map(|id| meta::encode_ids(&[id], def.is_multiple())),
         (MetaType::Choice, V::List(l)) => {
             let ids: Vec<i64> = l.iter().filter_map(|x| def.config.find(&x.show())).collect();
@@ -825,6 +827,28 @@ fn stored_of(def: &MetaDef, v: &V) -> Option<String> {
         }
         (_, V::Str(s)) => Some(s.clone()),
         (_, other) => Some(other.show()),
+    }
+}
+
+/// The value of a date cell for the picker: one date, or a range
+fn range_of(v: Option<&V>) -> DateTimeRange {
+    match v {
+        Some(V::Date(d, _)) => DateTimeRange::single(Some(*d)),
+        Some(V::List(l)) => match l.as_slice() {
+            [V::Date(a, _), V::Date(b, _)] => DateTimeRange { start: Some(*a), end: Some(*b) },
+            _ => DateTimeRange::default(),
+        },
+        _ => DateTimeRange::default(),
+    }
+}
+
+/// The stored form and the value of what the picker holds
+fn value_of_range(r: &DateTimeRange, o: &DatePickOptions) -> (Option<String>, V) {
+    let r = r.ordered();
+    match (r.start, if o.range { r.end } else { None }) {
+        (Some(a), Some(b)) if a != b => (Some(meta::encode_date(a.and_utc().timestamp(), Some(b.and_utc().timestamp()))), V::List(vec![V::Date(a, o.time), V::Date(b, o.time)])),
+        (Some(a), _) => (Some(a.and_utc().timestamp().to_string()), V::Date(a, o.time)),
+        (None, _) => (None, V::Null),
     }
 }
 
@@ -836,12 +860,11 @@ fn date_editor(ui: &mut Ui, state: &mut TableState, input: &TableInput, out: &mu
         return;
     }
     let id = format!("vues-date {} {} {}", input.id, input.view, ed.row);
-    let got = date_picker_at(ui.ctx(), &format!("{id} {}", ed.column), ed.anchor, &mut ed.value, &DatePickOptions::default());
+    let config = state.specs.get(ed.column).and_then(|s| s.def).map(|i| &input.defs[i].config);
+    let opts = DatePickOptions { range: config.is_some_and(|c| c.range), time: config.is_some_and(|c| c.time) };
+    let got = date_picker_at(ui.ctx(), &format!("{id} {}", ed.column), ed.anchor, &mut ed.value, &opts);
     if got.changed {
-        let (stored, v) = match ed.value.start {
-            Some(d) => (Some(d.and_utc().timestamp().to_string()), V::Date(d, false)),
-            None => (None, V::Null),
-        };
+        let (stored, v) = value_of_range(&ed.value, &opts);
         push(state, input, &ed.row.clone(), ed.column, stored, v, None, out);
     }
     state.date_editor = (!got.closed).then_some(ed);

@@ -22,6 +22,7 @@ import fnmatch
 import json
 import os
 import queue
+import re
 import shlex
 import shutil
 import sqlite3
@@ -1438,7 +1439,8 @@ META_COLUMN_TYPE = {"text": "text", "longtext": "text", "formula": "text", "numb
 
 def meta_config(text):
     """the configuration of a property (meta_defs.config, JSON) with its defaults: mode ("closed" or "open"),
-    multiple, options [{id, label, color}], next_id, unit, decimals, formula and group (the category in the pane)"""
+    multiple, options [{id, label, color}], next_id, unit, decimals, formula, group (the category in the pane) and, for
+    a date, time (a time of day) and range (a start and an end, stored as `start..end` in seconds)"""
     try:
         raw = json.loads(text)
     except (TypeError, ValueError):
@@ -1460,6 +1462,8 @@ def meta_config(text):
         "unit": str(raw.get("unit") or ""),
         "decimals": decimals if isinstance(decimals, int) and not isinstance(decimals, bool) else None,
         "formula": str(raw.get("formula") or ""),
+        "time": bool(raw.get("time")),
+        "range": bool(raw.get("range")),
     }
 
 
@@ -1551,6 +1555,57 @@ def day_seconds(day):
     return int(datetime(day.year, day.month, day.day, tzinfo=timezone.utc).timestamp())
 
 
+def date_parts(text):
+    """the start and the end of a stored date: `1700000000` is one date, `1700000000..1700086400` a range"""
+
+    def seconds(part):
+        try:
+            n = float(part)
+        except ValueError:
+            return None
+        return n if n == n and abs(n) != float("inf") else None
+
+    start, found, end = str(text).strip().partition("..")
+    return seconds(start), (seconds(end) if found else None)
+
+
+def date_label(d, text):
+    """a stored date written by the configuration of its property: 12/03/2026, 12/03/2026 14:30, and
+    12/03/2026 → 20/03/2026 for a range"""
+    fmt = "%d/%m/%Y %H:%M" if d["config"].get("time") else "%d/%m/%Y"
+
+    def one(n):
+        try:
+            return datetime.fromtimestamp(n, timezone.utc).strftime(fmt)
+        except (ValueError, OverflowError, OSError):
+            return ""
+
+    start, end = date_parts(text)
+    if start is None:
+        return ""
+    return one(start) if end is None else f"{one(start)} → {one(end)}"
+
+
+def date_typed(d, text):
+    """the stored form of a date typed (a day, a day and a time, or a range by the configuration), None when it
+    is not one"""
+    t = text.strip()
+    config = d["config"]
+    if config.get("range"):
+        start, end = parse_date_range(t) or (None, None)
+        start = start or end
+        if start is None:
+            return None
+        if end is None or end == start:
+            return str(day_seconds(start))
+        return f"{day_seconds(start)}..{day_seconds(end)}"
+    clock = re.search(r"\s(\d{1,2})[:h](\d{2})$", t) if config.get("time") else None
+    day = parse_date(t[: clock.start()] if clock else t)
+    if not day:
+        return None
+    return str(day_seconds(day) + (int(clock.group(1)) * 3600 + int(clock.group(2)) * 60 if clock else 0))
+
+
 def meta_display(d, text):
     """a value as the person reads it (a date is written by day_text)"""
     kind, config = d["type"], d["config"]
@@ -1570,14 +1625,16 @@ def meta_display(d, text):
 
 
 def meta_one(d, text):
-    return day_text(text) if d["type"] == "date" else meta_display(d, text)
+    return date_label(d, text) if d["type"] == "date" else meta_display(d, text)
 
 
 def meta_column_value(d, text):
     """the value of a row in a column, to sort and filter: a number or a date by its seconds, the rest as text"""
     if text is None:
         return None
-    if d["type"] in ("number", "date"):
+    if d["type"] == "date":
+        return date_parts(text)[0]
+    if d["type"] == "number":
         try:
             return float(text)
         except ValueError:
@@ -1866,8 +1923,7 @@ def parse_input(d, text, today=None):
             return None
         return number_text(n) if n == n and abs(n) != float("inf") else None
     if kind == "date":
-        day = parse_date(t)
-        return str(day_seconds(day)) if day else None
+        return date_typed(d, t)
     if kind == "bool":
         low = t.lower()
         return "1" if low in ("1", "oui", "yes", "true", "vrai") else "0" if low in ("0", "non", "no", "false", "faux") else None
@@ -8937,7 +8993,7 @@ def meta_editable(d, stored):
     """the text a value is edited as"""
     if stored is None:
         return ""
-    return day_text(stored) if d["type"] == "date" else stored
+    return date_label(d, stored) if d["type"] == "date" else stored
 
 
 def meta_typed(d, text, stored):
@@ -8951,8 +9007,7 @@ def meta_typed(d, text, stored):
             return stored
         return number_text(n) if n == n and abs(n) != float("inf") else stored
     if d["type"] == "date":
-        day = parse_date(text.strip())
-        return str(day_seconds(day)) if day else stored
+        return date_typed(d, text) or stored
     return text
 
 
@@ -9070,6 +9125,7 @@ mm_new_name, mm_new_option = Str(""), Str("")
 mm_new_type = Int(0)
 mm_mode = Int(0)  # 0: closed list, 1: open list
 mm_multiple = Bool(False)
+mm_time, mm_range = Bool(False), Bool(False)  # a date: with a time of day, as a range
 OPTION_GRAY = "#969696"
 
 
@@ -9081,6 +9137,7 @@ def meta_manager_load(d):
     mm_group.value = d["config"]["group"]
     mm_mode.value = 1 if d["config"]["mode"] == "open" else 0
     mm_multiple.value = d["config"]["multiple"]
+    mm_time.value, mm_range.value = d["config"]["time"], d["config"]["range"]
     mm_new_option.value = ""
 
 
@@ -9223,6 +9280,15 @@ def meta_manager_fields(d, draft):
 
             vertical(modes)
             end_row()
+        if d["type"] == "date":
+            label("Date")
+
+            def date_options():
+                checkbox(mm_time, "Avec l'heure")
+                checkbox(mm_range, "Plage : un début et une fin")
+
+            vertical(date_options)
+            end_row()
 
     grid("meta-fields", form, num_columns=2)
     draft["name"], draft["description"] = mm_name.value.strip(), mm_desc.value
@@ -9230,6 +9296,7 @@ def meta_manager_fields(d, draft):
     config["unit"], config["formula"] = mm_unit.value, mm_formula.value
     config["group"] = mm_group.value.strip()
     config["mode"], config["multiple"] = ("open" if mm_mode.value else "closed"), mm_multiple.value
+    config["time"], config["range"] = mm_time.value, mm_range.value
 
 
 def meta_manager_right(d):

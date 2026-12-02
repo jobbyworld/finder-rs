@@ -4,10 +4,9 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use chrono::{DateTime, NaiveDate, NaiveTime};
+use chrono::DateTime;
 use eframe::egui::{self, Color32, RichText};
 use pyegui_core::columns::Value;
-use pyegui_core::date_input::parse_date;
 use pyegui_core::meta::{resolve_with, rule_value, RuleSet, eval_formula, file_var, decode_ids, encode_ids, resolved_column_value, resolved_text, ListMode, MetaDef, MetaType, Resolved};
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -67,9 +66,14 @@ pub struct MetaCache {
     computed: HashMap<(i64, PathBuf), Rc<String>>,
 }
 
-/// A day as the columns write it
-pub fn date_text(seconds: f64) -> String {
-    seconds_day(seconds).map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_default()
+/// A date as the property writes it: with its time of day when the property has one
+pub fn date_text_of(def: &MetaDef) -> impl Fn(f64) -> String {
+    let time = def.config.time;
+    move |seconds| match DateTime::from_timestamp(seconds as i64, 0) {
+        Some(t) if time => t.naive_utc().format("%d/%m/%Y %H:%M").to_string(),
+        Some(t) => t.naive_utc().format("%d/%m/%Y").to_string(),
+        None => String::new(),
+    }
 }
 
 impl FinderApp {
@@ -134,7 +138,7 @@ impl FinderApp {
             Some(if other.ty == MetaType::Formula {
                 (*self.formula_at(other, path, depth + 1)).clone()
             } else {
-                resolved_text(other, &self.meta_resolved(other, path), &date_text)
+                resolved_text(other, &self.meta_resolved(other, path), &date_text_of(other))
             })
         });
         let text = Rc::new(text);
@@ -190,7 +194,7 @@ pub fn extras<'a>(app: &'a FinderApp, reserved: &[&str]) -> Vec<pyegui_core::fil
 /// The cell of a row: the own value as it is, an inherited one or a summary in weak italics
 fn cell(ui: &mut egui::Ui, app: &FinderApp, def: &MetaDef, path: &std::path::Path) {
     let resolved = app.meta_resolved(def, path);
-    let text = resolved_text(def, &resolved, &date_text);
+    let text = resolved_text(def, &resolved, &date_text_of(def));
     if text.is_empty() {
         return;
     }
@@ -265,7 +269,7 @@ fn edit_cell(ui: &mut egui::Ui, app: &FinderApp, def: &MetaDef, path: &std::path
             };
             let hint = match &*resolved {
                 Resolved::Inherited { .. } | Resolved::Summary(_) => {
-                    let text = resolved_text(def, &resolved, &date_text);
+                    let text = resolved_text(def, &resolved, &date_text_of(def));
                     if matches!(&*resolved, Resolved::Summary(_)) { format!("≈ {text}") } else { text }
                 }
                 _ => String::new(),
@@ -331,19 +335,10 @@ fn choice_cell(ui: &mut egui::Ui, app: &FinderApp, def: &MetaDef, path: &std::pa
     }
 }
 
-/// The seconds since 1970 of a day (midnight UTC: a date has no time zone)
-fn day_seconds(day: NaiveDate) -> f64 {
-    day.and_time(NaiveTime::MIN).and_utc().timestamp() as f64
-}
-
-fn seconds_day(seconds: f64) -> Option<NaiveDate> {
-    DateTime::from_timestamp(seconds as i64, 0).map(|t| t.date_naive())
-}
-
 /// The text a value is edited as
 fn editable(def: &MetaDef, stored: &str) -> String {
     match def.ty {
-        MetaType::Date => stored.trim().parse().ok().and_then(seconds_day).map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_default(),
+        MetaType::Date => pyegui_core::meta::date_label(def, stored),
         _ => stored.to_owned(),
     }
 }
@@ -365,8 +360,8 @@ fn parse_typed(def: &MetaDef, text: &str) -> Typed {
             Ok(n) if n.is_finite() => Typed::Value(n.to_string()),
             _ => Typed::Invalid,
         },
-        MetaType::Date => match parse_date(t, chrono::Local::now().date_naive()) {
-            Some(day) => Typed::Value(day_seconds(day).to_string()),
+        MetaType::Date => match pyegui_core::meta::parse_input(&mut def.clone(), t, chrono::Local::now().date_naive()) {
+            Some(stored) => Typed::Value(stored),
             None => Typed::Invalid,
         },
         _ => Typed::Value(text.to_owned()),
@@ -425,9 +420,9 @@ fn property_of(app: &FinderApp, def: &MetaDef, resolved: &Resolved, stored: Opti
         p.note = match resolved {
             Resolved::Inherited { from, .. } => {
                 let name = std::path::Path::new(from).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| from.clone());
-                format!("↳ {} · hérité de {name}", resolved_text(def, resolved, &date_text))
+                format!("↳ {} · hérité de {name}", resolved_text(def, resolved, &date_text_of(def)))
             }
-            Resolved::Summary(s) => format!("≈ {} · résumé de {} élément(s)", resolved_text(def, resolved, &date_text), s.items),
+            Resolved::Summary(s) => format!("≈ {} · résumé de {} élément(s)", resolved_text(def, resolved, &date_text_of(def)), s.items),
             _ => String::new(),
         };
     }
@@ -629,6 +624,18 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
                         save = true;
                     }
                     ui.weak("{nom} : filename, stem, ext, parent, path, size, modified, ou une autre propriété. {nom:upper}, :lower, :title, :.2f, :03d.");
+                });
+                ui.end_row();
+            }
+            if draft.ty == MetaType::Date {
+                ui.label("Date");
+                ui.vertical(|ui| {
+                    if ui.checkbox(&mut draft.config.time, "Avec l'heure").changed() {
+                        save = true;
+                    }
+                    if ui.checkbox(&mut draft.config.range, "Plage : un début et une fin").changed() {
+                        save = true;
+                    }
                 });
                 ui.end_row();
             }
