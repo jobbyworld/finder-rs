@@ -62,6 +62,8 @@ pub struct VuesViewOutput {
     pub config: Vec<VuesEdit>,
     pub edits: Vec<CellEdit>,
     pub tag_moves: Vec<TagMove>,
+    /// the own tags changed in the cells of the tags of a table
+    pub tag_edits: Vec<crate::vues_table::TagEdit>,
     pub rejected: Vec<Rejected>,
     pub opened: Vec<String>,
     pub selection: Option<Vec<String>>,
@@ -517,6 +519,7 @@ pub fn vues_view(ui: &mut Ui, state: &mut VuesViewState, input: &VuesViewInput) 
     out.view = state.view;
     out.edits = content_out.edits;
     out.tag_moves = content_out.tag_moves;
+    out.tag_edits = content_out.tag_edits;
     out.rejected = content_out.rejected;
     out.opened = content_out.opened;
     out.selection = content_out.selection;
@@ -572,9 +575,10 @@ fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize
         Layout::Table(tl) => {
             let footer = (!tl.summaries.is_empty() as u8 + (input.total > input.rows.len()) as u8) as f32 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.y);
             let height = height.map(|h| (h - footer).max(100.0));
-            let ti = TableInput { vues: model, view, rows: input.rows, total: input.total, ev: input.ev, defs: input.defs, version: input.version, now: input.now, editable, id: input.id, max_height: height, texts: t };
+            let ti = TableInput { vues: model, view, rows: input.rows, total: input.total, ev: input.ev, defs: input.defs, tags: input.tags, version: input.version, now: input.now, editable, id: input.id, max_height: height, texts: t };
             let o = vues_table::table_view(ui, &mut state.table, &ti);
             out.edits.extend(o.edits);
+            out.tag_edits.extend(o.tag_edits);
             out.rejected.extend(o.rejected);
             out.opened.extend(o.opened);
             out.selection = o.selection;

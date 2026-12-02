@@ -30,7 +30,7 @@ use crate::grid::{self, GridColumn, GridOptions, GridRow, GridState};
 use crate::meta::{self, MetaDef, MetaType};
 use crate::vues::{field, Field, Layout, Vues, VuesEdit};
 use crate::vues_group::{groups_of, Group, GROUP_PREFIX};
-use crate::vues_query::{Evaluator, RowData};
+use crate::vues_query::{Evaluator, RowData, TagNode};
 
 /// The texts of the view, in French by default
 #[derive(Clone, Debug)]
@@ -101,6 +101,8 @@ pub struct VuesTexts {
     pub read_only: String,
     /// `{count}` and `{total}`: what the limit of the view left out
     pub more: String,
+    /// the hint of the field of a cell of the tags
+    pub tags_hint: String,
     /// the names of the summaries
     pub summaries: Vec<(String, String)>,
 }
@@ -186,6 +188,7 @@ impl Default for VuesTexts {
             count: "{n} éléments".into(),
             read_only: "Fichier d’une version plus récente : lecture seule".into(),
             more: "{count} sur {total} affichés".into(),
+            tags_hint: "Chercher ou créer un tag".into(),
             summaries: vec![
                 s("count", "Nombre"),
                 s("sum", "Somme"),
@@ -222,9 +225,19 @@ pub struct Rejected {
     pub reason: String,
 }
 
+/// The own tags of a file changed in a cell of the tags: the paths of the tags put on and taken off
+#[derive(Clone, PartialEq, Debug)]
+pub struct TagEdit {
+    pub path: String,
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+}
+
 #[derive(Default, Debug)]
 pub struct TableOutput {
     pub edits: Vec<CellEdit>,
+    /// the own tags changed (the columns `file.tags` and `file.ownTags`)
+    pub tag_edits: Vec<TagEdit>,
     pub rejected: Vec<Rejected>,
     pub config: Vec<VuesEdit>,
     /// the paths double clicked or opened with Enter
@@ -243,6 +256,8 @@ pub struct TableInput<'a> {
     pub total: usize,
     pub ev: &'a Evaluator,
     pub defs: &'a [MetaDef],
+    /// the tags of the database, to offer them in the cells of the tags
+    pub tags: &'a [TagNode],
     /// changes when the rows or the definitions change: the texts of the cells are computed again
     pub version: u64,
     pub now: NaiveDateTime,
@@ -263,6 +278,8 @@ pub enum EditKind {
     Bool,
     Date,
     Choice { multiple: bool },
+    /// the tags of the file: `own` for the column of the own tags only (`file.ownTags`), else with the inherited ones
+    Tags { own: bool },
 }
 
 /// What the table knows of a column
@@ -309,6 +326,8 @@ pub fn column_spec(vues: &Vues, id: &str, defs: &[MetaDef]) -> ColumnSpec {
             }
             None => spec.unknown = true,
         },
+        Field::File(n) if n == "tags" => spec.edit = EditKind::Tags { own: false },
+        Field::File(n) if n == "ownTags" => spec.edit = EditKind::Tags { own: true },
         Field::File(n) if matches!(n.as_str(), "size" | "openCount") => spec.ty = DataType::Number,
         Field::File(n) if matches!(n.as_str(), "mtime" | "lastOpened") => spec.ty = DataType::Date,
         Field::Pdf(n) if n == "pages" => spec.ty = DataType::Number,
@@ -469,6 +488,10 @@ pub struct TableState {
     specs: Vec<ColumnSpec>,
     editor: Option<ChoiceEditor>,
     date_editor: Option<DateEditor>,
+    /// the paths of all the tags, in the order of the tree
+    tag_paths: Vec<String>,
+    /// the own tags of the files that were changed, until the next version of the rows
+    shown_tags: HashMap<String, Vec<String>>,
     told: Option<(usize, Snapshot)>,
     /// the cells the person changed, shown at once until the next version of the rows
     shown: HashMap<(String, usize), (V, String)>,
@@ -548,6 +571,8 @@ fn compute(state: &mut TableState, input: &TableInput, order: &[String]) {
         None => vec![],
     };
     state.shown.clear();
+    state.shown_tags.clear();
+    state.tag_paths = input.tags.iter().filter_map(|t| crate::vues_kanban::tag_path(input.tags, t.id)).collect();
     state.computed = Some((input.version, input.view));
 }
 
@@ -635,6 +660,9 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
     let specs = state.specs.clone();
     let values = &state.values;
     let shown = &state.shown;
+    let shown_tags = &state.shown_tags;
+    let tag_paths = &state.tag_paths;
+    let mut tag_edits: Vec<TagEdit> = vec![];
     let texts = input.texts;
     let error_color = ui.visuals().error_fg_color;
     let look = crate::grid_style::look(ui.visuals());
@@ -676,6 +704,36 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
         }
         if !input.editable {
             return false;
+        }
+        if let EditKind::Tags { own } = spec.edit {
+            // the tags as chips, a click opens the tree of the tags; the ones of a folder are desaturated
+            let item = &input.rows[r];
+            let inherited: Vec<String> = if own { vec![] } else { item.tags.iter().filter(|t| !item.own_tags.contains(t)).cloned().collect() };
+            let own_now: Vec<String> = shown_tags.get(&item.path).cloned().unwrap_or_else(|| item.own_tags.clone());
+            let all: Vec<String> = own_now.iter().chain(inherited.iter()).cloned().collect();
+            let mut tags = crate::tags::Tags::new(all, HashMap::new());
+            let before = tags.tags.clone();
+            let mut o = crate::tags::TagsOptions::new(egui::Id::unique(("vues-tags", &row.id, c)));
+            o.small = false;
+            o.fill_height = true;
+            o.icon = true;
+            o.tree = true;
+            o.fit = true;
+            o.field_width = 64.0;
+            o.hint_text = texts.tags_hint.clone();
+            o.list_height = 360.0;
+            o.on_hover = true;
+            o.dropdown = true;
+            o.suggestions = tag_paths.clone();
+            o.muted = inherited.iter().cloned().collect();
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
+            child.set_clip_rect(rect.intersect(ui.clip_rect()));
+            if crate::tags::tags_edit(&mut child, &mut tags, &o) {
+                let added: Vec<String> = tags.tags.iter().filter(|t| !before.contains(t)).cloned().collect();
+                let removed: Vec<String> = before.iter().filter(|t| !tags.tags.contains(t) && !inherited.contains(t)).cloned().collect();
+                tag_edits.push(TagEdit { path: item.path.clone(), added, removed });
+            }
+            return true;
         }
         let Some(def) = spec.def.map(|i| &input.defs[i]) else { return false };
         match spec.edit {
@@ -737,6 +795,19 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
 
     for (row, c, stored, v) in pending {
         push(state, input, &row, c, stored, v, None, &mut out);
+    }
+    for e in tag_edits {
+        if let Some(r) = input.rows.iter().find(|x| x.path == e.path) {
+            let mut own: Vec<String> = state.shown_tags.get(&e.path).cloned().unwrap_or_else(|| r.own_tags.clone());
+            own.retain(|t| !e.removed.contains(t));
+            for t in &e.added {
+                if !own.contains(t) {
+                    own.push(t.clone());
+                }
+            }
+            state.shown_tags.insert(e.path.clone(), own);
+            out.tag_edits.push(e);
+        }
     }
     if let Some((row, column, anchor)) = open_editor {
         state.editor = Some(ChoiceEditor { row, column, anchor, fresh: true });
@@ -972,6 +1043,15 @@ mod tests {
     }
 
     #[test]
+    fn the_columns_of_the_tags_are_edited_with_the_tags_widget() {
+        let v = Vues::parse("version: 1\nviews:\n  - type: table\n    order: [file.name, file.tags, file.ownTags]\n").unwrap();
+        let d = defs();
+        assert_eq!(column_spec(&v, "file.tags", &d).edit, EditKind::Tags { own: false });
+        assert_eq!(column_spec(&v, "file.ownTags", &d).edit, EditKind::Tags { own: true });
+        assert_eq!(column_spec(&v, "file.name", &d).edit, EditKind::None);
+    }
+
+    #[test]
     fn columns_texts_and_stored_values() {
         let v = Vues::parse("version: 1\nproperties:\n  file.size: {displayName: Taille, format: size}\nviews:\n  - type: table\n    order: [file.name, file.size, meta.Statut, Montant, pdf.pages, meta.X]\n").unwrap();
         let d = defs();
@@ -1077,7 +1157,7 @@ views:
             row("/r/d.pdf", vec![]),
         ];
         let texts = VuesTexts::default();
-        let input = TableInput { vues: &v, view: 0, rows: &rows, total: 4, ev: &ev, defs: &d, version: 1, now: now(), editable: true, id: "g", max_height: None, texts: &texts };
+        let input = TableInput { vues: &v, view: 0, rows: &rows, total: 4, ev: &ev, defs: &d, tags: &[], version: 1, now: now(), editable: true, id: "g", max_height: None, texts: &texts };
         let ctx = egui::Context::default();
         let mut state = TableState::new();
         for n in 0..3 {
@@ -1103,7 +1183,7 @@ views:
         let ev = Evaluator::new(&v, &ctx_q);
         let rows = vec![row("/r/a.pdf", vec![("Montant", V::Num(12.0)), ("Statut", V::Str("Fini".into())), ("Payée", V::Bool(true))]), row("/r/b.pdf", vec![("Montant", V::Null)])];
         let texts = VuesTexts::default();
-        let input = TableInput { vues: &v, view: 0, rows: &rows, total: 2, ev: &ev, defs: &d, version: 1, now: now(), editable: true, id: "t", max_height: None, texts: &texts };
+        let input = TableInput { vues: &v, view: 0, rows: &rows, total: 2, ev: &ev, defs: &d, tags: &[], version: 1, now: now(), editable: true, id: "t", max_height: None, texts: &texts };
         let ctx = egui::Context::default();
         let mut state = TableState::new();
         for n in 0..4 {

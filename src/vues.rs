@@ -428,6 +428,9 @@ pub(crate) unsafe fn vues_view(py: Python<'_>, vf: &Bound<'_, VuesFile>, text: &
     for t in &output.tag_moves {
         out.append(("tags", &t.path, t.remove.clone(), t.add))?;
     }
+    for t in &output.tag_edits {
+        out.append(("tagpaths", &t.path, t.added.clone(), t.removed.clone()))?;
+    }
     for r in &output.rejected {
         out.append(("rejected", &r.path, &r.field, &r.text, &r.reason))?;
     }

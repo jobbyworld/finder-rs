@@ -374,7 +374,20 @@ pub fn show(b: &mut VuesBody, ui: &mut egui::Ui, opens: &mut Vec<OpenRequest>) {
             }
             b.written = true;
         }
-    } else if !out.edits.is_empty() || !out.tag_moves.is_empty() {
+        for e in &out.tag_edits {
+            for added in &e.added {
+                if let Some(id) = store.create_path(&TagStore::split_path(added)) {
+                    store.tag(Path::new(&e.path), id);
+                }
+            }
+            for removed in &e.removed {
+                if let Some(id) = store.find_path(&TagStore::split_path(removed)) {
+                    store.untag(Path::new(&e.path), id);
+                }
+            }
+            b.written = true;
+        }
+    } else if !out.edits.is_empty() || !out.tag_moves.is_empty() || !out.tag_edits.is_empty() {
         lines.push("Base des étiquettes introuvable : rien n'est écrit".into());
     }
     if !out.config.is_empty() {

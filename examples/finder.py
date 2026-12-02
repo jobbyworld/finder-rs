@@ -6628,6 +6628,14 @@ def vues_reader():
             note_say(f"Valeur refusée pour « {event[2]} » : {event[4]}")
         elif kind == "open":
             open_target(event[1])
+        elif kind == "tagpaths":
+            _, target, added, removed = event
+            for t in added:
+                tags.tag(target, create_tag_path(split_tag_path(t)))
+            for t in removed:
+                found = find_tag(split_tag_path(t))
+                if found is not None:
+                    tags.untag(target, found)
         elif kind == "select":
             vues_picked.update(owner=path, paths=list(event[1]))
     if events:
