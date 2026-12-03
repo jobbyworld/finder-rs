@@ -6954,6 +6954,27 @@ def new_folder():
     start_rename(target)
 
 
+def new_note():
+    """an empty markdown note in the current folder (never over a file), selected, its renaming starts"""
+    # "untitled note.md", "untitled note 2.md"... ; "x" never writes over a file made since the name was chosen
+    for n in range(1, 1000):
+        target = current() / ("untitled note.md" if n == 1 else f"untitled note {n}.md")
+        try:
+            with open(target, "x", encoding="utf-8"):
+                pass
+            break
+        except FileExistsError:
+            continue
+        except OSError as error:
+            print(f"new_note: {target}: {error}", file=sys.stderr)
+            return
+    else:
+        return
+    refresh(current())
+    select_path(target)
+    start_rename(target)
+
+
 def can_make_vault():
     """the target folder is in no Obsidian vault yet (neither it nor a folder above holds a .obsidian)"""
     return frontmatter_vault(str(target_directory() / "x")) is None
@@ -7883,6 +7904,7 @@ ACTIONS = [
         lambda: True,
         new_folder,
     ),
+    ("Édition", "Nouvelle note", "document", None, lambda: True, new_note),
     (
         "Édition",
         "Supprimer définitivement",
