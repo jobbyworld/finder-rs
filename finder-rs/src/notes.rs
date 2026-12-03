@@ -12,13 +12,16 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32};
 use pyegui_core::embed::body_with_front;
 use pyegui_core::frontmatter::{self, PropType, Value};
-use pyegui_core::note_view::NoteBodyState;
+use pyegui_core::note_view::{NoteBodyState, OpenRequest};
+use pyegui_core::watcher::Core;
 use pyegui_core::note_properties::{self, NoteChange, NotePropertiesOptions, NotePropertiesState};
 
 use crate::sheets;
@@ -36,6 +39,58 @@ const DANGER: Color32 = Color32::from_rgb(0xdc, 0x3c, 0x3c);
 
 /// The types chosen for notes that are in no vault: kept in memory (`loose_types` of finder.py)
 static LOOSE_TYPES: Mutex<Option<HashMap<String, PropType>>> = Mutex::new(None);
+
+/// What egui-md asks of the vault: does a note exist (the color of a link), the text of a note to embed
+struct VaultHost {
+    path: PathBuf,
+    core: Arc<Mutex<Core>>,
+    dark: bool,
+}
+
+impl egui_md::WikiHost for VaultHost {
+    fn exists(&self, target: &str) -> Option<bool> {
+        if target.is_empty() {
+            return Some(true); // `[[#Heading]]`: this note
+        }
+        Some(crate::notelinks::with_index(&self.path, &self.core, self.dark, |index| index.resolve(target, Some(&self.path)).is_some()))
+    }
+}
+
+/// The notes read for the embeds, kept while their modification time is the same
+type EmbedCache = HashMap<PathBuf, (Option<std::time::SystemTime>, Option<String>)>;
+
+fn embed_text(host: &VaultHost, cache: &RefCell<EmbedCache>, name: &str) -> Option<String> {
+    let file = crate::notelinks::with_index(&host.path, &host.core, host.dark, |index| index.resolve(name, Some(&host.path)).map(Path::to_path_buf))?;
+    let modified = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+    let mut cache = cache.borrow_mut();
+    match cache.get(&file) {
+        Some((when, text)) if *when == modified => text.clone(),
+        _ => {
+            let text = std::fs::read_to_string(&file).ok();
+            cache.insert(file, (modified, text.clone()));
+            text
+        }
+    }
+}
+
+/// The request to open what a `[[target#section]]` of egui-md points at
+fn open_request(path: &Path, core: &Arc<Mutex<Core>>, dark: bool, link: &str) -> OpenRequest {
+    let (name, section) = match link.split_once('#') {
+        Some((name, section)) => (name, Some(section)),
+        None => (link, None),
+    };
+    let (heading, block) = match section {
+        Some(s) if s.starts_with('^') => (None, Some(s[1..].to_owned())),
+        Some(s) if !s.is_empty() => (Some(s.to_owned()), None),
+        _ => (None, None),
+    };
+    let found = if name.is_empty() {
+        Some(path.to_owned())
+    } else {
+        crate::notelinks::with_index(path, core, dark, |index| index.resolve(name, Some(path)).map(Path::to_path_buf))
+    };
+    OpenRequest { path: found, name: name.to_owned(), heading, block }
+}
 
 pub struct NoteEditor {
     path: PathBuf,
@@ -400,7 +455,7 @@ impl NoteEditor {
 
     /// The multiline field of the body; what is typed is queued to be written, never written at once. `text` is the
     /// file as the disk has it
-    pub fn edit_body(&mut self, ui: &mut egui::Ui, text: &str) {
+    pub fn edit_body(&mut self, ui: &mut egui::Ui, text: &str, core: &Arc<Mutex<Core>>, opens: &mut Vec<OpenRequest>) {
         let dark = ui.visuals().dark_mode;
         let disk_body = norm(frontmatter::split(text).body);
         let typed = self.edit_text != self.base;
@@ -425,6 +480,11 @@ impl NoteEditor {
                 editor.set_base_dir(dir);
             }
             editor.set_document_path(self.path.clone());
+            // the links and the embeds of the vault: the same index as the Rendu mode
+            let host = |dark| VaultHost { path: self.path.clone(), core: core.clone(), dark };
+            editor.set_wikilink_host(host(dark));
+            let (resolver, cache) = (host(dark), RefCell::new(EmbedCache::new()));
+            editor.set_include_resolver(move |name| embed_text(&resolver, &cache, name));
             self.md_text = self.edit_text.clone();
             self.md = Some(editor);
         }
@@ -435,6 +495,9 @@ impl NoteEditor {
             self.md_text = self.edit_text.clone();
         }
         let out = editor.show(ui);
+        if let Some(link) = out.wikilink_clicked {
+            opens.push(open_request(&self.path, core, dark, &link));
+        }
         if out.changed {
             let typed = norm(&editor.to_markdown());
             self.md_text = typed.clone();

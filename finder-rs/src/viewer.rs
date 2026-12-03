@@ -464,7 +464,7 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
                     notes.conflict_ui(ui, text); // the choice is offered in the Rendu mode too
                 }
                 if *mode == NoteMode::Edit {
-                    notes.edit_body(ui, text);
+                    notes.edit_body(ui, text, core, &mut out.opens);
                 } else {
                     let mut body_options = NoteBodyOptions::new(format!("reader {}", path.display()));
                     body_options.markdown = options;
