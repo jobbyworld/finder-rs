@@ -3,16 +3,15 @@
 //!
 //! - [`parse`] cuts the body of a note into pieces of markdown and embeds, in order; [`links`] lists the links. A
 //!   `![[...]]` in a fenced code block or in inline code is not an embed (see [`code_mask`]).
-//! - [`VaultIndex`] knows the files of a vault by name (no folder, no `.md`, no case, no accents), like Obsidian:
-//!   with two files of one name the nearest to the current file wins, and a target with a folder (`dir/note`) is
-//!   accepted. It is built from a folder ([`VaultIndex::scan`]) or from a list of files, and read again with
-//!   [`VaultIndex::refresh`].
+//! - [`LinkIndex`] says which file a name is (no folder, no `.md`, no case, no accents), like Obsidian: with two
+//!   files of one name the nearest to the current file wins ([`nearest`]), and a target with a folder (`dir/note`)
+//!   is accepted. The Finders answer it from their SQLite database; [`FileIndex`] is a list in memory.
 //! - [`section`] and [`block`] cut a note: from a heading to the next heading of the same level or above, or the
 //!   paragraph or list item that ends with `^id` (headings in code blocks are ignored).
 //! - [`resolve`] turns a body into [`Chunk`]s: markdown, embedded notes (resolved again, to a depth of
 //!   [`MAX_DEPTH`], with a chain of the notes being embedded so that a cycle stops), images, files, bases, and the
 //!   embeds that cannot be shown (missing, circular, too deep). A PDF is never drawn: it is a link to the file. A
-//!   `.base` is a [`Chunk::Base`] that the app draws itself (see `note_view::NoteBodyOptions::base_renderer`).
+//!   `.vues` is a [`Chunk::Vues`] that the app draws itself (see `note_view::NoteBodyOptions::vues_renderer`).
 //! - [`body_with_front`] puts an edited body back under the front matter the note had.
 //!
 //! No file is written here. The files read are the notes that are embedded (`resolve` with [`read_text`]).
@@ -21,11 +20,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::frontmatter;
-
-/// How many folders down a vault is walked
-pub const MAX_SCAN_DEPTH: usize = 16;
-/// How many files an index keeps
-pub const MAX_SCAN_ENTRIES: usize = 20_000;
 
 /// The default depth of the embeds of embeds
 pub const MAX_DEPTH: usize = 5;
@@ -516,112 +510,94 @@ pub fn wiki_target(url: &str) -> Option<Target> {
     Some(parse_target(&pct_decode(rest)).0)
 }
 
-// ---- the index of a vault
+// ---- the files that links point at
 
-/// The files of a vault by name
-#[derive(Clone, Debug, Default)]
-pub struct VaultIndex {
-    root: Option<PathBuf>,
-    files: Vec<PathBuf>,
-    /// the path of each file, folded, with `/`, relative to the root
-    rels: Vec<String>,
-    /// folded file name (`note.md`, `photo.png`) and, for the notes, folded name without `.md`, to files
-    names: HashMap<String, Vec<usize>>,
-    generation: u64,
-    vault: bool,
-    truncated: bool,
-    scanned: Option<std::time::Instant>,
+/// Where the links of a note are resolved: the app says which file a name is. The Finders ask their SQLite
+/// database (the `files` table); nothing walks the disk here.
+pub trait LinkIndex {
+    /// The file a link `name` of the note `from` points at: the name without folder and extension for a note
+    /// (`Note`), with its extension for another file (`photo.png`), a folder allowed (`dir/note`). Case and accents do
+    /// not count. Of several files, the nearest to `from` (see [`nearest`])
+    fn resolve(&self, name: &str, from: Option<&Path>) -> Option<PathBuf>;
+
+    /// Changes when the files changed: what is cached from the index is stale when it changes
+    fn generation(&self) -> u64 {
+        0
+    }
 }
 
-impl VaultIndex {
+/// Lower is nearer: (negative folders in common with `from`, folders, path)
+fn distance(file: &Path, from: Option<&Path>) -> (i64, usize, String) {
+    let rel = fold(&file.to_string_lossy().replace('\\', "/"));
+    let depth = rel.matches('/').count();
+    let common = match from {
+        Some(from) => {
+            let from_rel = fold(&from.to_string_lossy().replace('\\', "/"));
+            let a: Vec<&str> = from_rel.split('/').collect();
+            let b: Vec<&str> = rel.split('/').collect();
+            let dirs = a.len().saturating_sub(1).min(b.len().saturating_sub(1));
+            (0..dirs).take_while(|&k| a[k] == b[k]).count() as i64
+        }
+        None => 0,
+    };
+    (-common, depth, rel)
+}
+
+/// Of several files of one name, the nearest to `from`: the most folders in common, then the shortest path
+pub fn nearest(candidates: Vec<PathBuf>, from: Option<&Path>) -> Option<PathBuf> {
+    candidates.into_iter().min_by_key(|f| distance(f, from))
+}
+
+/// The candidates of a link `name` among `files`: the files whose folded name is `name` (a note also without its
+/// `.md`), or whose path ends with `dir/name` when `name` has a folder. For an app that asks a database and ranks
+/// the result with [`nearest`], and for [`FileIndex`]
+pub fn candidates<'a>(files: impl Iterator<Item = &'a PathBuf>, name: &str) -> Vec<PathBuf> {
+    let q = fold(name.trim()).replace('\\', "/");
+    let q = q.trim_start_matches('/');
+    if q.is_empty() {
+        return vec![];
+    }
+    files
+        .filter(|f| {
+            let p = fold(&f.to_string_lossy().replace('\\', "/"));
+            if q.contains('/') {
+                p == q || p == format!("{q}.md") || p.ends_with(&format!("/{q}")) || p.ends_with(&format!("/{q}.md"))
+            } else {
+                let file = p.rsplit('/').next().unwrap_or("");
+                file == q || file.strip_suffix(".md") == Some(q)
+            }
+        })
+        .cloned()
+        .collect()
+}
+
+/// A list of files held in memory: the test of the links, and an app that already has its list
+#[derive(Clone, Debug, Default)]
+pub struct FileIndex {
+    files: Vec<PathBuf>,
+    generation: u64,
+}
+
+impl FileIndex {
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// The index of the files under `root`. A vault (a folder with a `.obsidian` folder) is walked down, up to
-    /// [`MAX_SCAN_DEPTH`] folders and [`MAX_SCAN_ENTRIES`] files (see [`VaultIndex::truncated`]); the folders that
-    /// start with a dot, `.obsidian` and `.trash` among them, are not walked. Any other folder is not a vault: only
-    /// the files directly in it are indexed, so that a note in `~/Documents` does not walk the whole disk.
-    pub fn scan(root: &Path) -> Self {
-        let mut index = VaultIndex::default();
-        index.set_root(root);
-        index
-    }
-
-    /// An index of these files (paths under `root`), for an app that already has the list (a file watcher) and
-    /// for tests
-    pub fn from_files(root: &Path, files: Vec<PathBuf>) -> Self {
-        let mut index = VaultIndex { root: Some(root.to_owned()), ..Default::default() };
+    /// An index of these files
+    pub fn from_files(files: Vec<PathBuf>) -> Self {
+        let mut index = FileIndex::default();
         index.set_files(files);
         index
     }
 
-    /// Walks `root` and builds the index again
-    pub fn set_root(&mut self, root: &Path) {
-        self.root = Some(root.to_owned());
-        self.refresh();
-    }
-
-    /// Walks the root again (after files were added, renamed or removed). Without a root it does nothing. The
-    /// `generation` changes only if the list of files changed
-    pub fn refresh(&mut self) {
-        let Some(root) = self.root.clone() else { return };
-        self.vault = root.join(".obsidian").is_dir();
-        let mut walker = Walker { files: Vec::new(), max_depth: if self.vault { MAX_SCAN_DEPTH } else { 0 }, truncated: false };
-        walker.walk(&root, 0);
-        self.truncated = walker.truncated;
-        self.scanned = Some(std::time::Instant::now());
-        self.set_files(walker.files);
-    }
-
-    /// [`refresh`](Self::refresh), unless the last walk was less than `min_interval` ago (1.5 s is what the apps
-    /// use): for a caller that asks at every change of the folder. Returns whether it walked
-    pub fn refresh_throttled(&mut self, min_interval: std::time::Duration) -> bool {
-        if self.scanned.is_some_and(|t| t.elapsed() < min_interval) {
-            return false;
-        }
-        self.refresh();
-        true
-    }
-
-    /// The root is a vault (it has a `.obsidian` folder), so the whole tree was walked
-    pub fn is_vault(&self) -> bool {
-        self.vault
-    }
-
-    /// The walk stopped at [`MAX_SCAN_ENTRIES`] files: some files are not in the index
-    pub fn truncated(&self) -> bool {
-        self.truncated
-    }
-
-    /// Replaces the list of files
+    /// Replaces the list of files; the generation changes only if the list changed
     pub fn set_files(&mut self, mut files: Vec<PathBuf>) {
         files.sort();
         if files == self.files && self.generation > 0 {
             return;
         }
-        let root = self.root.clone();
-        self.rels = files
-            .iter()
-            .map(|f| {
-                let rel = root.as_ref().and_then(|r| f.strip_prefix(r).ok()).unwrap_or(f);
-                fold(&rel.to_string_lossy().replace('\\', "/"))
-            })
-            .collect();
-        self.names.clear();
-        for (i, f) in files.iter().enumerate() {
-            let Some(name) = f.file_name().map(|n| fold(&n.to_string_lossy())) else { continue };
-            if name.ends_with(".md") {
-                self.names.entry(name[..name.len() - 3].to_owned()).or_default().push(i);
-            }
-            self.names.entry(name).or_default().push(i);
-        }
         self.files = files;
         self.generation += 1;
-    }
-
-    pub fn root(&self) -> Option<&Path> {
-        self.root.as_deref()
     }
 
     pub fn files(&self) -> &[PathBuf] {
@@ -635,90 +611,18 @@ impl VaultIndex {
     pub fn is_empty(&self) -> bool {
         self.files.is_empty()
     }
+}
 
-    /// Changes at each scan: what is cached from the index is stale when it changes
-    pub fn generation(&self) -> u64 {
+impl LinkIndex for FileIndex {
+    fn resolve(&self, name: &str, from: Option<&Path>) -> Option<PathBuf> {
+        nearest(candidates(self.files.iter(), name), from)
+    }
+
+    fn generation(&self) -> u64 {
         self.generation
     }
-
-    /// The file a link `name` of the note `from` points at: the name without folder and extension for a note
-    /// (`Note`), with its extension for another file (`photo.png`, `Sans titre.base`), a folder allowed
-    /// (`dir/note`). Case and accents do not count. Of several files, the nearest to `from` (the most folders in
-    /// common, then the shortest path)
-    pub fn resolve(&self, name: &str, from: Option<&Path>) -> Option<&Path> {
-        let q = fold(name.trim()).replace('\\', "/");
-        let q = q.trim_start_matches('/');
-        if q.is_empty() {
-            return None;
-        }
-        let mut found: Vec<usize> = if q.contains('/') {
-            let a = format!("/{q}");
-            let b = format!("/{q}.md");
-            (0..self.files.len())
-                .filter(|&i| {
-                    let r = &self.rels[i];
-                    r == q || *r == format!("{q}.md") || r.ends_with(&a) || r.ends_with(&b)
-                })
-                .collect()
-        } else {
-            self.names.get(q).cloned().unwrap_or_default()
-        };
-        found.sort_unstable();
-        found.dedup();
-        found.into_iter().min_by_key(|&i| self.distance(i, from)).map(|i| self.files[i].as_path())
-    }
-
-    /// Lower is nearer: (negative common folders, folders, path)
-    fn distance(&self, i: usize, from: Option<&Path>) -> (i64, usize, String) {
-        let rel = &self.rels[i];
-        let depth = rel.matches('/').count();
-        let common = match (from, &self.root) {
-            (Some(from), root) => {
-                let from_rel = root.as_ref().and_then(|r| from.strip_prefix(r).ok()).unwrap_or(from);
-                let from_rel = fold(&from_rel.to_string_lossy().replace('\\', "/"));
-                let a: Vec<&str> = from_rel.split('/').collect();
-                let b: Vec<&str> = rel.split('/').collect();
-                let dirs = a.len().saturating_sub(1).min(b.len().saturating_sub(1));
-                (0..dirs).take_while(|&k| a[k] == b[k]).count() as i64
-            }
-            _ => 0,
-        };
-        (-common, depth, rel.clone())
-    }
 }
 
-struct Walker {
-    files: Vec<PathBuf>,
-    max_depth: usize,
-    truncated: bool,
-}
-
-impl Walker {
-    fn walk(&mut self, dir: &Path, depth: usize) {
-        let Ok(read) = std::fs::read_dir(dir) else { return };
-        for entry in read.flatten() {
-            if self.files.len() >= MAX_SCAN_ENTRIES {
-                self.truncated = true;
-                return;
-            }
-            let path = entry.path();
-            if entry.file_name().to_string_lossy().starts_with('.') {
-                continue;
-            }
-            match entry.file_type() {
-                Ok(t) if t.is_dir() => {
-                    if depth < self.max_depth {
-                        self.walk(&path, depth + 1);
-                    }
-                }
-                Ok(t) if t.is_file() => self.files.push(path),
-                // a link: followed when it is a file
-                Ok(_) if path.is_file() => self.files.push(path),
-                _ => {}
-            }
-        }
-    }
-}
 
 // ---- extraction
 
@@ -872,8 +776,8 @@ pub enum Chunk {
     Image { path: PathBuf, width: Option<u32>, height: Option<u32>, alt: Option<String> },
     /// a PDF (`pdf` is true) or another file: drawn as a link to the file
     File { path: PathBuf, name: String, pdf: bool },
-    /// a `.base`: the frame "Base: name", to be drawn by the app (the rendering of the bases is not here)
-    Base { path: PathBuf, name: String },
+    /// a `.vues`: the frame "Vues: name", to be drawn by the app (the rendering of the views is not here)
+    Vues { path: PathBuf, name: String },
     /// the note is already being embedded above this one
     Circular { name: String },
     /// no such file, heading or block
@@ -946,12 +850,12 @@ struct Budget {
 /// Turns the body of the note `from` into chunks: the markdown as it is, each `![[...]]` resolved in `index`.
 /// `max_depth` is how many notes can be embedded in one another (`MAX_DEPTH`); `read` gives the text of a note.
 /// At most [`MAX_EMBED_FILES`] notes and [`MAX_EMBED_BYTES`] bytes are read.
-pub fn resolve(body: &str, from: &Path, index: &VaultIndex, max_depth: usize, read: &dyn Fn(&Path) -> Option<String>) -> Vec<Chunk> {
+pub fn resolve(body: &str, from: &Path, index: &dyn LinkIndex, max_depth: usize, read: &dyn Fn(&Path) -> Option<String>) -> Vec<Chunk> {
     resolve_cached(body, from, index, max_depth, read, &mut ReadCache::new())
 }
 
 /// [`resolve`] with a [`ReadCache`] that is kept between the resolutions
-pub fn resolve_cached(body: &str, from: &Path, index: &VaultIndex, max_depth: usize, read: &dyn Fn(&Path) -> Option<String>, cache: &mut ReadCache) -> Vec<Chunk> {
+pub fn resolve_cached(body: &str, from: &Path, index: &dyn LinkIndex, max_depth: usize, read: &dyn Fn(&Path) -> Option<String>, cache: &mut ReadCache) -> Vec<Chunk> {
     let mut chain = vec![(from.to_owned(), String::new())];
     let mut budget = Budget { files: 0, bytes: 0 };
     resolve_in(body, from, index, 0, max_depth, &mut chain, read, cache, &mut budget)
@@ -961,7 +865,7 @@ pub fn resolve_cached(body: &str, from: &Path, index: &VaultIndex, max_depth: us
 fn resolve_in(
     body: &str,
     from: &Path,
-    index: &VaultIndex,
+    index: &dyn LinkIndex,
     depth: usize,
     max_depth: usize,
     chain: &mut Vec<(PathBuf, String)>,
@@ -980,7 +884,7 @@ fn resolve_in(
         };
         let shown = embed.target.text();
         let this_note = embed.target.name.is_empty();
-        let path = if this_note { Some(from.to_owned()) } else { index.resolve(&embed.target.name, Some(from)).map(Path::to_owned) };
+        let path = if this_note { Some(from.to_owned()) } else { index.resolve(&embed.target.name, Some(from)) };
         let Some(path) = path else {
             out.push(Chunk::Missing { name: shown });
             continue;
@@ -991,8 +895,8 @@ fn resolve_in(
             out.push(Chunk::Image { path, width: embed.width, height: embed.height, alt: embed.alt });
         } else if ext == "pdf" {
             out.push(Chunk::File { path, name, pdf: true });
-        } else if ext == "base" {
-            out.push(Chunk::Base { path, name: stem_of(&path_name(&name)) });
+        } else if ext == "vues" {
+            out.push(Chunk::Vues { path, name: stem_of(&path_name(&name)) });
         } else if ext != "md" && !ext.is_empty() {
             out.push(Chunk::File { path, name, pdf: false });
         } else {
@@ -1211,31 +1115,6 @@ mod tests {
         assert!(ok("COM0").is_some() && ok("COM10").is_some() && ok("CONSOLE").is_some());
     }
 
-    #[test]
-    fn a_vault_is_walked_down_and_a_plain_folder_is_not() {
-        let dir = std::env::temp_dir().join(format!("pyegui-scan-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("plain/sub")).unwrap();
-        std::fs::create_dir_all(dir.join("vault/.obsidian")).unwrap();
-        std::fs::create_dir_all(dir.join("vault/a/b")).unwrap();
-        std::fs::write(dir.join("plain/n.md"), "x").unwrap();
-        std::fs::write(dir.join("plain/sub/deep.md"), "x").unwrap();
-        std::fs::write(dir.join("vault/a/b/deep.md"), "x").unwrap();
-        let plain = VaultIndex::scan(&dir.join("plain"));
-        assert!(!plain.is_vault() && !plain.truncated());
-        assert_eq!(plain.len(), 1);
-        let vault = VaultIndex::scan(&dir.join("vault"));
-        assert!(vault.is_vault());
-        assert!(vault.resolve("deep", None).is_some());
-        // nothing changed: the same generation, and a walk too soon is skipped
-        let mut vault = vault;
-        let g = vault.generation();
-        vault.refresh();
-        assert_eq!(vault.generation(), g);
-        assert!(!vault.refresh_throttled(std::time::Duration::from_secs(60)));
-        assert!(vault.refresh_throttled(std::time::Duration::ZERO));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 
     #[test]
     fn the_embeds_of_a_resolution_are_budgeted() {
@@ -1269,23 +1148,23 @@ mod tests {
         assert_eq!((acc.name.as_str(), acc.block.as_deref()), ("créez", Some("b-1")));
     }
 
-    fn index(files: &[&str]) -> VaultIndex {
-        VaultIndex::from_files(Path::new("/v"), files.iter().map(|f| PathBuf::from(format!("/v/{f}"))).collect())
+    fn index(files: &[&str]) -> FileIndex {
+        FileIndex::from_files(files.iter().map(|f| PathBuf::from(format!("/v/{f}"))).collect())
     }
 
-    fn found(i: &VaultIndex, name: &str, from: &str) -> Option<String> {
+    fn found(i: &FileIndex, name: &str, from: &str) -> Option<String> {
         i.resolve(name, Some(Path::new(&format!("/v/{from}")))).map(|p| p.strip_prefix("/v").unwrap().to_string_lossy().into_owned())
     }
 
     #[test]
     fn index_names_case_accents_and_extensions() {
-        let i = index(&["Ranger/Test de sous document.md", "créez un lien.md", "Sans titre.base", "img/Photo.PNG", "doc.pdf"]);
+        let i = index(&["Ranger/Test de sous document.md", "créez un lien.md", "Sans titre.vues", "img/Photo.PNG", "doc.pdf"]);
         assert_eq!(found(&i, "test DE sous document", "x.md").as_deref(), Some("Ranger/Test de sous document.md"));
         assert_eq!(found(&i, "Creez un lien", "x.md").as_deref(), Some("créez un lien.md"));
         // NFD: a letter and a combining accent
         assert_eq!(found(&i, "cre\u{301}ez un lien", "x.md").as_deref(), Some("créez un lien.md"));
         assert_eq!(found(&i, "créez un lien.md", "x.md").as_deref(), Some("créez un lien.md"));
-        assert_eq!(found(&i, "Sans titre.base", "x.md").as_deref(), Some("Sans titre.base"));
+        assert_eq!(found(&i, "Sans titre.vues", "x.md").as_deref(), Some("Sans titre.vues"));
         assert_eq!(found(&i, "Sans titre", "x.md"), None);
         assert_eq!(found(&i, "photo.png", "x.md").as_deref(), Some("img/Photo.PNG"));
         assert_eq!(found(&i, "doc.pdf", "x.md").as_deref(), Some("doc.pdf"));
@@ -1306,25 +1185,6 @@ mod tests {
         assert_eq!(found(&i, "zz/note", "a/z.md"), None);
     }
 
-    #[test]
-    fn index_scan_and_refresh_on_disk() {
-        let dir = std::env::temp_dir().join(format!("pyegui-embed-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join(".obsidian")).unwrap();
-        std::fs::create_dir_all(dir.join("d")).unwrap();
-        std::fs::write(dir.join("d/a.md"), "x").unwrap();
-        std::fs::write(dir.join(".obsidian/hidden.md"), "x").unwrap();
-        let mut i = VaultIndex::scan(&dir);
-        assert_eq!(i.len(), 1);
-        assert!(i.resolve("hidden", None).is_none());
-        let g = i.generation();
-        std::fs::write(dir.join("b.md"), "x").unwrap();
-        i.refresh();
-        assert_eq!(i.len(), 2);
-        assert!(i.generation() > g);
-        assert!(i.resolve("b", None).is_some());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 
     const DOC: &str = "intro\n# A\ntexte a\n## A1\nsous\n```\n# pas un titre\n```\nencore\n## A2\nautre\n# B\ntexte b\n";
 
@@ -1353,7 +1213,7 @@ mod tests {
     }
 
     /// An in-memory vault
-    fn vault(notes: &[(&str, &str)]) -> (VaultIndex, HashMap<PathBuf, String>) {
+    fn vault(notes: &[(&str, &str)]) -> (FileIndex, HashMap<PathBuf, String>) {
         let names: Vec<&str> = notes.iter().map(|n| n.0).collect();
         let map = notes.iter().map(|(n, t)| (PathBuf::from(format!("/v/{n}")), (*t).to_owned())).collect();
         (index(&names), map)
@@ -1427,14 +1287,14 @@ mod tests {
     #[test]
     fn pdf_is_a_link_images_and_bases_are_chunks() {
         let c = run(
-            &[("a.md", "![[x.pdf]]\n![[p.png|300]]\n![[Sans titre.base]]\n![[f.zip]]"), ("x.pdf", ""), ("p.png", ""), ("Sans titre.base", ""), ("f.zip", "")],
+            &[("a.md", "![[x.pdf]]\n![[p.png|300]]\n![[Sans titre.vues]]\n![[f.zip]]"), ("x.pdf", ""), ("p.png", ""), ("Sans titre.vues", ""), ("f.zip", "")],
             "a.md",
             MAX_DEPTH,
         );
         let kinds: Vec<&Chunk> = c.iter().filter(|c| !matches!(c, Chunk::Markdown(_))).collect();
         assert_eq!(kinds[0], &Chunk::File { path: "/v/x.pdf".into(), name: "x.pdf".into(), pdf: true });
         assert_eq!(kinds[1], &Chunk::Image { path: "/v/p.png".into(), width: Some(300), height: None, alt: None });
-        assert_eq!(kinds[2], &Chunk::Base { path: "/v/Sans titre.base".into(), name: "Sans titre".into() });
+        assert_eq!(kinds[2], &Chunk::Vues { path: "/v/Sans titre.vues".into(), name: "Sans titre".into() });
         assert_eq!(kinds[3], &Chunk::File { path: "/v/f.zip".into(), name: "f.zip".into(), pdf: false });
     }
 
@@ -1456,21 +1316,4 @@ mod tests {
         assert_eq!(body_with_front(crlf, s.body), crlf);
     }
 
-    #[test]
-    fn the_notes_of_the_test_vault() {
-        let vault = Path::new("/Users/ubiqus/Documents/Obsidian Vault");
-        if !vault.exists() {
-            return;
-        }
-        let index = VaultIndex::scan(vault);
-        let note = vault.join("Ranger/Test de sous document.md");
-        let text = std::fs::read_to_string(&note).unwrap();
-        let c = resolve(frontmatter::split(&text).body, &note, &index, MAX_DEPTH, &read_text);
-        assert!(matches!(&c[0], Chunk::Base { name, .. } if name == "Sans titre"), "{c:?}");
-        let note = vault.join("créez un lien.md");
-        let text = std::fs::read_to_string(&note).unwrap();
-        let l = links(frontmatter::split(&text).body);
-        assert_eq!(l[0].target.name, "Test de sous document");
-        assert_eq!(index.resolve(&l[0].target.name, Some(&note)).unwrap(), vault.join("Ranger/Test de sous document.md"));
-    }
 }

@@ -11,7 +11,6 @@ use pyegui_core::pdf_nav::{Bookmark, Target};
 use pyegui_core::pdf_view::{self, PdfDocument, PdfView, PdfViewOptions, ThumbnailOptions};
 use pyegui_core::watcher::{lock, Core};
 
-use pyegui_core::base_view::{self, BaseTexts, BaseViewOptions, BaseViewState};
 use pyegui_core::note_view::{self, NoteBodyOptions, OpenRequest};
 
 use crate::model::{self, NoteMode, ViewState};
@@ -23,22 +22,10 @@ pub enum Body {
     Code { text: String, lang: String },
     Image,
     Pdf(Box<PdfBody>),
-    Base(Box<BaseBody>),
     Vues(Box<crate::vuesbody::VuesBody>),
 }
 
-/// A `.base`: the state of its view (the tab shown, the table) and the line about the last write
-pub struct BaseBody {
-    state: BaseViewState,
-    message: Option<(String, std::time::Instant)>,
-    /// Vue (Render) or Source
-    mode: NoteMode,
-    path: PathBuf,
-    /// the text of the Source mode: kept while it holds typing that is not saved
-    source: Option<Source>,
-}
-
-/// The text of a `.base` in the Source mode. It is written only by the "Enregistrer" button, and only when the disk is
+/// The text of a `.vues` in the Source mode. It is written only by the "Enregistrer" button, and only when the disk is
 /// still what the typing started from
 pub(crate) struct Source {
     text: String,
@@ -50,8 +37,6 @@ pub(crate) struct Source {
     /// the text `errors` were computed for
     checked: String,
     errors: Vec<(usize, usize, String)>,
-    /// a `.vues` (its errors come from `vues::validate`), else a `.base`
-    vues: bool,
 }
 
 /// Lines for the status of the app, from the viewers that were dropped (a Source left with typing in it)
@@ -67,16 +52,8 @@ pub fn take_left_messages() -> Vec<String> {
     std::mem::take(&mut *LEFT.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
-impl BaseBody {
-    /// The Source is left (the viewer closes, the app quits): typing that is not saved is written when the file reads
-    /// back as a base and the disk is what it started from; else it goes to a file next to the base that is NOT a
-    /// `.base` (a broken base must not land in the vault as one). Says what happened
-    fn leave(&mut self) -> Option<String> {
-        leave_source(&mut self.source, &self.path)
-    }
-}
-
-/// What `BaseBody::leave` does, for a `.base` or a `.vues`
+/// The Source of a `.vues` is left (the viewer closes, the app quits): typing that is not saved is written when the file reads
+/// back as a `.vues` and the disk is what it started from; else it goes to a file next to it that is NOT a `.vues`. Says what happened
 pub(crate) fn leave_source(source: &mut Option<Source>, path: &Path) -> Option<String> {
     {
         let src = source.take().filter(|s| s.dirty())?;
@@ -104,14 +81,6 @@ pub(crate) fn leave_source(source: &mut Option<Source>, path: &Path) -> Option<S
     }
 }
 
-impl Drop for BaseBody {
-    fn drop(&mut self) {
-        if let Some(line) = self.leave() {
-            LEFT.lock().unwrap_or_else(|e| e.into_inner()).push(line);
-        }
-    }
-}
-
 const CONFLICT: &str = "le fichier a changé sur le disque";
 const MAX_ERRORS: usize = 6;
 
@@ -119,17 +88,12 @@ impl Source {
     pub(crate) fn open(path: &Path) -> Option<Source> {
         let raw = std::fs::read_to_string(path).ok()?;
         let text = raw.replace("\r\n", "\n");
-        let vues = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("vues"));
-        Some(Source { crlf: raw.contains("\r\n"), disk: text.clone(), text, conflict: false, checked: String::new(), errors: Vec::new(), vues })
+        Some(Source { crlf: raw.contains("\r\n"), disk: text.clone(), text, conflict: false, checked: String::new(), errors: Vec::new() })
     }
 
-    /// The errors of the text as its kind of file reads it: (line, column, message)
+    /// The errors of the text as a `.vues` reads it: (line, column, message)
     fn validate(&self) -> Vec<(usize, usize, String)> {
-        if self.vues {
-            pyegui_core::vues::validate(&self.text).into_iter().map(|e| (e.line, e.col, e.message)).collect()
-        } else {
-            pyegui_core::base_edit::validate(&self.text).into_iter().map(|e| (e.line, e.col, e.message)).collect()
-        }
+        pyegui_core::vues::validate(&self.text).into_iter().map(|e| (e.line, e.col, e.message)).collect()
     }
 
     pub(crate) fn dirty(&self) -> bool {
@@ -212,7 +176,7 @@ fn open_pdf(path: &Path) -> Arc<Mutex<PdfDocument>> {
 /// True when the viewer shows this kind of file (PDF, image, markdown, text)
 pub fn can_view(path: &Path) -> bool {
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    path.is_file() && (ext == "pdf" || matches!(ext.as_str(), "md" | "markdown" | "base" | "vues") || model::is_image(path) || model::is_text(path))
+    path.is_file() && (ext == "pdf" || matches!(ext.as_str(), "md" | "markdown" | "vues") || model::is_image(path) || model::is_text(path))
 }
 
 impl Viewer {
@@ -232,8 +196,6 @@ impl Viewer {
                 outline_open: false,
                 outline: None,
             }))
-        } else if ext == "base" {
-            Body::Base(Box::new(BaseBody { state: BaseViewState::new(), message: None, mode: NoteMode::Render, path: path.to_path_buf(), source: None }))
         } else if ext == "vues" {
             Body::Vues(Box::new(crate::vuesbody::VuesBody::new(path)))
         } else if model::is_image(path) {
@@ -253,15 +215,14 @@ impl Viewer {
     pub fn note_mode(&self) -> Option<NoteMode> {
         match &self.body {
             Body::Markdown { mode, .. } => Some(self.requested.unwrap_or(*mode)),
-            Body::Base(b) => Some(self.requested.map_or(b.mode, |m| if m == NoteMode::Source { m } else { NoteMode::Render })),
             Body::Vues(v) => Some(self.requested.map_or(v.mode, |m| if m == NoteMode::Source { m } else { NoteMode::Render })),
             _ => None,
         }
     }
 
-    /// The viewer shows a `.base` or a `.vues`: two modes (Vue, Source)
+    /// The viewer shows a `.vues`: two modes (Vue, Source)
     pub fn is_base(&self) -> bool {
-        matches!(self.body, Body::Base(_) | Body::Vues(_))
+        matches!(self.body, Body::Vues(_))
     }
 
     /// The items selected in the view of a `.vues` (none for another file)
@@ -276,12 +237,10 @@ impl Viewer {
     pub fn view_state(&self) -> ViewState {
         let mode = match &self.body {
             Body::Markdown { mode, .. } => *mode,
-            Body::Base(b) => b.mode,
             Body::Vues(v) => v.mode,
             _ => NoteMode::Render,
         };
         let base_view = match &self.body {
-            Body::Base(b) => b.state.view,
             Body::Vues(v) => v.state.view,
             _ => 0,
         };
@@ -292,13 +251,6 @@ impl Viewer {
     pub fn restore(&mut self, view: &ViewState) {
         self.set_scroll = Some(view.scroll);
         self.scroll = view.scroll;
-        if let Body::Base(b) = &mut self.body {
-            b.state.view = view.base_view;
-            b.mode = if view.mode == NoteMode::Source { NoteMode::Source } else { NoteMode::Render };
-            if b.mode == NoteMode::Source {
-                b.source = Source::open(&self.path);
-            }
-        }
         if let Body::Vues(v) = &mut self.body {
             v.state.view = view.base_view;
             v.mode = if view.mode == NoteMode::Source { NoteMode::Source } else { NoteMode::Render };
@@ -328,10 +280,6 @@ impl Viewer {
                 notes.say(line);
                 true
             }
-            Body::Base(b) => {
-                b.message = Some((line, std::time::Instant::now()));
-                true
-            }
             Body::Vues(v) => {
                 v.message = Some((line, std::time::Instant::now()));
                 true
@@ -344,11 +292,6 @@ impl Viewer {
     pub fn finish(&mut self) {
         match &mut self.body {
             Body::Markdown { notes, .. } => notes.finish(),
-            Body::Base(b) => {
-                if let Some(line) = b.leave() {
-                    LEFT.lock().unwrap_or_else(|e| e.into_inner()).push(line);
-                }
-            }
             Body::Vues(v) => {
                 if let Some(line) = v.leave() {
                     LEFT.lock().unwrap_or_else(|e| e.into_inner()).push(line);
@@ -373,14 +316,6 @@ impl Viewer {
                 p.doc = new;
                 p.outline = None;
             }
-            // the view reads the base and the notes again by itself; the Source shows the disk unless it holds typing
-            Body::Base(b) => {
-                if b.source.as_ref().is_some_and(|s| !s.dirty()) {
-                    if let Some(s) = b.source.as_mut() {
-                        s.reload(&self.path);
-                    }
-                }
-            }
             Body::Vues(v) => v.reload(),
             Body::Image => {}
         }
@@ -402,23 +337,6 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
     match (viewer.requested.take(), &mut viewer.body) {
         (Some(wanted), Body::Markdown { mode, .. }) => *mode = wanted,
         (Some(wanted), Body::Vues(v)) => v.set_mode(wanted),
-        (Some(wanted), Body::Base(b)) => {
-            let wanted = if wanted == NoteMode::Source { NoteMode::Source } else { NoteMode::Render };
-            if wanted != b.mode {
-                b.mode = wanted;
-                if wanted == NoteMode::Source {
-                    if b.source.is_none() {
-                        b.source = Source::open(&viewer.path);
-                    }
-                } else {
-                    // back to the view: typing that is not saved stays in the Source; the view reads the disk
-                    if b.source.as_ref().is_some_and(|s| !s.dirty()) {
-                        b.source = None;
-                    }
-                    b.state.invalidate();
-                }
-            }
-        }
         _ => {}
     }
     ui.horizontal_wrapped(|ui| {
@@ -464,13 +382,13 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
                     notes.conflict_ui(ui, text); // the choice is offered in the Rendu mode too
                 }
                 if *mode == NoteMode::Edit {
-                    notes.edit_body(ui, text);
+                    notes.edit_body(ui, text, core, &mut out.opens);
                 } else {
                     let mut body_options = NoteBodyOptions::new(format!("reader {}", path.display()));
                     body_options.markdown = options;
                     body_options.max_depth = crate::sheets::try_number("note_embed_depth", dark).unwrap_or(5.0) as usize;
                     body_options.refresh = std::time::Duration::from_secs_f32(crate::sheets::try_number("note_embed_refresh", dark).unwrap_or(1.0));
-                    body_options.base_label = "Base".into();
+                    body_options.vues_label = "Vues".into();
                     body_options.missing_text = "Introuvable".into();
                     body_options.circular_text = "Intégration circulaire".into();
                     body_options.too_deep_text = "Intégration trop profonde".into();
@@ -480,13 +398,7 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
                         area = area.vertical_scroll_offset(y);
                     }
                     let result = area.show(ui, |ui| {
-                        notelinks::with_index(&path, core, dark, |index| {
-                            let out = note_view::note_body(ui, &mut notes.body_state, &shown, &path, index, &body_options);
-                            if index.truncated() {
-                                ui.label(RichText::new(format!("Index tronqué : seuls les {} premiers fichiers sont connus", thousands(pyegui_core::embed::MAX_SCAN_ENTRIES))).weak());
-                            }
-                            out
-                        })
+                        notelinks::with_index(&path, core, dark, |index| note_view::note_body(ui, &mut notes.body_state, &shown, &path, index, &body_options))
                     });
                     scroll = result.state.clamped_offset().y;
                     out.opens = result.inner.opens;
@@ -500,7 +412,6 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
             });
         }
         Body::Pdf(p) => pdf_body(ui, p),
-        Body::Base(b) => base_body(ui, b, &path, core, &mut out),
         Body::Vues(v) => {
             crate::vuesbody::show(v, ui, &mut out.opens);
             out.db_written = std::mem::take(&mut v.written);
@@ -513,138 +424,7 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
     out
 }
 
-/// The texts of the view of a base
-fn base_texts() -> BaseTexts {
-    BaseTexts {
-        loading: "Lecture des notes…".into(),
-        no_rows: "Aucune note ne correspond".into(),
-        foreign_view: "Vue de type {kind}, affichée en tableau".into(),
-        empty_group: "(vide)".into(),
-        count: "{n} notes".into(),
-        excluded: "{n} notes écartées par un filtre en erreur".into(),
-        properties: "Propriétés".into(),
-        sort: "Trier".into(),
-        group: "Grouper".into(),
-        filters: "Filtres".into(),
-        formulas: "Formules".into(),
-        view_options: "Vue".into(),
-        new_note: "Nouvelle note".into(),
-        new_note_hint: "Nom de la note".into(),
-        invalid_note_name: "Nom de note invalide".into(),
-        create: "Créer".into(),
-        cancel: "Annuler".into(),
-        add: "Ajouter".into(),
-        remove: "Retirer".into(),
-        hide: "Masquer".into(),
-        add_property: "Ajouter une propriété".into(),
-        add_sort: "Ajouter un tri".into(),
-        ascending: "Croissant".into(),
-        descending: "Décroissant".into(),
-        none: "Aucun".into(),
-        all_of: "Toutes les conditions".into(),
-        any_of: "Au moins une condition".into(),
-        none_of: "Aucune des conditions".into(),
-        condition_hint: "Expression, ex. status == \"todo\"".into(),
-        add_condition: "Ajouter une condition".into(),
-        add_group: "Ajouter un groupe".into(),
-        view_filters: "Filtres de cette vue".into(),
-        global_filters: "Filtres de toutes les vues".into(),
-        show_column: "Afficher la colonne".into(),
-        invalid_name: "Nom invalide".into(),
-        name_exists: "Ce nom existe déjà".into(),
-        delete_formula: "Supprimer la formule".into(),
-        add_formula: "Ajouter une formule".into(),
-        formula_name_hint: "Nom".into(),
-        formula_expr_hint: "Formule".into(),
-        preview_busy: "Calcul…".into(),
-        view_name: "Nom de la vue".into(),
-        view_type: "Type".into(),
-        type_table: "Tableau".into(),
-        type_cards: "Cartes".into(),
-        type_list: "Liste".into(),
-        limit: "Limite".into(),
-        no_limit: "Sans limite".into(),
-        duplicate: "Dupliquer".into(),
-        copy_suffix: " (copie)".into(),
-        new_view: "Nouvelle vue".into(),
-        new_view_name: "Vue".into(),
-        delete_view: "Supprimer la vue".into(),
-        confirm_delete: "Supprimer ?".into(),
-        add_item_hint: "Ajouter…".into(),
-        remove_item: "Retirer".into(),
-    }
-}
-
-/// A base: the view of the core, then each cell edited is written to its note (`basewrite`), only when the person
-/// edited it; what is refused or fails is said in a line above the view
-fn base_body(ui: &mut egui::Ui, b: &mut BaseBody, path: &Path, core: &Arc<Mutex<Core>>, out: &mut Shown) {
-    let dark = ui.visuals().dark_mode;
-    if b.mode == NoteMode::Source && b.source.is_none() {
-        b.source = Source::open(path);
-    }
-    if b.mode == NoteMode::Source && b.source.is_some() {
-        source_body(ui, b, path);
-        return;
-    }
-    if let Some((line, since)) = &b.message {
-        if since.elapsed().as_secs_f32() < MESSAGE_SECONDS {
-            ui.label(RichText::new(line).color(crate::app::ERROR_COLOR));
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
-        } else {
-            b.message = None;
-        }
-    }
-    let mut options = BaseViewOptions::new(format!("base {}", path.display()));
-    options.texts = base_texts();
-    let result = notelinks::with_index(path, core, dark, |index| base_view::base_view(ui, &mut b.state, path, None, index, &options));
-    out.opens = result.opens;
-    let mut lines = Vec::new();
-    for rejected in &result.rejected {
-        lines.push(format!("Valeur refusée pour « {} » : {}", rejected.key, rejected.reason));
-    }
-    // a cell edited is written at once; the state is invalidated only after a write that succeeded
-    let mut written = false;
-    for change in &result.changes {
-        match crate::basewrite::write_change(change) {
-            Ok(_) => written = true,
-            Err(line) => lines.push(line),
-        }
-    }
-    // the configuration edited in the view: one write for the edits of the frame, the view shows the disk after it
-    if !result.config.is_empty() {
-        if let Err(line) = crate::basewrite::write_config(path, &result.config) {
-            lines.push(line);
-            b.state.drop_overlay(); // the view shows the disk, not the edit that was refused
-        }
-        written = true;
-    }
-    if let Some(request) = &result.create {
-        match crate::basewrite::create_note(request) {
-            Ok(file) => {
-                notelinks::refresh(path, core);
-                out.opens.push(OpenRequest { path: Some(file), name: request.name.clone(), heading: None, block: None });
-                written = true;
-            }
-            Err(line) => lines.push(line),
-        }
-    }
-    if written {
-        b.state.invalidate();
-    }
-    if !lines.is_empty() {
-        b.message = Some((lines.join(" ; "), std::time::Instant::now()));
-    }
-}
-
-/// The Source mode of a base: the text in a code editor, "Enregistrer", the choice after a conflict, and the errors
-/// of the file under the editor (`Ligne {line}, col {col} : {message}`, six at most)
-fn source_body(ui: &mut egui::Ui, b: &mut BaseBody, path: &Path) {
-    if source_ui(ui, &mut b.source, &mut b.message, path) {
-        b.state.invalidate(); // the view shows what was saved
-    }
-}
-
-/// The Source mode of a `.base` or of a `.vues`. True when the text was saved (the view has to read it again)
+/// The Source mode of a `.vues`. True when the text was saved (the view has to read it again)
 pub(crate) fn source_ui(ui: &mut egui::Ui, source: &mut Option<Source>, message: &mut Option<(String, std::time::Instant)>, path: &Path) -> bool {
     let mut saved = false;
     let Some(src) = source.as_mut() else { return false };
@@ -874,28 +654,15 @@ fn pdf_bar(ui: &mut egui::Ui, p: &mut PdfBody) {
     }
 }
 
-/// 20000 as "20 000"
-fn thousands(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push('\u{202f}');
-        }
-        out.push(c);
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn the_source_of_a_base_is_saved_only_over_the_disk_it_started_from_and_keeps_crlf() {
+    fn the_source_of_a_vues_is_saved_only_over_the_disk_it_started_from_and_keeps_crlf() {
         let dir = std::env::temp_dir().join(format!("finder-source-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("a.base");
+        let path = dir.join("a.vues");
         std::fs::write(&path, "views:\r\n  - type: table\r\n").unwrap();
         let mut src = Source::open(&path).unwrap();
         src.text.push_str("    name: T\n");
@@ -912,47 +679,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    fn body(path: &Path) -> BaseBody {
-        BaseBody { state: BaseViewState::new(), message: None, mode: NoteMode::Source, path: path.to_path_buf(), source: Source::open(path) }
-    }
-
-    #[test]
-    fn typing_left_in_the_source_is_saved_when_it_reads_back_else_kept_beside_and_never_as_a_base() {
-        let dir = std::env::temp_dir().join(format!("finder-leave-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("a.base");
-        std::fs::write(&path, "views:\n  - type: table\n").unwrap();
-        // a text that reads back as a base: written
-        let mut b = body(&path);
-        b.source.as_mut().unwrap().text.push_str("    name: T\n");
-        assert!(b.leave().unwrap().contains("enregistré"));
-        assert!(std::fs::read_to_string(&path).unwrap().ends_with("name: T\n"));
-        // a broken text: the file is not touched, the text goes to a file that is not a .base
-        let before = std::fs::read_to_string(&path).unwrap();
-        let mut b = body(&path);
-        b.source.as_mut().unwrap().text = "views: [unclosed\n".into();
-        let line = b.leave().unwrap();
-        assert!(line.contains("gardée"), "{line}");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
-        let kept: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n != "a.base").collect();
-        assert_eq!(kept.len(), 1);
-        assert!(kept[0].ends_with(".txt") && !kept[0].ends_with(".base"), "{kept:?}");
-        // the disk changed under valid typing: kept beside, the disk is not written over
-        let mut b = body(&path);
-        b.source.as_mut().unwrap().text.push_str("    limit: 3\n");
-        std::fs::write(&path, "views: []\n").unwrap();
-        assert!(b.leave().unwrap().contains("gardée"));
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "views: []\n");
-        // nothing typed: nothing said; dropped with typing: the line goes to the status
-        let mut b = body(&path);
-        assert!(b.leave().is_none());
-        let mut b = body(&path);
-        b.source.as_mut().unwrap().text = "views: [bad".into();
-        drop(b);
-        assert!(take_left_messages().iter().any(|l| l.contains("gardée")));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
     #[test]
     fn a_vues_source_is_never_written_over_a_moved_disk_and_a_draft_is_never_named_vues() {
         let dir = std::env::temp_dir().join(format!("finder-vues-source-{}", std::process::id()));
@@ -960,7 +686,6 @@ mod tests {
         let path = dir.join("v.vues");
         std::fs::write(&path, "version: 1\nviews: []\n").unwrap();
         let mut src = Source::open(&path).unwrap();
-        assert!(src.vues);
         src.text.push_str("# a\n");
         std::fs::write(&path, "version: 1\n# moved\n").unwrap();
         assert!(src.save(&path, false).is_err() && src.conflict);
@@ -985,12 +710,12 @@ mod tests {
     fn finishing_a_viewer_with_a_source_that_is_not_saved_writes_or_keeps_it_as_on_quit() {
         let dir = std::env::temp_dir().join(format!("finder-exit-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("a.base");
+        let path = dir.join("a.vues");
         std::fs::write(&path, "views: []\n").unwrap();
-        let mut viewer = Viewer { path: path.clone(), body: Body::Base(Box::new(body(&path))), scroll: 0.0, set_scroll: None, requested: None };
-        if let Body::Base(b) = &mut viewer.body {
-            b.source.as_mut().unwrap().text = "views: [bad".into();
-        }
+        let mut body = crate::vuesbody::VuesBody::new(&path);
+        body.set_mode(NoteMode::Source);
+        body.source.as_mut().unwrap().text = "views: [bad".into();
+        let mut viewer = Viewer { path: path.clone(), body: Body::Vues(Box::new(body)), scroll: 0.0, set_scroll: None, requested: None };
         let _ = take_left_messages();
         viewer.finish(); // what `on_exit` calls through `finish_notes`
         assert!(take_left_messages().iter().any(|l| l.contains("gardée")));

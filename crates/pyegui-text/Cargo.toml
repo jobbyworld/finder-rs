@@ -12,7 +12,7 @@ pyegui-style = { path = "../pyegui-style" }
 egui = "0.38.0"
 egui_extras = { version = "0.38.0", features = ["all_loaders", "datepicker", "serde"] }
 egui_commonmark = "0.27.0"  # still used by markdown_to_pdf
-egui-md = { git = "https://github.com/jobbyworld/egui-md", rev = "69b7dbb18f3b40f53bcb4c44ed490a3c3b96e308" }
+egui-md = { git = "https://github.com/jobbyworld/egui-md", rev = "77db802c1f12e78fa1313e2400a1e5f790e57f11" }
 mermaid-svg = "0.7"
 pulldown-cmark = { version = "0.13", default-features = false }
 usvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }

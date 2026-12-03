@@ -52,17 +52,14 @@ THEMES = [
      "change (comments, order, line endings and body stay as they are), `note_properties` draws the folding "
      "Properties block above the text and returns the changes to give to `frontmatter_write`. "
      "The types of the properties come from `.obsidian/types.json` of the vault. "
-     "The sub documents of Obsidian are read only: `VaultIndex` finds a file by its name as Obsidian does, "
+     "The sub documents of Obsidian are read only: `LinkIndex` resolves a name to a file (the app answers, from its database; `link_pick` ranks the candidates as Obsidian does), "
      "`embeds_parse` and `wikilinks_parse` find the `![[...]]` and `[[...]]`, `note_extract` cuts a section or a block, "
      "`note_body` draws the body of a note with its embeds in boxes (a note, a section, a block, an image, a PDF as a link, "
-     "a base as a table of its views) and returns what was clicked, and `body_with_front` puts an edited body back under the "
-     "properties of the note. The Bases of Obsidian (`.base` files): `BaseView` and `base_view` draw one (tabs of its views, "
-     "a table with the groups, cards or a list; the filters, the formulas and the sort of the file; an edited cell is "
-     "returned, never written), `base_parse` reads the file and `base_eval` evaluates one formula, for scripts. The toolbar of `base_view` edits the base itself (columns, sort, group, filters, formulas, views): it returns the edits and `base_apply` writes them into the text of the file, line by line; `base_validate` lists the errors of a text with their line, for a Source mode.",
+     "a `.vues` as a box) and returns what was clicked, and `body_with_front` puts an edited body back under the "
+     "properties of the note. The views of the database are the `.vues` files, see [vues.md](vues.md).",
      ["frontmatter_split", "frontmatter_read", "frontmatter_write", "frontmatter_types", "frontmatter_types_set",
       "frontmatter_vault", "NoteProperties", "note_properties",
-      "VaultIndex", "embeds_parse", "wikilinks_parse", "note_extract", "note_body", "body_with_front", "sanitize_note_name",
-      "BaseView", "base_view", "base_parse", "base_eval", "base_apply", "base_validate"]),
+      "LinkIndex", "link_pick", "embeds_parse", "wikilinks_parse", "note_extract", "note_body", "body_with_front", "sanitize_note_name"]),
     ("layout", "Layout, sizes and scrolling",
      "Update functions can be nested: a function given to `horizontal`, `group`, `frame`... "
      "draws in a child ui with its own layout and style. Panels must be added before any other "

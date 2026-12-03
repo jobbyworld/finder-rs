@@ -1,5 +1,5 @@
 //! The sub documents of Obsidian (`![[note]]`, read only) and the view of the body of a note, see
-//! `pyegui_core::embed` and `pyegui_core::note_view`: `VaultIndex`, `embeds_parse`, `wikilinks_parse`,
+//! `pyegui_core::embed` and `pyegui_core::note_view`: `LinkIndex`, `link_pick`, `embeds_parse`, `wikilinks_parse`,
 //! `note_extract`, `note_body` and `body_with_front`.
 
 use std::collections::HashMap;
@@ -15,118 +15,105 @@ use pyo3::types::{PyDict, PyList};
 
 use crate::{current_ui, kwarg, UI};
 
-/// The files of a vault by name, to find what a link or an embed of a note points at, as Obsidian does: the name
-/// without folder, extension or case (and without accents), a folder allowed (``dossier/note``), the nearest to the
-/// note when two files have one name. Create it once, outside the update function, and give it to `note_body`.
+/// Where the links and the embeds of a note are resolved: it asks a function of the app, which answers from its own
+/// database (the Finder reads the table ``files`` of its SQLite file; nothing walks the disk). Create it once, outside
+/// the update function, and give it to `note_body`.
 ///
 /// Args:
-///     root (str | None): the folder of the vault, walked at once (the folders that start with a dot are
-///         not). Without it the index is empty until `scan`
+///     resolve (Callable[[str, str | None], str | None]): ``resolve(name, from_path)`` gives the path of the file a
+///         link `name` of the note `from_path` points at, or None. The name is as written (``Note``, ``dossier/Note``,
+///         ``photo.png``); `link_pick` ranks the candidates the way Obsidian does
 ///
 /// Attributes (read only):
-///     root (str | None): the folder walked
-///
-///     is_vault (bool): the root has a ``.obsidian`` folder. A vault is walked down (16 folders, 20000 files); any
-///         other folder is not: only its own files are indexed (give the folder of the note)
-///
-///     truncated (bool): the 20000 files were reached, some files are missing
-///
-///     generation (int): changes at each scan
+///     generation (int): changes at each `invalidate`
 ///
 /// Methods:
-///     scan(root): walks a folder and builds the index again
-///
-///     refresh(min_interval=None): walks the root again (after a file was added, renamed or removed); with
-///         ``min_interval`` (seconds) it does nothing if the last walk is more recent. Returns True if it walked
-///         (what was resolved is read again only if the list of files changed)
-///
 ///     resolve(name, from_path=None): the path of the file `name` points at, or None
 ///
-///     files(): the paths of all the files
+///     invalidate(): the files changed: what was resolved is read again at the next frame
 ///
 /// Example::
 ///
-///     vault = VaultIndex("/Users/me/Vault")
-///     vault.resolve("Mon projet", "/Users/me/Vault/Notes/a.md")
+///     index = LinkIndex(lambda name, source: store.link(name, source))
+///     index.resolve("Mon projet", "/Users/me/Notes/a.md")
 #[pyclass]
-pub(crate) struct VaultIndex {
-    index: embed::VaultIndex,
+pub(crate) struct LinkIndex {
+    resolve: Py<PyAny>,
+    generation: u64,
     states: HashMap<String, NoteBodyState>,
 }
 
-impl VaultIndex {
-    /// The index of the core, for the functions of the other modules that read the vault
-    pub(crate) fn core(&self) -> &embed::VaultIndex {
-        &self.index
+/// The index of the core that asks the function of the app
+struct PyIndex<'a, 'py> {
+    py: Python<'py>,
+    resolve: &'a Py<PyAny>,
+    generation: u64,
+}
+
+impl embed::LinkIndex for PyIndex<'_, '_> {
+    fn resolve(&self, name: &str, from: Option<&Path>) -> Option<PathBuf> {
+        let from = from.map(|p| p.to_string_lossy().into_owned());
+        match self.resolve.call1(self.py, (name, from)) {
+            Ok(found) => found.extract::<Option<String>>(self.py).ok().flatten().map(PathBuf::from),
+            Err(error) => {
+                error.print(self.py);
+                None
+            }
+        }
+    }
+
+    fn generation(&self) -> u64 {
+        self.generation
     }
 }
 
 #[pymethods]
-impl VaultIndex {
+impl LinkIndex {
     #[new]
-    #[pyo3(signature = (root=None))]
-    fn new(root: Option<&str>) -> Self {
-        let index = match root {
-            Some(r) => embed::VaultIndex::scan(Path::new(r)),
-            None => embed::VaultIndex::new(),
-        };
-        VaultIndex { index, states: HashMap::new() }
-    }
-
-    fn scan(&mut self, root: &str) {
-        self.index.set_root(Path::new(root));
-        self.states.values_mut().for_each(|s| s.invalidate());
-    }
-
-    #[pyo3(signature = (min_interval=None))]
-    fn refresh(&mut self, min_interval: Option<f64>) -> PyResult<bool> {
-        let before = self.index.generation();
-        let walked = match min_interval {
-            Some(s) if s.is_finite() && s >= 0.0 => self.index.refresh_throttled(Duration::from_secs_f64(s)),
-            Some(_) => return Err(PyValueError::new_err("min_interval must be a number of seconds, 0 or more")),
-            None => {
-                self.index.refresh();
-                true
-            }
-        };
-        if self.index.generation() != before {
-            self.states.values_mut().for_each(|s| s.invalidate());
-        }
-        Ok(walked)
-    }
-
-    #[getter]
-    fn truncated(&self) -> bool {
-        self.index.truncated()
-    }
-
-    #[getter]
-    fn is_vault(&self) -> bool {
-        self.index.is_vault()
+    fn new(resolve: Py<PyAny>) -> Self {
+        LinkIndex { resolve, generation: 1, states: HashMap::new() }
     }
 
     #[pyo3(signature = (name, from_path=None))]
-    fn resolve(&self, name: &str, from_path: Option<&str>) -> Option<String> {
-        self.index.resolve(name, from_path.map(Path::new)).map(|p| p.to_string_lossy().into_owned())
+    fn resolve(&self, py: Python<'_>, name: &str, from_path: Option<&str>) -> PyResult<Option<String>> {
+        self.resolve.call1(py, (name, from_path))?.extract(py)
     }
 
-    fn files(&self) -> Vec<String> {
-        self.index.files().iter().map(|p| p.to_string_lossy().into_owned()).collect()
-    }
-
-    #[getter]
-    fn root(&self) -> Option<String> {
-        self.index.root().map(|p| p.to_string_lossy().into_owned())
+    fn invalidate(&mut self) {
+        self.generation += 1;
+        self.states.values_mut().for_each(|s| s.invalidate());
     }
 
     #[getter]
     fn generation(&self) -> u64 {
-        self.index.generation()
+        self.generation
     }
+}
 
-    fn __len__(&self) -> usize {
-        self.index.len()
-    }
+/// Of the candidates found for a link, the file it points at: the files whose name is `name` (a note also without its
+/// ``.md``, case and accents do not count), or whose path ends with ``dossier/name``; of several, the nearest to the
+/// note `from_path` (the most folders in common, then the shortest path). For the ``resolve`` function of a
+/// `LinkIndex` that asks a database for the files of that name.
+///
+/// Args:
+///     candidates (list[str]): the paths found
+///
+///     name (str): the target of the link
+///
+///     from_path (str | None): the note that holds the link
+///
+/// Returns:
+///     str | None: the path, None if no candidate is that name
+///
+/// Example::
+///
+///     rows = db.execute("SELECT path FROM files WHERE name = ? COLLATE NOCASE", (name,))
+///     link_pick([r[0] for r in rows], name, source)
+#[pyfunction]
+#[pyo3(signature = (candidates, name, from_path=None))]
+fn link_pick(candidates: Vec<String>, name: &str, from_path: Option<&str>) -> Option<String> {
+    let all: Vec<PathBuf> = candidates.into_iter().map(PathBuf::from).collect();
+    embed::nearest(embed::candidates(all.iter(), name), from_path.map(Path::new)).map(|p| p.to_string_lossy().into_owned())
 }
 
 fn target_dict<'py>(py: Python<'py>, t: &embed::Target) -> PyResult<Bound<'py, PyDict>> {
@@ -288,12 +275,12 @@ fn body_with_front(original: &str, new_body: &str) -> String {
 /// each embed ``![[...]]`` in a box with a title that opens its source: a note (or a section ``![[note#Title]]``, or
 /// a block ``![[note#^id]]``) drawn as markdown, with its own embeds up to a depth of 5 (a cycle gives a box
 /// "Circular embed", a missing target a box "Not found"), an image (``![[img.png|300]]`` sets its width), a PDF as a
-/// link to the file (it is not drawn), a ``.base`` as a box "Base: name" that holds its table (`base_view`, read only: no cell is edited in an embed; ``this`` in its formulas is the note).
+/// link to the file (it is not drawn), a ``.vues`` as a box "Vues: name" with a link to the file.
 ///
 /// It edits and writes nothing. Edit the body with a multiline field and write it with `body_with_front`.
 ///
 /// Args:
-///     index (VaultIndex): the files of the vault (keeps what was resolved between frames, per ``id``)
+///     index (LinkIndex): finds the targets of the links and of the embeds (keeps what was resolved between frames, per ``id``)
 ///
 ///     text (str): the text of the note (the whole file: the properties are not drawn)
 ///
@@ -310,7 +297,7 @@ fn body_with_front(original: &str, new_body: &str) -> String {
 ///
 ///     max_image_width (int), max_width (float), mermaid_theme (str): as for `markdown`
 ///
-///     base_label (str), missing_text (str), circular_text (str), too_deep_text (str): the texts, to translate
+///     vues_label (str), missing_text (str), circular_text (str), too_deep_text (str): the texts, to translate
 ///
 /// Returns:
 ///     list[tuple]: what was clicked in this frame: ``("open", path, anchor)`` (a note or a file to open: the title
@@ -320,15 +307,15 @@ fn body_with_front(original: &str, new_body: &str) -> String {
 ///
 /// Example::
 ///
-///     vault = VaultIndex(vault_dir)
+///     index = LinkIndex(lambda name, source: store.link(name, source))
 ///
 ///     def update_func(ctx):
-///         for kind, target, anchor in note_body(vault, text, path):
+///         for kind, target, anchor in note_body(index, text, path):
 ///             if kind == "open":
 ///                 open_note(target, anchor)
 #[pyfunction]
 #[pyo3(signature = (index, text, path, **kwargs))]
-unsafe fn note_body(py: Python<'_>, index: &Bound<'_, VaultIndex>, text: &str, path: &str, kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<Py<PyList>> {
+unsafe fn note_body(py: Python<'_>, index: &Bound<'_, LinkIndex>, text: &str, path: &str, kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<Py<PyList>> {
     let ui = current_ui(&UI)?;
     let id = kwarg::<String>(kwargs, "id")?.unwrap_or_else(|| "body".to_owned());
     let mut o = NoteBodyOptions::new(id.clone());
@@ -356,15 +343,16 @@ unsafe fn note_body(py: Python<'_>, index: &Bound<'_, VaultIndex>, text: &str, p
             }
         };
     }
-    label!(base_label);
+    label!(vues_label);
     label!(missing_text);
     label!(circular_text);
     label!(too_deep_text);
     let output = {
         let mut guard = index.borrow_mut();
-        let v = &mut *guard;
-        let state = v.states.entry(id).or_default();
-        pyegui_core::note_view::note_body(ui, state, text, &PathBuf::from(path), &v.index, &o)
+        let LinkIndex { resolve, generation, states } = &mut *guard;
+        let state = states.entry(id).or_default();
+        let links = PyIndex { py, resolve, generation: *generation };
+        pyegui_core::note_view::note_body(ui, state, text, &PathBuf::from(path), &links, &o)
     };
     let out = PyList::empty(py);
     for open in output.opens {
@@ -381,7 +369,8 @@ unsafe fn note_body(py: Python<'_>, index: &Bound<'_, VaultIndex>, text: &str, p
 }
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<VaultIndex>()?;
+    m.add_class::<LinkIndex>()?;
+    m.add_function(wrap_pyfunction!(link_pick, m)?)?;
     m.add_function(wrap_pyfunction!(embeds_parse, m)?)?;
     m.add_function(wrap_pyfunction!(wikilinks_parse, m)?)?;
     m.add_function(wrap_pyfunction!(note_extract, m)?)?;

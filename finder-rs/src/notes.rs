@@ -12,13 +12,15 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::cell::RefCell;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32};
 use pyegui_core::embed::body_with_front;
 use pyegui_core::frontmatter::{self, PropType, Value};
-use pyegui_core::note_view::NoteBodyState;
+use pyegui_core::note_view::{NoteBodyState, OpenRequest};
+use pyegui_core::watcher::Core;
 use pyegui_core::note_properties::{self, NoteChange, NotePropertiesOptions, NotePropertiesState};
 
 use crate::sheets;
@@ -30,12 +32,62 @@ const DEBOUNCE: f32 = 0.6;
 const GAP: f32 = 8.0;
 const SCAN_FILES: f32 = 300.0;
 const EDIT_GAP: f32 = 6.0;
-const EDIT_ROWS_MARGIN: f32 = 24.0;
-const EDIT_LINE: f32 = 15.0;
 const DANGER: Color32 = Color32::from_rgb(0xdc, 0x3c, 0x3c);
 
 /// The types chosen for notes that are in no vault: kept in memory (`loose_types` of finder.py)
 static LOOSE_TYPES: Mutex<Option<HashMap<String, PropType>>> = Mutex::new(None);
+
+/// What egui-md asks of the vault: does a note exist (the color of a link), the text of a note to embed
+struct VaultHost {
+    path: PathBuf,
+    core: Arc<Mutex<Core>>,
+    dark: bool,
+}
+
+impl egui_md::WikiHost for VaultHost {
+    fn exists(&self, target: &str) -> Option<bool> {
+        if target.is_empty() {
+            return Some(true); // `[[#Heading]]`: this note
+        }
+        Some(crate::notelinks::with_index(&self.path, &self.core, self.dark, |index| pyegui_core::embed::LinkIndex::resolve(index, target, Some(&self.path)).is_some()))
+    }
+}
+
+/// The notes read for the embeds, kept while their modification time is the same
+type EmbedCache = HashMap<PathBuf, (Option<std::time::SystemTime>, Option<String>)>;
+
+fn embed_text(host: &VaultHost, cache: &RefCell<EmbedCache>, name: &str) -> Option<String> {
+    let file = crate::notelinks::with_index(&host.path, &host.core, host.dark, |index| pyegui_core::embed::LinkIndex::resolve(index, name, Some(&host.path)))?;
+    let modified = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+    let mut cache = cache.borrow_mut();
+    match cache.get(&file) {
+        Some((when, text)) if *when == modified => text.clone(),
+        _ => {
+            let text = std::fs::read_to_string(&file).ok();
+            cache.insert(file, (modified, text.clone()));
+            text
+        }
+    }
+}
+
+/// The request to open what a `[[target#section]]` of egui-md points at
+fn open_request(path: &Path, core: &Arc<Mutex<Core>>, dark: bool, link: &str) -> OpenRequest {
+    let (name, section) = match link.split_once('#') {
+        Some((name, section)) => (name, Some(section)),
+        None => (link, None),
+    };
+    let (heading, block) = match section {
+        Some(s) if s.starts_with('^') => (None, Some(s[1..].to_owned())),
+        Some(s) if !s.is_empty() => (Some(s.to_owned()), None),
+        _ => (None, None),
+    };
+    let found = if name.is_empty() {
+        Some(path.to_owned())
+    } else {
+        crate::notelinks::with_index(path, core, dark, |index| pyegui_core::embed::LinkIndex::resolve(index, name, Some(path)))
+    };
+    OpenRequest { path: found, name: name.to_owned(), heading, block }
+}
 
 pub struct NoteEditor {
     path: PathBuf,
@@ -56,6 +108,9 @@ pub struct NoteEditor {
     /// the body field of the "Édition" mode, and what it held at the last frame
     edit_text: String,
     last: String,
+    /// the WYSIWYG editor of the body (egui-md) and the text it was last given or gave back
+    md: Option<egui_md::MarkdownEditor>,
+    md_text: String,
     /// the disk changed under the typing: the body waits for the person to choose
     conflict: bool,
     /// the embeds resolved for the body drawn
@@ -184,6 +239,8 @@ impl NoteEditor {
             base: String::new(),
             edit_text: String::new(),
             last: String::new(),
+            md: None,
+            md_text: String::new(),
             conflict: false,
             body_state: NoteBodyState::new(),
         }
@@ -370,6 +427,7 @@ impl NoteEditor {
 
     /// Enters the "Édition" mode: the body typed so far (if a change waits) or the one of the disk
     pub fn edit_start(&mut self, text: &str) {
+        self.md = None;
         if !self.conflict {
             self.base = norm(frontmatter::split(text).body); // a conflict keeps the base the typing started from
         }
@@ -379,6 +437,7 @@ impl NoteEditor {
 
     /// Leaves the "Édition" mode: the body typed goes to the file now
     pub fn edit_stop(&mut self, text: &mut String) {
+        self.md = None;
         self.flush(false, Some(text));
     }
 
@@ -393,7 +452,7 @@ impl NoteEditor {
 
     /// The multiline field of the body; what is typed is queued to be written, never written at once. `text` is the
     /// file as the disk has it
-    pub fn edit_body(&mut self, ui: &mut egui::Ui, text: &str) {
+    pub fn edit_body(&mut self, ui: &mut egui::Ui, text: &str, core: &Arc<Mutex<Core>>, opens: &mut Vec<OpenRequest>) {
         let dark = ui.visuals().dark_mode;
         let disk_body = norm(frontmatter::split(text).body);
         let typed = self.edit_text != self.base;
@@ -411,12 +470,49 @@ impl NoteEditor {
             self.conflict = false;
         }
         self.conflict_ui(ui, text);
-        let line = number("note_edit_line_height", EDIT_LINE, dark);
-        let margin = number("note_edit_rows_margin", EDIT_ROWS_MARGIN, dark);
-        let rows = (((ui.available_height() - margin) / line) as usize).max(6);
-        egui::ScrollArea::vertical().id_salt(("note-edit", &self.path)).auto_shrink([false, false]).show(ui, |ui| {
-            ui.add(egui::TextEdit::multiline(&mut self.edit_text).code_editor().desired_width(f32::INFINITY).desired_rows(rows));
-        });
+        // the body is edited by egui-md; the text it gives back goes through the same guarded queue
+        if self.md.is_none() {
+            let mut editor = egui_md::MarkdownEditor::new(&self.edit_text);
+            if let Some(dir) = self.path.parent() {
+                editor.set_base_dir(dir);
+            }
+            editor.set_document_path(self.path.clone());
+            // the links and the embeds of the vault: the same index as the Rendu mode
+            let host = |dark| VaultHost { path: self.path.clone(), core: core.clone(), dark };
+            editor.set_wikilink_host(host(dark));
+            let (resolver, cache) = (host(dark), RefCell::new(EmbedCache::new()));
+            editor.set_include_resolver(move |name| embed_text(&resolver, &cache, name));
+            self.md_text = self.edit_text.clone();
+            self.md = Some(editor);
+        }
+        let editor = self.md.as_mut().expect("the editor was just made");
+        if self.edit_text != self.md_text {
+            // the text changed outside the editor (a reload after a conflict, the checks): it is given again
+            editor.set_markdown(&self.edit_text);
+            self.md_text = self.edit_text.clone();
+        }
+        let out = editor.show(ui);
+        if let Some(link) = out.wikilink_clicked {
+            opens.push(open_request(&self.path, core, dark, &link));
+        }
+        if let Some(url) = out.link_clicked {
+            // `[text](url)` (a click in the editor): a relative link is a file next to the note, else the system opens it
+            if pyegui_core::note_view::is_relative_link(&url) {
+                let (file, anchor) = url.split_once('#').unwrap_or((&url, ""));
+                let file = file.split('?').next().unwrap_or("").replace("%20", " ");
+                let path = self.path.parent().map(|d| d.join(&file)).filter(|p| !file.is_empty() && p.exists());
+                let heading = (!anchor.is_empty()).then(|| anchor.replace('-', " "));
+                let path = path.or_else(|| file.is_empty().then(|| self.path.clone()));
+                opens.push(OpenRequest { path, name: file, heading, block: None });
+            } else {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(&url));
+            }
+        }
+        if out.changed {
+            let typed = norm(&editor.to_markdown());
+            self.md_text = typed.clone();
+            self.edit_text = typed;
+        }
         if self.edit_text != self.last {
             self.last = self.edit_text.clone();
             let new = self.edit_text.clone();

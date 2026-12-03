@@ -1,4 +1,26 @@
+
+
+
+
+
+
+
+
+
+
+
+
+# Sommaire
+
+[TOC]
+
 # Markdown: usage and examples
+
+
+
+
+
+
 
 This page is written by hand (the other files of this folder are generated from the docstrings, see
 [text.md](text.md) for the list of the keyword arguments of `markdown()`). It is also a test document:
@@ -135,6 +157,43 @@ markdown(TEXT, max_width=720, mermaid_width="full_width", table_width="full_widt
 flowchart LR
     A1[Parse] --> A2[Cut around the blocks] --> A3[Column parts] --> A4[Draw] --> A5[Wide parts] --> A6[Draw] --> A7[Done] --> A8[Next frame] --> A9[Again]
 ```
+
+## Links
+
+What `markdown()` and the notes of the Finders (Rendu and Édition modes) understand. A click follows a link, in Rendu
+and in Édition. In the Édition mode a link shows its source (`[text](target)`) while the cursor is in it, which is
+how it is edited: reach it with the arrow keys, or click it once the cursor is in it. The second column is the text to
+write, the third one is the same text outside a code span, so the link is alive: the notes it points at (`autre.md`)
+are in this folder.
+
+| Kind | Example | Live link | A click opens |
+|---|---|---|---|
+| Web link | `[egui](https://github.com/emilk/egui)` | [egui](https://github.com/emilk/egui) | the browser |
+| Bare address | `https://example.org` | https://example.org | the browser |
+| Mail | `[write](mailto:name@example.org)` | [write](mailto:name@example.org) | the mail application |
+| Note next to this one | `[autre](autre.md)` | [autre](autre.md) | the note in the viewer |
+| Heading of another note | `[part](autre.md#une-partie)` | [part](autre.md#une-partie) | the note, at the heading |
+| Heading of this note | `[links](#links)` | [links](#links) | this note, at the heading |
+| Wikilink | `[[autre]]` | [[autre]] | the note named `autre`, found by name (no folder, no extension) |
+| Wikilink with a label | `[[autre\|the label]]` | [[autre\|the label]] | the same, shown as `the label` |
+| Wikilink to a heading | `[[autre#Une partie]]` | [[autre#Une partie]] | the note, at the heading |
+| Wikilink to a block | `[[autre#^bloc]]` | [[autre#^bloc]] | the note, at the block |
+| Wikilink to this note | `[[#Links]]` | [[#Links]] | this note, at the heading |
+| File with its extension | `[[links-example.md]]` | [[links-example.md]] | the file |
+| Note that does not exist | `[[new idea]]` | [[new idea]] | asks "Créer la note" (never created without the answer) |
+| Several links in a cell | `[egui](https://egui.rs) and [[autre]]` | [egui](https://egui.rs) and [[autre]] | the browser, then the note |
+
+An embed is not a link but a box with the content: `![[autre]]` (a note), `![[autre#Une partie]]` (a section),
+`![[autre#^bloc]]` (a block), `![[photo.png]]` and `![alt](photo.png)` (an image).
+
+With `open_links=True` (default) `markdown()` opens the web links itself; with `open_links=False` it only returns
+the url, and the app decides. The notes of the Finders (`note_body`) always take the relative links and the
+wikilinks themselves and give only the web links to the browser.
+[[autre#Une partie]]
+
+
+
+
 
 ## Limits
 

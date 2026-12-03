@@ -57,7 +57,7 @@ pub use pyegui_notes::base;
 pub use pyegui_notes::base_config;
 pub use pyegui_notes::base_edit;
 pub use pyegui_notes::base_expr;
-pub use pyegui_notes::base_view;
+pub use pyegui_notes::toolbar_texts;
 pub use pyegui_notes::embed;
 pub use pyegui_notes::frontmatter;
 pub use pyegui_notes::meta;
