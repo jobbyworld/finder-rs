@@ -165,7 +165,7 @@ impl Context {
         colors.set_item("window", hex(v.window_fill))?;
         colors.set_item("text_edit_bg", hex(v.extreme_bg_color))?;
         colors.set_item("striped_bg", hex(v.faint_bg_color))?;
-        colors.set_item("code_bg", hex(v.code_bg_color))?;
+        colors.set_item("code_bg", hex(v.code.bg_color))?;
         colors.set_item("text", hex(v.widgets.noninteractive.fg_stroke.color))?;
         colors.set_item("strong_text", hex(v.strong_text_color()))?;
         colors.set_item("weak_text", hex(v.weak_text_color()))?;

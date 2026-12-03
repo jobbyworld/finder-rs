@@ -12,14 +12,14 @@ pyegui-style = { path = "../pyegui-style" }
 pyegui-widgets = { path = "../pyegui-widgets" }
 pyegui-files = { path = "../pyegui-files" }
 pyegui-text = { path = "../pyegui-text", default-features = false }
-egui = "0.37.0"
-egui_extras = { version = "0.37.0", features = ["all_loaders", "datepicker", "serde"] }
+egui = "0.38.0"
+egui_extras = { version = "0.38.0", features = ["all_loaders", "datepicker", "serde"] }
 chrono = "0.4.45"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 yaml-rust2 = "0.11"
 fancy-regex = "0.16"
-jiff = "0.2.42"
+jiff = "1.0"
 
 [dev-dependencies]
 rusqlite = { version = "0.32", features = ["bundled"] }

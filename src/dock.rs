@@ -1,7 +1,7 @@
 use eframe::egui;
 use egui::{Color32, CornerRadius, Id, Response, Role, Sense, Stroke, TextStyle, Ui, Visuals, WidgetInfo};
 use egui_tiles::{
-    Container, ResizeState, SimplificationOptions, TabState, Tile, TileId, Tiles, UiResponse,
+    Container, SimplificationOptions, TabState, Tile, TileId, Tiles, UiResponse,
 };
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -1572,17 +1572,18 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
         })
     }
 
-    fn resize_stroke(&self, style: &egui::Style, resize_state: ResizeState) -> Stroke {
+    fn resize_stroke(&self, ui: &egui::Ui, _resize_id: egui::Id, resize_state: egui::HighlightState) -> Stroke {
+        let style = ui.style().as_ref();
         match (resize_state, self.style.resize_stroke) {
-            (ResizeState::Idle, Some(stroke)) => stroke,
+            (egui::HighlightState::Idle, Some(stroke)) => stroke,
             // the gap stays see-through, the line only shows when hovered or dragged
-            (ResizeState::Idle, None) if self.style.glass || crate::layout::dock_rules().is_some() => Stroke::NONE,
-            (ResizeState::Idle, None) => Stroke::new(
+            (egui::HighlightState::Idle, None) if self.style.glass || crate::layout::dock_rules().is_some() => Stroke::NONE,
+            (egui::HighlightState::Idle, None) => Stroke::new(
                 self.gap_width(style),
                 style.visuals.widgets.noninteractive.bg_stroke.color,
             ),
-            (ResizeState::Hovering, _) => style.visuals.widgets.hovered.fg_stroke,
-            (ResizeState::Dragging, _) => style.visuals.widgets.active.fg_stroke,
+            (egui::HighlightState::Hovered, _) => style.visuals.widgets.hovered.fg_stroke,
+            (egui::HighlightState::Active, _) => style.visuals.widgets.active.fg_stroke,
         }
     }
 

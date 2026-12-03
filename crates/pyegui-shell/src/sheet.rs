@@ -243,7 +243,7 @@ fn apply_one(style: &mut egui::Style, theme: Theme, path: &str, value: &Value) -
             "window" => v.window_fill = color(value)?,
             "text_edit_bg" => v.extreme_bg_color = color(value)?,
             "striped_bg" => v.faint_bg_color = color(value)?,
-            "code_bg" => v.code_bg_color = color(value)?,
+            "code_bg" => v.code.bg_color = color(value)?,
             "text" => v.widgets.noninteractive.fg_stroke.color = color(value)?,
             "hyperlink" => v.hyperlink_color = color(value)?,
             // egui reads its strong text from the active widgets, and its weak text from its own field

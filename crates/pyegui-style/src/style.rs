@@ -109,7 +109,7 @@ impl StyleOptions {
             visuals.faint_bg_color = color;
         }
         if let Some(color) = self.code_bg_color {
-            visuals.code_bg_color = color;
+            visuals.code.bg_color = color;
         }
 
         if let Some(spacing) = self.item_spacing {
@@ -473,7 +473,7 @@ pub fn glass_style(style: &mut Style, tint: Option<Color32>) {
         highlight(130)
     };
     visuals.text_edit_bg_color = Some(visuals.extreme_bg_color);
-    visuals.code_bg_color = if dark { highlight(18) } else { highlight(110) };
+    visuals.code.bg_color = if dark { highlight(18) } else { highlight(110) };
     visuals.faint_bg_color = if dark { highlight(8) } else { highlight(50) };
 
     let widgets = &mut visuals.widgets;

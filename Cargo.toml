@@ -17,16 +17,16 @@ crate-type = ["cdylib"]
 [dependencies]
 pyegui-core = { path = "core", default-features = false }
 pyo3 = { version = "0.30.1", features = ["chrono", "abi3-py311", "generate-import-lib", "extension-module"] }
-eframe = { version = "0.37.0", features = ["glow", "persistence"] }
-egui_extras = { version = "0.37.0", features = ["datepicker", "all_loaders", "serde"] }
+eframe = { version = "0.38.0", features = ["glow", "persistence"] }
+egui_extras = { version = "0.38.0", features = ["datepicker", "all_loaders", "serde"] }
 image = { version = "0.25", features = ["jpeg", "png", "ico", "gif", "webp", "bmp"] }
 chrono = "0.4.45"
 serde_json = "1"
-jiff = "0.2.42"
+jiff = "1.0"
 egui_ltreeview = "0.10.0"
-egui_tiles = "0.18.0"
-egui_plot = "0.38.0"
-egui_commonmark = "0.26.0"
+egui_tiles = "0.19.0"
+egui_plot = "0.39.0"
+egui_commonmark = "0.27.0"
 window-vibrancy = "0.8.1"
 raw-window-handle = "0.6.2"
 log = { version = "0.4.35", features = ["release_max_level_info"] }
@@ -62,6 +62,8 @@ hayro = { git = "https://github.com/storytold/craft-libs", rev = "a9949872bd91ec
 hayro-jbig2 = { git = "https://github.com/storytold/craft-libs", rev = "a9949872bd91ecf6bcec4e86339e3f50ad007fb9" }
 # the writer of craft-pdf (`write`) draws with krilla, patched in the same repository
 krilla = { git = "https://github.com/storytold/craft-libs", rev = "a9949872bd91ecf6bcec4e86339e3f50ad007fb9" }
+# egui_ltreeview has no release for egui 0.38 yet (upstream main is on 0.37): local copy of 0.10.0 moved to 0.38
+egui_ltreeview = { path = "vendor/egui_ltreeview" }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

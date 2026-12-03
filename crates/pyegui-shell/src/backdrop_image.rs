@@ -173,7 +173,7 @@ fn filtered(original: &image::RgbaImage, luminance: f32, saturation: f32, contra
         let mix = |c: f32| pivot + ((gray + (c - gray) * saturation) * luminance - pivot) * contrast;
         pixels.push(Color32::from_rgba_unmultiplied(clamp(mix(r)), clamp(mix(g)), clamp(mix(b)), a));
     }
-    ColorImage { size, source_size: egui::Vec2::new(size[0] as f32, size[1] as f32), pixels }
+    ColorImage::new(size, pixels)
 }
 
 /// Draws the picture, if there is one, in `area` (the window): called at each frame before the app
