@@ -2944,6 +2944,7 @@ APP_STYLE = {
     "note_gap": 8,  # space under the Properties block
     "note_refresh": 1.5,  # seconds at least between two walks of the vault after the disk changed
     "note_embed_refresh": 1.0,  # seconds between two reads of the embedded files
+    "note_vues_height": 380.0,  # the height of a .vues embedded in a note
     "note_embed_depth": 5,  # how many notes can be embedded in one another
     "note_modes_gap": 8,  # space between the modes of a note (Vue, Édition, Source) and the views of the files, in the topbar
     "note_edit_gap": 6,  # space between the bar of the note (Rendu / Édition) and what follows
@@ -6272,8 +6273,14 @@ views:
 """
 
 
-def vues_entry(path):
-    return vues_files.setdefault(str(path), {"vf": VuesFile(str(path)), "stat": None, "text": "", "version": None})
+def vues_entry(path, section=None):
+    """the state of a .vues; one more per view asked by an embed of a note (``![[x.vues#View]]``), which starts on it"""
+    key = str(path) if section is None else f"{path}#{section}"
+    entry = vues_files.get(key)
+    if entry is None:
+        vf = VuesFile(str(path))
+        entry = vues_files[key] = {"vf": vf, "stat": None, "text": "", "version": None, "section": section}
+    return entry
 
 
 def vues_roots(path, text):
@@ -6347,8 +6354,6 @@ def vues_config_write(path, edits):
 def vues_reader():
     """a .vues in the central view: its tabs, its toolbar and its view, drawn by the core"""
     path = reading.value
-    entry = vues_entry(path)
-    vf = entry["vf"]
     wanted = mode_request.pop("to", None)
     if wanted is not None:
         base_modes[path] = 1 if wanted == 1 else 0
@@ -6363,6 +6368,14 @@ def vues_reader():
         base_source_load(path)
         base_source_view(path)
         return
+    vues_draw(path)
+
+
+def vues_draw(path, section=None, height=None):
+    """the views of a .vues file drawn by the core, its edits applied. ``section``: the view an embed asks for (it is
+    chosen when the file is first read); ``height``: the room of an embed (None: all that is left)"""
+    entry = vues_entry(path, section)
+    vf = entry["vf"]
     try:
         stat = os.stat(path)
         key = (stat.st_mtime_ns, stat.st_size)
@@ -6370,6 +6383,14 @@ def vues_reader():
             text = note_read(path)
             if text is not None:
                 entry.update(stat=key, text=text)
+                wanted = entry.pop("section", None)
+                if wanted:  # the view named by the embed, once
+                    try:
+                        names = [v["name"].strip().lower() for v in vues_parse(text)["views"]]
+                        if wanted.strip().lower() in names:
+                            vf.view = names.index(wanted.strip().lower())
+                    except (ValueError, KeyError):
+                        pass
     except (OSError, UnicodeDecodeError) as error:
         colored_label(app("danger"), f"« {Path(path).name} » illisible : {error}")
         return
@@ -6398,7 +6419,7 @@ def vues_reader():
             dlog("sqlite", f"vues: {len(rows)} rows read, {vf.row_count} kept, {time.monotonic() - started:.3f} s")
         except (ValueError, sqlite3.Error) as error:
             dlog("sqlite", f"vues: {error}")  # a file that does not read: the view says why
-    events = vues_view(vf, text, id=f"vues {path}")
+    events = vues_view(vf, text, id=f"vues {path}#{section}" if section else f"vues {path}", **({} if height is None else {"max_height": height}))
     if events:
         dlog("vues", f"{Path(path).name}: {events}")
     edits = [e[1] for e in events if e[0] == "config"]
@@ -6531,7 +6552,8 @@ def reader():
     def body():  # note_body draws no scroll area of its own: the rendered note scrolls here
         note_clicks(note_body(
             index, shown, reading.value, id=f"reader {reading.value}",
-            max_depth=app("note_embed_depth"), refresh=app("note_embed_refresh"), open_links=True, **NOTE_BODY_TEXTS,
+            max_depth=app("note_embed_depth"), refresh=app("note_embed_refresh"), open_links=True,
+            vues_func=lambda path, section: vues_draw(path, section, app("note_vues_height")), **NOTE_BODY_TEXTS,
         ))
 
     scroll_area_vertical(body, persist_id=f"note scroll {reading.value}")

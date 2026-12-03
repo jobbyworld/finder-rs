@@ -13,7 +13,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
-use crate::{current_ui, kwarg, UI};
+use crate::{current_ui, kwarg, run_nested_call, UI};
 
 /// Where the links and the embeds of a note are resolved: it asks a function of the app, which answers from its own
 /// database (the Finder reads the table ``files`` of its SQLite file; nothing walks the disk). Create it once, outside
@@ -297,6 +297,9 @@ fn body_with_front(original: &str, new_body: &str) -> String {
 ///
 ///     max_image_width (int), max_width (float), mermaid_theme (str): as for `markdown`
 ///
+///     vues_func (callable): draws a ``![[x.vues]]`` in its box: called as ``vues_func(path, section)`` (``section`` is the
+///     view named after ``#``, or None) inside the box, like any nested function; without it the box is empty
+///
 ///     vues_label (str), missing_text (str), circular_text (str), too_deep_text (str): the texts, to translate
 ///
 /// Returns:
@@ -342,6 +345,16 @@ unsafe fn note_body(py: Python<'_>, index: &Bound<'_, LinkIndex>, text: &str, pa
                 o.$field = t;
             }
         };
+    }
+    if let Some(func) = kwarg::<Py<PyAny>>(kwargs, "vues_func")? {
+        let func = func.clone_ref(py);
+        o.vues_renderer = Some(Box::new(move |ui, path, section| {
+            Python::attach(|py| {
+                let section: Option<String> = section.map(str::to_owned);
+                // SAFETY: called while the ui is drawn by the GUI thread, like every nested function
+                let _ = unsafe { run_nested_call(ui, func.bind(py), (path.to_string_lossy().into_owned(), section)) };
+            });
+        }));
     }
     label!(vues_label);
     label!(missing_text);
