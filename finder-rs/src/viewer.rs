@@ -383,12 +383,16 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
                 }
                 if *mode == NoteMode::Edit {
                     notes.edit_body(ui, text, core, &mut out.opens);
+                    let (opens, written) = crate::vuesbody::take_embedded();
+                    out.opens.extend(opens);
+                    out.db_written |= written;
                 } else {
                     let mut body_options = NoteBodyOptions::new(format!("reader {}", path.display()));
                     body_options.markdown = options;
                     body_options.max_depth = crate::sheets::try_number("note_embed_depth", dark).unwrap_or(5.0) as usize;
                     body_options.refresh = std::time::Duration::from_secs_f32(crate::sheets::try_number("note_embed_refresh", dark).unwrap_or(1.0));
                     body_options.vues_label = "Vues".into();
+                    body_options.vues_renderer = Some(Box::new(|ui, path, section| crate::vuesbody::show_embedded(ui, path, section)));
                     body_options.missing_text = "Introuvable".into();
                     body_options.circular_text = "Intégration circulaire".into();
                     body_options.too_deep_text = "Intégration trop profonde".into();
@@ -402,6 +406,9 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
                     });
                     scroll = result.state.clamped_offset().y;
                     out.opens = result.inner.opens;
+                    let (opens, written) = crate::vuesbody::take_embedded();
+                    out.opens.extend(opens);
+                    out.db_written |= written;
                 }
             }
         }

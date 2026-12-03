@@ -62,6 +62,8 @@ pub struct VuesBody {
     pub(crate) written: bool,
     /// the items selected in the view (a table, a calendar or a kanban), told to the panes
     pub(crate) selection: Vec<PathBuf>,
+    /// modification time of the file at the last look, and when it was looked at (an embedded `.vues` has no watcher)
+    seen: Option<(Option<std::time::SystemTime>, Instant)>,
 }
 
 impl Drop for VuesBody {
@@ -97,6 +99,7 @@ impl VuesBody {
             texts: VuesTexts::default(),
             written: false,
             selection: Vec::new(),
+            seen: None,
         }
     }
 
@@ -129,6 +132,22 @@ impl VuesBody {
     /// The Source is left (the viewer closes, the app quits): see `viewer::leave_source`
     pub fn leave(&mut self) -> Option<String> {
         leave_source(&mut self.source, &self.path)
+    }
+
+    /// The file is read again when its modification time changed (looked at once a second)
+    fn reload_if_changed(&mut self) {
+        let modified = || std::fs::metadata(&self.path).and_then(|m| m.modified()).ok();
+        match self.seen {
+            Some((_, at)) if at.elapsed() < Duration::from_secs(1) => {}
+            Some((was, _)) => {
+                let now = modified();
+                if now != was {
+                    self.reload();
+                }
+                self.seen = Some((now, Instant::now()));
+            }
+            None => self.seen = Some((modified(), Instant::now())),
+        }
     }
 
     fn data_version(&self) -> i64 {
@@ -306,6 +325,11 @@ fn run(store: &TagStore, q: &vues_query::Query, ctx: &Ctx) -> Result<Vec<RowData
 
 /// Draws the `.vues` and applies what the person changed. The opened paths go to `opens`
 pub fn show(b: &mut VuesBody, ui: &mut egui::Ui, opens: &mut Vec<OpenRequest>) {
+    show_in(b, ui, opens, None)
+}
+
+/// `show` with a height for the view (`None`: what is left of the ui), for a `.vues` embedded in a note
+fn show_in(b: &mut VuesBody, ui: &mut egui::Ui, opens: &mut Vec<OpenRequest>, height: Option<f32>) {
     if b.mode == NoteMode::Source && b.source.is_none() {
         b.source = Source::open(&b.path);
     }
@@ -337,7 +361,7 @@ pub fn show(b: &mut VuesBody, ui: &mut egui::Ui, opens: &mut Vec<OpenRequest>) {
         now: chrono::Local::now().naive_local(),
         editable: true,
         id: &id,
-        max_height: Some(ui.available_height()),
+        max_height: Some(height.unwrap_or_else(|| ui.available_height())),
         texts: &b.texts,
         errors: &built.errors,
     };
@@ -475,4 +499,48 @@ mod tests {
         assert_eq!(body.builds, 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// How tall the view of a `.vues` embedded in a note is
+const EMBED_HEIGHT: f32 = 380.0;
+
+thread_local! {
+    /// the `.vues` drawn inside notes, one per (file, view asked): their state lives as long as the app
+    static EMBEDS: std::cell::RefCell<HashMap<(PathBuf, String), VuesBody>> = std::cell::RefCell::new(HashMap::new());
+    /// what the embedded views asked to open, and whether they wrote the database: taken by the viewer after the note
+    static PENDING: std::cell::RefCell<(Vec<OpenRequest>, bool)> = const { std::cell::RefCell::new((Vec::new(), false)) };
+}
+
+/// Draws the `.vues` `path` inside a note (`![[x.vues]]`, `![[x.vues#View]]`: `section` is the name of the view to start
+/// on). The same views as in the viewer, edits included
+pub fn show_embedded(ui: &mut egui::Ui, path: &Path, section: Option<&str>) {
+    let key = (path.to_path_buf(), section.unwrap_or_default().to_owned());
+    // taken out of the map while it draws: a view may ask for another one
+    let mut body = EMBEDS.with(|m| m.borrow_mut().remove(&key)).unwrap_or_else(|| {
+        let mut b = VuesBody::new(path);
+        if let Some(name) = section {
+            if let Ok(v) = Vues::parse(&b.text) {
+                let wanted = name.trim().to_lowercase();
+                if let Some(i) = v.views.iter().position(|v| v.name.trim().to_lowercase() == wanted) {
+                    b.state.view = i;
+                }
+            }
+        }
+        b
+    });
+    body.reload_if_changed();
+    let mut opens = Vec::new();
+    show_in(&mut body, ui, &mut opens, Some(EMBED_HEIGHT));
+    let written = std::mem::take(&mut body.written);
+    PENDING.with(|p| {
+        let mut p = p.borrow_mut();
+        p.0.extend(opens);
+        p.1 |= written;
+    });
+    EMBEDS.with(|m| m.borrow_mut().insert(key, body));
+}
+
+/// What the `.vues` embedded in notes asked since the last call: the paths to open, and whether the database was written
+pub fn take_embedded() -> (Vec<OpenRequest>, bool) {
+    PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()))
 }
