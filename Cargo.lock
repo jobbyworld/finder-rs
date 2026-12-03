@@ -1633,6 +1633,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "eframe",
+ "egui-md",
  "egui_extras",
  "egui_tiles",
  "fs4",

@@ -56,6 +56,9 @@ pub struct NoteEditor {
     /// the body field of the "Édition" mode, and what it held at the last frame
     edit_text: String,
     last: String,
+    /// the WYSIWYG editor of the body (egui-md) and the text it was last given or gave back
+    md: Option<egui_md::MarkdownEditor>,
+    md_text: String,
     /// the disk changed under the typing: the body waits for the person to choose
     conflict: bool,
     /// the embeds resolved for the body drawn
@@ -184,6 +187,8 @@ impl NoteEditor {
             base: String::new(),
             edit_text: String::new(),
             last: String::new(),
+            md: None,
+            md_text: String::new(),
             conflict: false,
             body_state: NoteBodyState::new(),
         }
@@ -370,6 +375,7 @@ impl NoteEditor {
 
     /// Enters the "Édition" mode: the body typed so far (if a change waits) or the one of the disk
     pub fn edit_start(&mut self, text: &str) {
+        self.md = None;
         if !self.conflict {
             self.base = norm(frontmatter::split(text).body); // a conflict keeps the base the typing started from
         }
@@ -379,6 +385,7 @@ impl NoteEditor {
 
     /// Leaves the "Édition" mode: the body typed goes to the file now
     pub fn edit_stop(&mut self, text: &mut String) {
+        self.md = None;
         self.flush(false, Some(text));
     }
 
@@ -411,12 +418,28 @@ impl NoteEditor {
             self.conflict = false;
         }
         self.conflict_ui(ui, text);
-        let line = number("note_edit_line_height", EDIT_LINE, dark);
-        let margin = number("note_edit_rows_margin", EDIT_ROWS_MARGIN, dark);
-        let rows = (((ui.available_height() - margin) / line) as usize).max(6);
-        egui::ScrollArea::vertical().id_salt(("note-edit", &self.path)).auto_shrink([false, false]).show(ui, |ui| {
-            ui.add(egui::TextEdit::multiline(&mut self.edit_text).code_editor().desired_width(f32::INFINITY).desired_rows(rows));
-        });
+        // the body is edited by egui-md; the text it gives back goes through the same guarded queue
+        if self.md.is_none() {
+            let mut editor = egui_md::MarkdownEditor::new(&self.edit_text);
+            if let Some(dir) = self.path.parent() {
+                editor.set_base_dir(dir);
+            }
+            editor.set_document_path(self.path.clone());
+            self.md_text = self.edit_text.clone();
+            self.md = Some(editor);
+        }
+        let editor = self.md.as_mut().expect("the editor was just made");
+        if self.edit_text != self.md_text {
+            // the text changed outside the editor (a reload after a conflict, the checks): it is given again
+            editor.set_markdown(&self.edit_text);
+            self.md_text = self.edit_text.clone();
+        }
+        let out = editor.show(ui);
+        if out.changed {
+            let typed = norm(&editor.to_markdown());
+            self.md_text = typed.clone();
+            self.edit_text = typed;
+        }
         if self.edit_text != self.last {
             self.last = self.edit_text.clone();
             let new = self.edit_text.clone();
