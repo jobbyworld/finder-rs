@@ -495,6 +495,19 @@ impl NoteEditor {
         if let Some(link) = out.wikilink_clicked {
             opens.push(open_request(&self.path, core, dark, &link));
         }
+        if let Some(url) = out.link_clicked {
+            // `[text](url)` (a click in the editor): a relative link is a file next to the note, else the system opens it
+            if pyegui_core::note_view::is_relative_link(&url) {
+                let (file, anchor) = url.split_once('#').unwrap_or((&url, ""));
+                let file = file.split('?').next().unwrap_or("").replace("%20", " ");
+                let path = self.path.parent().map(|d| d.join(&file)).filter(|p| !file.is_empty() && p.exists());
+                let heading = (!anchor.is_empty()).then(|| anchor.replace('-', " "));
+                let path = path.or_else(|| file.is_empty().then(|| self.path.clone()));
+                opens.push(OpenRequest { path, name: file, heading, block: None });
+            } else {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(&url));
+            }
+        }
         if out.changed {
             let typed = norm(&editor.to_markdown());
             self.md_text = typed.clone();

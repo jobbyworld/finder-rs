@@ -165,7 +165,7 @@ fn notice(ui: &mut Ui, name: &str, reason: &str) {
 }
 
 /// A link without a scheme (`other.md`, `../x/y.md#part`, `#part`): a path, not an address for the system
-fn is_relative_link(url: &str) -> bool {
+pub fn is_relative_link(url: &str) -> bool {
     let head = url.split(['/', '#', '?']).next().unwrap_or("");
     !url.is_empty() && !url.starts_with("//") && !head.contains(':')
 }
@@ -360,5 +360,47 @@ mod tests {
         // in code nothing is a link
         let (out, opened) = click("`https://exemple.com`", egui::pos2(20.0, 12.0), true);
         assert!(out.urls.is_empty() && opened.is_empty());
+    }
+    /// Scans the window with real options (centered column, scroll area) for a click that follows a link
+    fn scan(text: &str, tweak: impl Fn(&mut NoteBodyOptions)) -> usize {
+        let mut hits = 0;
+        for y in [10, 25, 40, 55] {
+            for x in (300..700).step_by(50) {
+                let at = egui::pos2(x as f32, y as f32);
+                let ctx = egui::Context::default();
+                let index = FileIndex::new();
+                let mut state = NoteBodyState::new();
+                let mut o = NoteBodyOptions::new("t");
+                o.markdown.open_links = false;
+                o.markdown.max_width = Some(820.0);
+                o.markdown.align = 0.5;
+                tweak(&mut o);
+                let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 600.0));
+                let ev = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+                let frames = [vec![egui::Event::PointerMoved(at)], vec![egui::Event::PointerMoved(at)], vec![ev(true)], vec![ev(false)]];
+                for (n, events) in frames.into_iter().enumerate() {
+                    let input = egui::RawInput { screen_rect: Some(screen), events, time: Some(n as f64 * 0.1), ..Default::default() };
+                    let mut out = NoteBodyOutput::default();
+                    let mut full = ctx.run_ui(input, |ui| {
+                        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                            out = note_body(ui, &mut state, text, Path::new("/v/a.md"), &index, &o);
+                        });
+                    });
+                    full.textures_delta.clear();
+                    if !out.urls.is_empty() {
+                        hits += 1;
+                    }
+                }
+            }
+        }
+        hits
+    }
+
+    #[test]
+    fn links_are_clickable_in_the_real_layout() {
+        let para = "Un paragraphe avec un [lien](https://exemple.com/m) au milieu, et https://exemple.org ensuite.\n";
+        let table = "| a | b |\n|---|---|\n| [lien](https://exemple.com/t) | https://exemple.org |\n";
+        assert!(scan(para, |_| {}) > 0);
+        assert!(scan(table, |_| {}) > 0);
     }
 }
