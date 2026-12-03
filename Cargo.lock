@@ -4035,38 +4035,128 @@ dependencies = [
 name = "pyegui-core"
 version = "0.7.0"
 dependencies = [
- "alacritty_terminal",
+ "pyegui-files",
+ "pyegui-notes",
+ "pyegui-pdf",
+ "pyegui-shell",
+ "pyegui-style",
+ "pyegui-terminal",
+ "pyegui-text",
+ "pyegui-widgets",
+]
+
+[[package]]
+name = "pyegui-files"
+version = "0.7.0"
+dependencies = [
  "chrono",
+ "egui",
+ "egui_ltreeview",
+ "notify",
+ "pyegui-style",
+ "pyegui-widgets",
+ "windows",
+]
+
+[[package]]
+name = "pyegui-notes"
+version = "0.7.0"
+dependencies = [
+ "chrono",
+ "egui",
+ "egui_extras",
+ "fancy-regex",
+ "jiff 0.2.42",
+ "pyegui-files",
+ "pyegui-style",
+ "pyegui-text",
+ "pyegui-widgets",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "pyegui-pdf"
+version = "0.7.0"
+dependencies = [
+ "chrono",
+ "craft-pdf",
+ "egui",
+ "image",
+ "kurbo 0.13.1",
+ "pyegui-style",
+]
+
+[[package]]
+name = "pyegui-shell"
+version = "0.7.0"
+dependencies = [
+ "egui",
+ "image",
+ "log",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "pyegui-files",
+ "pyegui-style",
+ "pyegui-widgets",
+ "raw-window-handle",
+ "serde_json",
+ "window-vibrancy",
+ "windows",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "pyegui-style"
+version = "0.7.0"
+dependencies = [
+ "chrono",
+ "egui",
+ "objc2-app-kit 0.3.2",
+]
+
+[[package]]
+name = "pyegui-terminal"
+version = "0.7.0"
+dependencies = [
+ "alacritty_terminal",
+ "egui",
+ "pyegui-widgets",
+]
+
+[[package]]
+name = "pyegui-text"
+version = "0.7.0"
+dependencies = [
  "craft-pdf",
  "egui",
  "egui_commonmark",
  "egui_extras",
- "egui_ltreeview",
- "fancy-regex",
  "harfrust",
  "image",
- "jiff 0.2.42",
- "kurbo 0.13.1",
- "log",
  "mermaid-svg",
- "notify",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-core-graphics",
- "objc2-foundation 0.3.2",
  "pulldown-cmark",
- "raw-window-handle",
- "rosetta-date",
- "rusqlite",
+ "pyegui-style",
  "serde",
- "serde_json",
  "ttf-parser",
  "usvg",
- "window-vibrancy",
+]
+
+[[package]]
+name = "pyegui-widgets"
+version = "0.7.0"
+dependencies = [
+ "chrono",
+ "egui",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "pyegui-style",
+ "rosetta-date",
  "windows",
- "windows-core",
- "windows-sys 0.61.2",
- "yaml-rust2",
 ]
 
 [[package]]

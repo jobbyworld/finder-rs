@@ -107,7 +107,7 @@ The favorites of the sidebar. A new base starts with the home folder and its usu
 
 ### `meta_defs`
 
-The definitions of the meta properties (see `core/src/meta.rs`).
+The definitions of the meta properties (see `crates/pyegui-notes/src/meta.rs`).
 
 | Column | Type | Meaning |
 |---|---|---|

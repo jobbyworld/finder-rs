@@ -1,75 +1,81 @@
 //! pyegui-core: what pyegui does without Python. The Python extension (`pyegui`) wraps these modules
 //! in `#[pyfunction]` and `#[pyclass]`; the Rust applications (`finder-rs`) use them directly.
+//!
+//! Each module lives in a crate of `crates/` (style, widgets, files, shell, pdf, terminal, text, notes) and is
+//! re-exported here under its old path.
 
-pub mod debuglog;
-pub mod gherkin;
+pub use pyegui_style::context_style;
+pub use pyegui_style::debuglog;
+pub use pyegui_style::grid_style;
+pub use pyegui_style::popup_style;
+pub use pyegui_style::settings;
+pub use pyegui_style::style;
+pub use pyegui_widgets::calendar;
+pub use pyegui_widgets::chips;
+pub use pyegui_widgets::clipboard;
+pub use pyegui_widgets::columns;
+pub use pyegui_widgets::date_input;
+pub use pyegui_widgets::date_pick;
+pub use pyegui_widgets::date_range;
+pub use pyegui_widgets::dock_draw;
+pub use pyegui_widgets::floating;
+pub use pyegui_widgets::grid;
+pub use pyegui_widgets::human_date;
+pub use pyegui_widgets::icons;
+pub use pyegui_widgets::kanban;
+pub use pyegui_widgets::section;
+pub use pyegui_widgets::segmented;
+pub use pyegui_widgets::tab_paint;
+pub use pyegui_widgets::table;
+pub use pyegui_widgets::tabs;
+pub use pyegui_widgets::view_input;
+pub use pyegui_files::files;
+pub use pyegui_files::path;
+pub use pyegui_files::transfer;
+pub use pyegui_files::watcher;
+pub use pyegui_shell::backdrop_image;
+pub use pyegui_shell::layout;
+pub use pyegui_shell::native_dnd;
+pub use pyegui_shell::sheet;
+pub use pyegui_shell::shell;
+pub use pyegui_shell::titlebar;
+pub use pyegui_shell::window;
 #[cfg(feature = "pdf")]
-pub mod markdown_pdf;
+pub use pyegui_pdf::pdf;
 #[cfg(feature = "pdf")]
-pub mod pdf;
+pub use pyegui_pdf::pdf_nav;
 #[cfg(feature = "pdf")]
-pub mod pdf_nav;
+pub use pyegui_pdf::pdf_text;
 #[cfg(feature = "pdf")]
-pub mod pdf_text;
-pub mod watcher;
-pub mod transfer;
-pub mod clipboard;
-pub mod native_dnd;
-pub mod style;
-pub mod window;
-pub mod titlebar;
-pub mod shell;
-pub mod layout;
-pub mod backdrop_image;
-pub mod icons;
-pub mod path;
-pub mod columns;
-pub mod meta;
-pub mod table;
-pub mod grid;
-pub mod grid_style;
-pub mod view_input;pub mod popup_style;
-pub mod context_style;
-pub mod date_range;
-pub mod date_pick;
-pub mod date_input;
-pub mod human_date;
-pub mod files;
-pub mod terminal;
-pub mod tags;
-pub mod property_set;
-pub mod frontmatter;
-pub mod note_properties;
-pub mod embed;
-pub mod note_view;
-pub mod base_expr;
-pub mod base;
-pub mod base_edit;
-pub mod base_view;
-pub mod base_config;
-pub mod vues;
-pub mod vues_query;
-pub mod vues_table;
-pub mod kanban;
-pub mod vues_kanban;
-pub mod calendar;
-pub mod vues_calendar;
-pub mod vues_group;
-pub mod vues_view;
-pub mod chips;
-pub mod floating;
-pub mod settings;
-pub mod sheet;
-pub mod dock_draw;
-pub mod tabs;
-pub mod tab_paint;
-pub mod segmented;
-pub mod section;
-pub mod tag_tree;
-pub mod markdown;
+pub use pyegui_pdf::pdf_view;
+pub use pyegui_terminal::terminal;
+pub use pyegui_text::gherkin;
+pub use pyegui_text::markdown;
 #[cfg(feature = "pdf")]
-pub mod pdf_view;
+pub use pyegui_text::markdown_pdf;
+pub use pyegui_notes::base;
+pub use pyegui_notes::base_config;
+pub use pyegui_notes::base_edit;
+pub use pyegui_notes::base_expr;
+pub use pyegui_notes::base_view;
+pub use pyegui_notes::embed;
+pub use pyegui_notes::frontmatter;
+pub use pyegui_notes::meta;
+pub use pyegui_notes::note_properties;
+pub use pyegui_notes::note_view;
+pub use pyegui_notes::property_set;
+pub use pyegui_notes::tag_tree;
+pub use pyegui_notes::tags;
+pub use pyegui_notes::vues;
+pub use pyegui_notes::vues_calendar;
+pub use pyegui_notes::vues_group;
+pub use pyegui_notes::vues_kanban;
+pub use pyegui_notes::vues_query;
+pub use pyegui_notes::vues_table;
+pub use pyegui_notes::vues_view;
 
-/// The style tokens are globals: the tests that change them, in any module, take this lock
-#[cfg(test)]
-pub(crate) static TOKENS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub use pyegui_style::dlog;
+
+/// The style tokens are globals: the tests that change them take this lock
+#[doc(hidden)]
+pub use pyegui_style::TOKENS_TEST_LOCK;

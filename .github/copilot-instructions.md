@@ -22,15 +22,15 @@
 ## Tests and checks
 
 - The Rust unit suite is in `pyegui-core`; run it with
-  `cargo test -p pyegui-core`.
+  `cargo test --workspace`.
 - Run one Rust test by name substring, for example
-  `cargo test -p pyegui-core defaults_are_the_ones_of_finder_rs_and_a_token_wins`
+  `cargo test --workspace defaults_are_the_ones_of_finder_rs_and_a_token_wins`
   or `cargo test -p finder-rs the_selection_goes_to_the_next_item_after_a_delete`.
 - Run all tests in a package with `cargo test -p finder-rs`; use
   `cargo test --workspace` only when checking the whole workspace.
 - The repository review baseline is
-  `cargo check -p pyegui-core -p finder-rs -p pyegui`, then
-  `cargo test -p pyegui-core`, then
+  `cargo check --workspace`, then
+  `cargo test --workspace`, then
   `python3 -m py_compile examples/finder.py`.
 - Generated framework docs require the built extension:
   `.venv/bin/maturin develop --release && .venv/bin/python scripts/gen_framework_docs.py`.

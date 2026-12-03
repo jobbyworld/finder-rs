@@ -5,7 +5,7 @@ edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 [workspace]
-members = ["core", "finder-rs"]
+members = ["core", "crates/*", "finder-rs"]
 
 [workspace.dependencies]
 craft-pdf = { git = "https://github.com/storytold/craft-libs", version = "=0.1.0", rev = "a9949872bd91ecf6bcec4e86339e3f50ad007fb9", default-features = false, features = ["read", "raster", "write"] }

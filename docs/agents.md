@@ -19,5 +19,5 @@ Four agents, defined in `.claude/agents/`. The scheduler is the main session: it
 ## Rules
 - One worktree per agent, with its own `target/` and its own `.venv` (a shared `maturin develop` overwrites the extension of the others).
 - A change in a file of another agent is a request, not an edit.
-- The look of the framework (styles, layout rules) belongs to `framework-core`. If the design work grows, a `framework-style` agent can be cut out of it: same rules, `core/src/style.rs`, `src/style.rs`, `src/layout.rs`, `docs/framework/styling.md` as its files.
+- The look of the framework (styles, layout rules) belongs to `framework-core`. If the design work grows, a `framework-style` agent can be cut out of it: same rules, `crates/pyegui-style/src/style.rs`, `src/style.rs`, `src/layout.rs`, `docs/framework/styling.md` as its files.
 - Every report says what was built and run, and what was not verified.

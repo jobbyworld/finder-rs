@@ -1,0 +1,26 @@
+[package]
+name = "pyegui-text"
+version = "0.7.0"
+edition = "2021"
+description = "pyegui: text"
+
+[lib]
+doctest = false
+
+[dependencies]
+pyegui-style = { path = "../pyegui-style" }
+egui = "0.37.0"
+egui_extras = { version = "0.37.0", features = ["all_loaders", "datepicker", "serde"] }
+egui_commonmark = "0.26.0"
+mermaid-svg = "0.7"
+pulldown-cmark = { version = "0.13", default-features = false }
+usvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde = { version = "1", features = ["derive"] }
+craft-pdf = { workspace = true, optional = true }
+ttf-parser = { version = "0.25", optional = true }
+harfrust = { version = "0.12", optional = true }
+
+[features]
+default = ["pdf"]
+pdf = ["dep:craft-pdf","dep:ttf-parser","dep:harfrust"]

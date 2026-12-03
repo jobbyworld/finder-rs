@@ -1,0 +1,13 @@
+[package]
+name = "pyegui-terminal"
+version = "0.7.0"
+edition = "2021"
+description = "pyegui: terminal"
+
+[lib]
+doctest = false
+
+[dependencies]
+pyegui-widgets = { path = "../pyegui-widgets" }
+egui = "0.37.0"
+alacritty_terminal = "0.26"

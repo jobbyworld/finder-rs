@@ -26,7 +26,7 @@ On Windows the app has to set the same AppUserModelID as the shortcut (see the e
 
 Debug mode: `scripts/finder_debug.sh py|rs [folder]` (or `--debug`, `--log FILE`, `FINDER_DEBUG=1`) keeps the
 terminal open and logs the events to it and to `~/.local/share/finder-{py,rs}/debug.log`: files added, updated or
-removed in the SQL base, PDF metadata read, mermaid diagrams pre-rendered. The sink is `core/src/debuglog.rs`
+removed in the SQL base, PDF metadata read, mermaid diagrams pre-rendered. The sink is `crates/pyegui-style/src/debuglog.rs`
 (`dlog!` in Rust, `pyegui.debug_log_enable` / `debug_log` / `debug_enabled` in Python).
 
 `make develop` is the same without `--release`. Wheels are built by CI (Windows x64 and ARM64, macOS)
@@ -151,7 +151,16 @@ The repository is a Cargo workspace of three crates:
   its wrappers (see `src/watcher.rs`, `src/terminal.rs`, `src/pdf_view.rs`); options read from kwargs become
   a struct of the core (`TerminalOptions`, `MarkdownOptions`, `PdfViewOptions`...). Still in `src/` because
   they hold Python callbacks: `dock`, `tags`, `table`, `tree`, `widgets`, `containers`; `files` and `columns` keep only the Python classes, the kwargs and the conversion of Python functions to closures.
-  `cargo test -p pyegui-core` runs the tests of the core.
+  `cargo test --workspace` runs the tests of the core.
+
+**The core is eight crates** (`crates/`, one per theme, `pyegui-core` re-exports them all under the old module paths so
+`src/` and `finder-rs` import `pyegui_core::files::...` as before). Dependencies go one way: `pyegui-style` (tokens, debug log)
+<- `pyegui-widgets` (columns, table, grid, tabs, dates, calendar, kanban, chips, icons) <- `pyegui-files` (file views, watcher,
+transfer, path bar) <- `pyegui-shell` (window, shell, layout, sheets, native drag and drop); `pyegui-notes` (frontmatter, embeds,
+meta, tags, property set, bases, `.vues`) sits on style, widgets, files and text; `pyegui-text` (markdown, Gherkin, markdown to PDF,
+feature `pdf`), `pyegui-pdf` and `pyegui-terminal` are leaves. A new module goes in the crate of its theme and must not import a crate
+above it. `cargo test --workspace` runs the tests of every crate (`pyegui-core` itself has none).
+
 - `finder-rs` (`finder-rs/`): the Finder in pure Rust (binary `finder`), the equivalent of `examples/finder.py`.
   The window is laid out by `pyegui_core::shell::show` (the same layout as `macshell`: a sidebar as tall as the window with its bars, the body column, the boxes of `pyegui_core::layout`), fed with the `shell.*` and `layout.*` tokens of the style sheets; its background (picture, native glass, tint, effects, window shadow) is given by `pyegui_core::shell::{prepare, apply_pending}` and `pyegui_core::backdrop_image`, the same code as `macshell`. The `Look` of each theme holds the values the user chose for `shell.*` and `layout.<region>.*`, and the Appearance panel has the same rows as `examples/finder.py`, with the save to a style sheet (`save_to_sheet`: the values shown go as tokens in the light or dark dict of the sheet, `finder` becomes `macshell_finder`). The dock reads `layout.dock.margin`, `gap`, `inner_margin` and `rounding` (`dock.rs`, `apply_dock_defaults` gives the `pane_margin` / `unified_gap` of the sheet when the sheet has no such token).
   `actions.rs` (one registry of actions read by the pane, the context menu and the shortcuts), `app.rs` (window,
