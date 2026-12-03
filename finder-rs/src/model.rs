@@ -30,7 +30,7 @@ pub struct ViewState {
     pub mode: NoteMode,
     /// the vertical scroll offset of the rendered note
     pub scroll: f32,
-    /// the tab of a `.base` shown (an index of its views)
+    /// the tab of a `.vues` shown (an index of its views)
     pub base_view: usize,
 }
 

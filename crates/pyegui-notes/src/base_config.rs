@@ -3,7 +3,7 @@
 //! change is returned only when the person acts (a click, Enter, or leaving a field whose text changed and is valid):
 //! a field that is only shown gives nothing, and a formula or a filter that does not parse is never returned.
 //!
-//! [`crate::base_view`] applies the edits to the model at once (so the toolbar shows them) and hands them to the app,
+//! the view applies the edits to the model at once (so the toolbar shows them) and hands them to the app,
 //! which writes them with [`crate::base_edit::apply`].
 
 use std::collections::HashMap;
@@ -14,7 +14,7 @@ use egui::{RichText, ScrollArea, TextEdit, Ui};
 use crate::base::{Base, Filter, SortKey, ViewResult};
 use crate::base_edit::{delete_formula_edits, valid_formula_name, BaseEdit};
 use crate::base_expr;
-use crate::base_view::BaseTexts;
+use crate::toolbar_texts::BaseTexts;
 
 /// A text being typed for something that is kept in the file: the text is taken again from the file when `key` changes
 #[derive(Default)]

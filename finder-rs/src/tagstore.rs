@@ -261,6 +261,14 @@ fn read_pdfs(db: &mut Connection, rows: &[(String, String, bool, i64, f64)]) {
     }
 }
 
+/// A connection of its own for the links of the notes: the names are looked up without the case, so an index on
+/// them is made once (the same as in `examples/finder.py`)
+pub(crate) fn open_links() -> Option<Connection> {
+    let db = open_index(None)?;
+    let _ = db.execute_batch("CREATE INDEX IF NOT EXISTS files_name_nocase ON files(name COLLATE NOCASE)");
+    Some(db)
+}
+
 fn open_index(db_path: Option<&Path>) -> Option<Connection> {
     let path = db_path.map(Path::to_path_buf).unwrap_or_else(default_path);
     let db = Connection::open(path).ok()?;

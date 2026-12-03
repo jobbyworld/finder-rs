@@ -70,16 +70,13 @@ def dlog(category, message):
 
 from pyegui import (
     NoteProperties,
-    BaseView,
-    base_view,
-    base_apply,
     VuesFile,
     vues_view,
     vues_apply,
     vues_parse,
     vues_validate,
-    base_validate,
-    VaultIndex,
+    LinkIndex,
+    link_pick,
     sanitize_note_name,
     note_body,
     body_with_front,
@@ -487,6 +484,7 @@ class TagStore:
         self.db.executescript(
             "CREATE INDEX IF NOT EXISTS files_parent ON files(parent);"
             "CREATE INDEX IF NOT EXISTS files_name ON files(name);"
+            "CREATE INDEX IF NOT EXISTS files_name_nocase ON files(name COLLATE NOCASE);"
         )
         self.db.commit()
         self.version = 0  # grows at every change, so a view can tell its cache is stale
@@ -869,6 +867,25 @@ class TagStore:
             stop.set()
             if db is not self.db:
                 db.close()
+
+    def link(self, name, source):
+        """the file that a link `name` of the note `source` points at, from the table `files` (what was indexed):
+        the candidates by name, without the case, then the nearest to the note (`link_pick`: Obsidian's rules)"""
+        name = name.strip().replace("\\", "/").lstrip("/")
+        if not name:
+            return None
+        if "/" in name:
+            tail = name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            rows = self.db.execute(
+                "SELECT path FROM files WHERE COALESCE(is_dir, 0) = 0 AND (path LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\')",
+                (f"%/{tail}", f"%/{tail}.md"),
+            ).fetchall()
+        else:
+            rows = self.db.execute(
+                "SELECT path FROM files WHERE COALESCE(is_dir, 0) = 0 AND (name = ? COLLATE NOCASE OR name = ? COLLATE NOCASE)",
+                (name, name + ".md"),
+            ).fetchall()
+        return link_pick([r[0] for r in rows], name, source)
 
     def index_children(self, folder):
         """records a folder and its direct entries (no walk below) in the table files: what
@@ -5153,7 +5170,7 @@ def toolbar():
         window_drag_area(fill_height=True)  # the free space of the bar moves the window, a double click maximizes it
 
     def right():
-        if note_modes_shown() and (is_base(reading.value) or is_vues(reading.value)):  # a base or a .vues: Vue and Source
+        if note_modes_shown() and is_vues(reading.value):  # a base or a .vues: Vue and Source
             mode = segmented_buttons(
                 [
                     {"icon": svg("eye"), "on": base_modes.get(reading.value, 0) == 0, "tooltip": "Vue"},
@@ -5437,10 +5454,6 @@ def is_pdf(path):
     return Path(path).suffix.lower() == ".pdf"
 
 
-def is_base(path):
-    return Path(path).suffix.lower() == ".base"
-
-
 def is_vues(path):
     return Path(path).suffix.lower() == ".vues"
 
@@ -5493,7 +5506,7 @@ def leave_reader():
 
 def close_reader():
     note_flush(final=True)
-    if reading.value and (is_base(reading.value) or is_vues(reading.value)):
+    if reading.value and is_vues(reading.value):
         base_leave(reading.value)
     if not trail["go"]:
         trail.update(items=[], pos=-1)  # a way out of the notes followed by links
@@ -5521,9 +5534,8 @@ NOTE_TYPE_LABELS = {
     "text": "Texte", "multitext": "Liste", "number": "Nombre", "checkbox": "Case à cocher",
     "date": "Date", "datetime": "Date et heure", "tags": "Étiquettes", "aliases": "Alias",
 }
-NOTE_INDEX_LIMIT = 20000  # the files the index of the core knows at most
 NOTE_BODY_TEXTS = dict(
-    base_label="Base", missing_text="Introuvable", circular_text="Intégration circulaire",
+    vues_label="Vues", missing_text="Introuvable", circular_text="Intégration circulaire",
     too_deep_text="Intégration trop profonde",
 )
 NOTE_TEXTS = dict(
@@ -5536,7 +5548,7 @@ note = {
     "path": None, "pending": [], "since": 0.0, "types": {}, "vault": None, "suggest": {}, "loose_types": {},
     "seen": False, "message": ("", 0.0),
     "editing": False, "base": "", "last": None, "conflict": False, "edit_of": None,
-    "indexes": {}, "vault_version": -1, "vault_last": 0.0,
+    "links": None, "watched": set(), "links_version": -1, "links_time": 0.0, "vault_version": -1, "vault_last": 0.0,
 }
 body_edit = Str("")  # the body typed in the Édition mode
 edit_pick = Int(0)  # 0 Rendu, 1 Édition
@@ -5664,7 +5676,7 @@ def note_aside(path, body, suffix=None):
     created with O_EXCL, and numbered (` 2`, ` 3`...) when the name is taken, never written over another file"""
     target = Path(path)
     stem = f"{target.stem} (saisie non enregistrée {time.strftime('%H%M%S')})"
-    if suffix:  # a draft of a .base must not be a .base: `Tasks.base (saisie non enregistrée 101530).txt`
+    if suffix:  # a draft of a .vues must not be a .vues: `Vue.vues (saisie non enregistrée 101530).txt`
         stem = f"{target.name} (saisie non enregistrée {time.strftime('%H%M%S')})"
     try:
         for number in range(1, 1000):
@@ -5764,18 +5776,28 @@ def note_root(path):
 
 
 def note_index(path):
-    """the VaultIndex of the vault of the note: made once per vault, walked again after the disk changed (the
-    watcher says it, at most once in `note_refresh` seconds)"""
+    """the LinkIndex of the notes: it asks the table `files` of the database (what the Finder indexed; no walk of the
+    disk). What it resolved is forgotten when the watcher says the folder of the note changed, at most once in
+    `note_refresh` seconds"""
+    if note["links"] is None:
+        note["links"] = LinkIndex(lambda name, source: tags.link(name, source))
     root = note_root(path)
     now = time.monotonic()
-    entry = note["indexes"].get(root)
-    if entry is None:
+    if root not in note["watched"]:
         watcher.watch(root)
-        entry = note["indexes"][root] = {"index": VaultIndex(root), "version": watcher.version, "time": now}
-    elif watcher.version != entry["version"]:
-        entry["index"].refresh(min_interval=app("note_refresh"))
-        entry["version"] = watcher.version
-    return entry["index"]
+        note["watched"].add(root)
+        note["links_version"] = watcher.version
+    elif watcher.version != note["links_version"] and now - note["links_time"] >= app("note_refresh"):
+        note["links"].invalidate()
+        note["links_version"], note["links_time"] = watcher.version, now
+    return note["links"]
+
+
+def note_index_changed(file):
+    """a note was created: its folder is recorded in the database and what the links resolved is read again"""
+    tags.index_children(str(Path(file).parent))
+    if note["links"] is not None:
+        note["links"].invalidate()
 
 
 def note_queue_body(new_body):
@@ -5876,11 +5898,11 @@ mode_request = {}  # the mode chosen in the topbar, until reader() applies it
 
 
 def note_modes_shown():
-    return bool(reading.value) and (is_markdown(reading.value) or is_base(reading.value) or is_vues(reading.value))
+    return bool(reading.value) and (is_markdown(reading.value) or is_vues(reading.value))
 
 
 def viewable(path):
-    return is_markdown(path) or is_code(path) or is_image(path) or is_pdf(path) or is_base(path) or is_vues(path)
+    return is_markdown(path) or is_code(path) or is_image(path) or is_pdf(path) or is_vues(path)
 
 
 # The notes followed by links (a [[link]], the title of an embed, a created note) are a trail next to the history of the
@@ -5902,9 +5924,7 @@ def trail_can(step):
 def trail_mark():
     """the mode the note shown is in (or the view of the base shown), kept in its item"""
     if trail_here():
-        if is_base(reading.value):
-            trail["items"][trail["pos"]]["edit"] = (base_state(reading.value).view, base_modes.get(reading.value, 0))
-        elif is_vues(reading.value):
+        if is_vues(reading.value):
             trail["items"][trail["pos"]]["edit"] = (vues_entry(reading.value)["vf"].view, base_modes.get(reading.value, 0))
         else:
             trail["items"][trail["pos"]]["edit"] = edit_pick.value if note["path"] == reading.value else 0
@@ -5921,12 +5941,9 @@ def trail_show(path, edit=0):
         scroll_target.value = str(path)
         open_reader(path)
         note["want_mode"] = edit if is_markdown(path) else 0
-        if is_base(path) or is_vues(path):
+        if is_vues(path):
             view_, mode_ = edit if isinstance(edit, tuple) else (edit, 0)
-            if is_base(path):
-                base_state(path).view = view_  # the view and the mode the base was left on
-            else:
-                vues_entry(path)["vf"].view = view_
+            vues_entry(path)["vf"].view = view_  # the view and the mode the file was left on
             base_modes[str(path)] = mode_
     finally:
         trail["go"] = False
@@ -6026,10 +6043,7 @@ def note_create_do():
     except OSError as error:
         note_say(f"Note non créée : {error}")
         return
-    entry = note["indexes"].get(note_root(reading.value))
-    if entry:
-        entry["index"].refresh()
-        entry.update(version=watcher.version, time=time.monotonic())
+    note_index_changed(file)
     open_target(file)
 
 
@@ -6083,31 +6097,7 @@ def follow_link(url):
         context[0].open_url(target.as_uri())
 
 
-# The Bases of Obsidian (.base): one BaseView per base opened (it keeps the view chosen), drawn by the core. A cell edit
-# comes back as a ("change", ...) event and is written at once to the note it belongs to (the person edited a cell: it
-# is the only way a note is written from here), through base_write.
-BASE_TEXTS = {
-    "loading": "Lecture des notes…", "no_rows": "Aucune note ne correspond",
-    "foreign_view": "Vue de type {kind}, affichée en tableau", "empty_group": "(vide)", "count": "{n} notes",
-    "excluded": "{n} notes écartées par un filtre en erreur", "properties": "Propriétés", "sort": "Trier",
-    "group": "Grouper", "filters": "Filtres", "formulas": "Formules", "view_options": "Vue",
-    "new_note": "Nouvelle note", "new_note_hint": "Nom de la note", "invalid_note_name": "Nom de note invalide",
-    "create": "Créer", "cancel": "Annuler", "add": "Ajouter", "remove": "Retirer", "hide": "Masquer",
-    "add_property": "Ajouter une propriété", "add_sort": "Ajouter un tri", "ascending": "Croissant",
-    "descending": "Décroissant", "none": "Aucun", "all_of": "Toutes les conditions",
-    "any_of": "Au moins une condition", "none_of": "Aucune des conditions",
-    "condition_hint": 'Expression, ex. status == "todo"', "add_condition": "Ajouter une condition",
-    "add_group": "Ajouter un groupe", "view_filters": "Filtres de cette vue",
-    "global_filters": "Filtres de toutes les vues", "show_column": "Afficher la colonne",
-    "invalid_name": "Nom invalide", "name_exists": "Ce nom existe déjà", "delete_formula": "Supprimer la formule",
-    "add_formula": "Ajouter une formule", "formula_name_hint": "Nom", "formula_expr_hint": "Formule",
-    "preview_busy": "Calcul…", "view_name": "Nom de la vue", "view_type": "Type", "type_table": "Tableau",
-    "type_cards": "Cartes", "type_list": "Liste", "limit": "Limite", "no_limit": "Sans limite",
-    "duplicate": "Dupliquer", "copy_suffix": " (copie)", "new_view": "Nouvelle vue", "new_view_name": "Vue",
-    "delete_view": "Supprimer la vue", "confirm_delete": "Supprimer ?", "add_item_hint": "Ajouter…",
-    "remove_item": "Retirer",
-}
-base_views = {}
+# The Source mode of a .vues: the file as text, saved by hand (the views of the file are drawn by the core).
 base_modes = {}  # path -> 0 Vue, 1 Source
 base_src = {}  # path -> the Source mode: text (Str), raw (the disk text it came from), saved (what was last saved), eol, conflict
 base_errors = {"text": None, "list": []}
@@ -6134,96 +6124,14 @@ def base_put(path, text, before):
             os.remove(temp)
 
 
-def base_config_write(path, edits):
-    """the edits of the toolbar applied to the .base as the disk has it now (read twice), written only if it did not move
-    meanwhile. Returns True when written (or nothing to write)"""
-    name = Path(path).name
-    try:
-        before = os.stat(path)
-        disk = note_read(path)
-        if disk is None or not disk.strip():
-            note_say(f"« {name} » non modifiée : " + ("le fichier change pendant la lecture" if disk is None else "le fichier est vide"))
-            return False
-        try:
-            text = base_apply(disk, edits)
-        except ValueError as error:
-            note_say(f"« {name} » non modifiée : {error}")
-            return False
-        if text == disk:
-            return True
-        problem = base_put(path, text, before)
-        if problem:
-            note_say(f"« {name} » non modifiée : {problem}")
-            return False
-        reading_cache["path"] = None
-        return True
-    except (OSError, UnicodeDecodeError) as error:
-        note_say(f"« {name} » non modifiée : {error}")
-        return False
-
-
-def base_create(base_path, name, folder, props):
-    """the note asked by the button of the base: created next to the base (or under `folder` of the vault), never over a
-    file (O_EXCL), with the properties the filters imply. Returns the file or None"""
-    clean = sanitize_note_name(name)
-    if clean is None:
-        note_say(f"« {name} » : nom refusé")
-        return None
-    sub, filename = clean
-    root = Path(note_root(base_path))
-    where = root / folder / sub if folder else (root / sub if sub else Path(base_path).parent)
-    file = where / filename
-    try:
-        if os.path.commonpath([os.path.realpath(root), os.path.realpath(file)]) != os.path.realpath(root):
-            note_say(f"« {name} » : nom refusé (hors du dossier)")
-            return None
-    except ValueError:
-        note_say(f"« {name} » : nom refusé")
-        return None
-    shown = filename.removesuffix(".md")
-    if file.exists():
-        note_say(f"La note « {shown} » existe déjà")
-        return None
-    text = ""
-    try:
-        for key, value, kind in props:
-            text = frontmatter_write(text, [("set", key, value, kind)])
-        file.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
-    except FileExistsError:
-        note_say(f"La note « {shown} » existe déjà")
-        return None
-    except (OSError, ValueError) as error:
-        note_say(f"Note non créée : {error}")
-        return None
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
-            handle.write(text)
-    except OSError as error:
-        try:
-            os.close(fd)  # (already closed when the write itself failed)
-        except OSError:
-            pass
-        try:
-            os.remove(file)  # no empty note is left behind
-        except OSError:
-            pass
-        note_say(f"Note non créée : {error}")
-        return None
-    return file
-
-
 def source_validate(path, text):
-    """the errors of the text of a .base or of a .vues, as (line, column, message)"""
-    return vues_validate(text) if is_vues(path) else base_validate(text)
+    """the errors of the text of a .vues, as (line, column, message)"""
+    return vues_validate(text)
 
 
 def source_changed(path):
     """the file was written by the Source mode: the view reads it again"""
-    if is_vues(path):
-        vues_entry(path)["stat"] = None
-    else:
-        base_state(path).invalidate()
+    vues_entry(path)["stat"] = None
 
 
 def base_source_load(path):
@@ -6330,144 +6238,11 @@ def base_source_view(path):
 
 
 
-def base_state(path):
-    return base_views.setdefault(str(path), BaseView())
-
-
-def base_props(text):
-    """the properties of a note as {key: value}, to compare what a write changed"""
-    return {p["key"]: p["value"] for p in frontmatter_read(text)["properties"]}
-
-
-def base_same(a, b):
-    """two values of a property as the same one: an absent key, an empty text and an empty list are all the empty value;
-    a list is compared item by item (a block list and a flow list read the same)"""
-    def norm(v):
-        if v is None or v == "" or v == []:
-            return None
-        if isinstance(v, list):
-            return [norm(x) for x in v]
-        return v
-    a, b = norm(a), norm(b)
-    return a == b and isinstance(a, bool) == isinstance(b, bool)
-
-
-def base_write(path, key, value, kind, previous):
-    """writes one property of a note edited in a base. Applied to the text the disk has now (never to the text the cell
-    was drawn from), read twice, and refused (with a message, nothing written) when the file looks half-written, when
-    the front matter is not closed, when the value of `key` on the disk is no more the one the cell showed (`previous`),
-    when the file changed while it was written, or when the write would touch another property than `key`.
-    Returns True when written"""
-    path = str(path)
-    name = Path(path).name
-    if note["path"] == path:
-        note_flush()  # what waits for this note goes first
-    try:
-        before = os.stat(path)
-        disk = note_read(path)
-        if disk is None:
-            note_say(f"« {name} » non modifiée : le fichier change pendant la lecture")
-            return False
-        if not disk.strip():
-            note_say(f"« {name} » non modifiée : le fichier est vide")
-            return False
-        if disk.startswith("---") and frontmatter_split(disk)[0] is None:
-            note_say(f"« {name} » non modifiée : le front matter n'est pas fermé")
-            return False
-        if not base_same(base_props(disk).get(key), previous):
-            note_say(f"« {name} » non modifiée : la note a changé depuis l'affichage de la cellule")
-            return False
-        try:
-            text = frontmatter_write(disk, [("set", key, value, kind)])
-        except ValueError as error:
-            note_say(f"Propriété « {key} » non modifiée : {error}")
-            return False
-        old, new = base_props(disk), base_props(text)
-        if any(new.get(k) != v for k, v in old.items() if k != key) or set(new) - set(old) - {key}:
-            note_say(f"« {name} » non modifiée : l'écriture aurait changé une autre propriété")
-            return False
-        if text == disk:
-            return True
-        target = os.path.realpath(path)  # a link is followed: it stays a link
-        temp = target + ".tmp-finder"
-        try:
-            with open(temp, "w", encoding="utf-8", newline="") as handle:
-                handle.write(text)
-            shutil.copymode(target, temp)
-            after = os.stat(path)
-            if (after.st_mtime_ns, after.st_size) != (before.st_mtime_ns, before.st_size):
-                note_say(f"« {name} » non modifiée : le fichier a changé sur le disque, recommencez")
-                return False
-            os.replace(temp, target)
-        finally:
-            if os.path.exists(temp):
-                os.remove(temp)
-        return True
-    except (OSError, UnicodeDecodeError) as error:
-        note_say(f"« {name} » non modifiée : {error}")
-        return False
-
-
-def base_reader():
-    """the base in the central view: its tabs and its view, drawn by the core; nothing is written unless a cell was edited"""
-    path = reading.value
-    state = base_state(path)
-    index = note_index(path)
-    message, until = note["message"]
-    if message and time.monotonic() < until:
-        colored_label(app("danger"), message)
-        context[0].request_repaint(after=until - time.monotonic() + 0.05)
-    if index.truncated:
-        weak(f"Index tronqué : seuls les {NOTE_INDEX_LIMIT:,} premiers fichiers sont connus".replace(",", " "))
-    wanted = mode_request.pop("to", None)
-    if wanted is not None:
-        base_modes[path] = 1 if wanted == 1 else 0
-        src = base_src.get(path)
-        if wanted == 1 and src and src["text"].value == src["saved"]:
-            base_src.pop(path)  # Source shows the file as it is now
-    if base_modes.get(path, 0) == 1:
-        base_source_load(path)
-        base_source_view(path)
-        return
-    events = base_view(state, path, index, id=f"base {path}", refresh=app("note_embed_refresh"), texts=BASE_TEXTS)
-    edits = [e[1] for e in events if e[0] == "config"]
-    if edits:
-        if not base_config_write(path, edits):
-            state.drop_overlay()  # refused: the view shows what the disk has, not the edit
-        state.invalidate()
-    for event in events:
-        if event[0] == "open":
-            open_target(event[1])
-        elif event[0] == "change":
-            if len(event) != 6:
-                note_say("Modification refusée : événement de cellule sans valeur précédente")
-                continue
-            _, target, key, value, kind, previous = event
-            if base_write(target, key, value, kind, previous):
-                state.invalidate()
-            else:
-                state.invalidate()  # the cell shows what the disk has again
-        elif event[0] == "rejected":
-            note_say(f"Valeur refusée pour « {event[2]} » : {event[3]}")
-        elif event[0] == "create":
-            _, name, folder, props = event
-            file = base_create(path, name, folder, props)
-            if file:
-                entry = note["indexes"].get(note_root(path))
-                if entry:
-                    entry["index"].refresh()
-                    entry.update(version=watcher.version, time=time.monotonic())
-                state.invalidate()
-                open_target(file)
-    if events:
-        context[0].request_repaint()
-
-
 # The .vues files (docs/vues-format.md): views over this database. One VuesFile per file opened (it keeps the view
 # chosen, the query and its rows). The core builds the SQL of the target and of the view, run here read on the
 # connection of the TagStore; the meta values and the tags of each row are the ones the panes show (inheritance
 # included). The core writes nothing: a cell is a meta value, a card moved between tags is an own tag, a change of
-# the configuration is written into the file with the same guarded write as a .base.
+# the configuration is written into the file with the same guarded write as the Source mode.
 vues_files = {}
 VUES_REFRESH = 10.0  # seconds between two readings of the rows of a .vues shown
 
@@ -6712,9 +6487,6 @@ def reader():
         # fitted to the room; the wheel zooms, a drag moves it, a double click fits it again
         image_view(image_state, Path(reading.value).as_uri())
         return
-    if is_base(reading.value):
-        base_reader()
-        return
     if is_vues(reading.value):
         vues_reader()
         return
@@ -6755,8 +6527,6 @@ def reader():
         return
     note_conflict_bar(text)  # a body left in conflict when Vue came back
     index = note_index(reading.value)
-    if index.truncated:
-        weak(f"Index tronqué : seuls les {NOTE_INDEX_LIMIT:,} premiers fichiers sont connus".replace(",", " "))
 
     def body():  # note_body draws no scroll area of its own: the rendered note scrolls here
         note_clicks(note_body(
@@ -7198,7 +6968,6 @@ def make_vault():
     except OSError as error:
         print(f"make_vault: {folder}: {error}", file=sys.stderr)
         return
-    note["indexes"].clear()  # an index of this folder made before was not a vault: it only held its direct files
     refresh(folder)
 
 

@@ -1,66 +1,135 @@
 //! The links of a note, like `note_index`, `note_create_target` and `note_create_do` of `examples/finder.py`: the
-//! `VaultIndex` of each vault (made once, walked again after the disk changed), and the creation of the note a link
-//! points at (only after the person confirmed, never over a file).
+//! files that a `[[link]]` or a `![[embed]]` points at are found in the table `files` of the SQLite database (no walk
+//! of the disk: what the Finder has indexed), and the note a link points at is created only after the person
+//! confirmed, never over a file.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use pyegui_core::embed::{sanitize_note_name, VaultIndex};
+use pyegui_core::embed::{self, sanitize_note_name, LinkIndex};
 use pyegui_core::frontmatter;
 use pyegui_core::watcher::{lock, Core};
+use rusqlite::Connection;
 
 use crate::sheets;
 
-/// `note_refresh` of `APP_STYLE`: seconds at least between two walks of the vault after the disk changed
+/// `note_refresh` of `APP_STYLE`: seconds at least between two forgettings of the answers after the disk changed
 const REFRESH: f32 = 1.5;
 
-struct Entry {
-    index: VaultIndex,
-    version: u64,
-}
-
-static INDEXES: Mutex<Option<HashMap<PathBuf, Entry>>> = Mutex::new(None);
-
-/// The folder whose files the embeds and the links of a note are looked for in: its vault, else its folder
+/// The folder whose files the links of a note are looked for in: its vault, else its folder
 pub fn root(path: &Path) -> PathBuf {
     frontmatter::find_vault(path).or_else(|| path.parent().map(Path::to_path_buf)).unwrap_or_default()
 }
 
-/// Runs `f` with the index of the vault of the note (of the folder of the note when it is in none: the core then
-/// indexes the files of that folder only): made once per vault, walked again after the disk changed (the watcher says
-/// it, at most once in `note_refresh` seconds)
-pub fn with_index<R>(path: &Path, core: &Arc<Mutex<Core>>, dark: bool, f: impl FnOnce(&VaultIndex) -> R) -> R {
+/// What the database answered, kept until the disk changes: a note asks for each of its links at every frame
+struct Memo {
+    conn: Option<Connection>,
+    answers: HashMap<(String, Option<PathBuf>), Option<PathBuf>>,
+    /// the version of the watcher of each root when the answers were last forgotten
+    versions: HashMap<PathBuf, (u64, Instant)>,
+}
+
+static MEMO: Mutex<Option<Memo>> = Mutex::new(None);
+static GENERATION: AtomicU64 = AtomicU64::new(1);
+
+/// The links of the notes, asked of the database
+pub struct SqlIndex<'a> {
+    memo: &'a Mutex<Option<Memo>>,
+}
+
+/// `text` as a LIKE pattern that matches it literally (with `ESCAPE '\'`)
+fn like_escape(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+}
+
+/// The files of the table `files` a link `name` could mean, before the ranking of the core
+fn query(conn: &Connection, name: &str) -> Vec<PathBuf> {
+    let q = name.trim().replace('\\', "/");
+    let q = q.trim_start_matches('/');
+    if q.is_empty() {
+        return vec![];
+    }
+    let rows = |sql: &str, args: &[&dyn rusqlite::ToSql]| -> Vec<PathBuf> {
+        let Ok(mut s) = conn.prepare_cached(sql) else { return vec![] };
+        s.query_map(args, |r| r.get::<_, String>(0)).map(|r| r.flatten().map(PathBuf::from).collect()).unwrap_or_default()
+    };
+    if q.contains('/') {
+        let tail = like_escape(q);
+        rows(
+            "SELECT path FROM files WHERE COALESCE(is_dir, 0) = 0 AND (path LIKE ?1 ESCAPE '\\' OR path LIKE ?2 ESCAPE '\\')",
+            &[&format!("%/{tail}"), &format!("%/{tail}.md")],
+        )
+    } else {
+        rows(
+            "SELECT path FROM files WHERE COALESCE(is_dir, 0) = 0 AND (name = ?1 COLLATE NOCASE OR name = ?2 COLLATE NOCASE)",
+            &[&q, &format!("{q}.md")],
+        )
+    }
+}
+
+impl LinkIndex for SqlIndex<'_> {
+    fn resolve(&self, name: &str, from: Option<&Path>) -> Option<PathBuf> {
+        let mut guard = self.memo.lock().unwrap_or_else(|e| e.into_inner());
+        let memo = guard.as_mut()?;
+        let key = (name.to_owned(), from.map(Path::to_path_buf));
+        if let Some(answer) = memo.answers.get(&key) {
+            return answer.clone();
+        }
+        let found = memo.conn.as_ref().and_then(|conn| {
+            let all = query(conn, name);
+            // what the database found, filtered and ranked by the rules of the core (case, accents, folders)
+            embed::nearest(embed::candidates(all.iter(), name), from)
+        });
+        memo.answers.insert(key, found.clone());
+        found
+    }
+
+    fn generation(&self) -> u64 {
+        GENERATION.load(Ordering::Relaxed)
+    }
+}
+
+/// Runs `f` with the links of the note answered by the database. The answers are forgotten when the watcher says the
+/// folder of the note changed (at most once in `note_refresh` seconds), so a note indexed meanwhile is found
+pub fn with_index<R>(path: &Path, core: &Arc<Mutex<Core>>, dark: bool, f: impl FnOnce(&SqlIndex) -> R) -> R {
     let root = root(path);
     let version = lock(core).generation_of(&root);
     let refresh = Duration::from_secs_f32(sheets::try_number("note_refresh", dark).unwrap_or(REFRESH));
-    let mut all = INDEXES.lock().unwrap_or_else(|e| e.into_inner());
-    let entry = match all.get_or_insert_with(HashMap::new).entry(root.clone()) {
-        std::collections::hash_map::Entry::Occupied(e) => {
-            let e = e.into_mut();
-            // not walked yet when it was too soon: the version is kept to ask again
-            if e.version != version && e.index.refresh_throttled(refresh) {
-                e.version = version;
+    {
+        let mut guard = MEMO.lock().unwrap_or_else(|e| e.into_inner());
+        let memo = guard.get_or_insert_with(|| Memo {
+            conn: crate::tagstore::open_links(),
+            answers: HashMap::new(),
+            versions: HashMap::new(),
+        });
+        match memo.versions.get(&root) {
+            None => {
+                lock(core).watch_path(&root);
+                memo.versions.insert(root.clone(), (version, Instant::now()));
             }
-            e
+            Some((seen, at)) if *seen != version && at.elapsed() >= refresh => {
+                memo.versions.insert(root.clone(), (version, Instant::now()));
+                memo.answers.clear();
+                GENERATION.fetch_add(1, Ordering::Relaxed);
+            }
+            _ => {}
         }
-        std::collections::hash_map::Entry::Vacant(v) => {
-            lock(core).watch_path(&root);
-            v.insert(Entry { index: VaultIndex::scan(&root), version })
-        }
-    };
-    f(&entry.index)
+    }
+    f(&SqlIndex { memo: &MEMO })
 }
 
-/// Walks the vault of the note again now (a note was created)
-pub fn refresh(path: &Path, core: &Arc<Mutex<Core>>) {
-    let root = root(path);
-    let version = lock(core).generation_of(&root);
-    if let Some(entry) = INDEXES.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|m| m.get_mut(&root)) {
-        entry.index.refresh();
-        entry.version = version;
+/// Records the folder of the note in the database again and forgets the answers (a note was created)
+pub fn refresh(path: &Path, _core: &Arc<Mutex<Core>>) {
+    if let Some(folder) = path.parent() {
+        crate::tagstore::index_children(None, folder);
     }
+    if let Some(memo) = MEMO.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        memo.answers.clear();
+    }
+    GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
 /// The path with its links resolved as far as it exists (the rest as it is): what `realpath` does
@@ -98,29 +167,6 @@ pub fn create_target(name: &str, note: &Path) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// The file of a note created from a base: `name.md` in `folder` (from the root of the vault of the base), else next
-/// to the base. The name has no folder, the folder cannot go up (`..`) nor leave the root by a link
-pub fn base_note_target(base: &Path, folder: Option<&str>, name: &str) -> Result<PathBuf, String> {
-    match sanitize_note_name(name) {
-        Some((None, file)) => {
-            let root = root(base);
-            let mut path = if folder.is_some() { root.clone() } else { base.parent().map(Path::to_path_buf).unwrap_or_else(|| root.clone()) };
-            for part in folder.iter().flat_map(|f| f.split(['/', '\\'])).filter(|p| !p.is_empty() && *p != ".") {
-                if part == ".." {
-                    return Err("dossier refusé (hors du coffre)".into());
-                }
-                path.push(part);
-            }
-            path.push(file);
-            if !real(&path).starts_with(real(&root)) {
-                return Err("dossier refusé (hors du coffre)".into());
-            }
-            Ok(path)
-        }
-        _ => Err("nom de note refusé".into()),
-    }
-}
-
 /// Creates the empty note (never over a file: `create_new`), the folders above it as needed. An existing file is
 /// left as it is
 pub fn create(file: &Path) -> std::io::Result<()> {
@@ -146,6 +192,29 @@ mod tests {
         std::fs::write(d.join("Ranger/Source.md"), "x").unwrap();
         std::fs::write(d.join("Ranger/Note.md"), "x").unwrap();
         d
+    }
+
+    #[test]
+    fn the_links_are_found_in_the_files_table_nearest_first() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE files (path TEXT PRIMARY KEY, name TEXT, is_dir INTEGER)").unwrap();
+        for (path, dir) in [("/v/a/Note.md", 0), ("/v/b/note.md", 0), ("/v/b/img/Photo.png", 0), ("/v/b", 1), ("/v/b/50%_off.md", 0)] {
+            let name = path.rsplit('/').next().unwrap();
+            db.execute("INSERT INTO files (path, name, is_dir) VALUES (?, ?, ?)", rusqlite::params![path, name, dir]).unwrap();
+        }
+        let found = |name: &str, from: &str| embed::nearest(embed::candidates(query(&db, name).iter(), name), Some(Path::new(from)));
+        // a note without its extension, case apart; of two, the one nearest to the note
+        assert_eq!(found("note", "/v/a/x.md"), Some(PathBuf::from("/v/a/Note.md")));
+        assert_eq!(found("NOTE", "/v/b/x.md"), Some(PathBuf::from("/v/b/note.md")));
+        // another file by its extension, a name with a folder, a folder is never a target
+        assert_eq!(found("Photo.png", "/v/a/x.md"), Some(PathBuf::from("/v/b/img/Photo.png")));
+        assert_eq!(found("img/photo", "/v/a/x.md"), None);
+        assert_eq!(found("img/Photo.png", "/v/a/x.md"), Some(PathBuf::from("/v/b/img/Photo.png")));
+        assert_eq!(found("b", "/v/a/x.md"), None);
+        // `%` and `_` of a name are not wildcards
+        assert_eq!(found("50%_off", "/v/a/x.md"), Some(PathBuf::from("/v/b/50%_off.md")));
+        assert_eq!(found("5_%off", "/v/a/x.md"), None);
+        assert_eq!(found("absent", "/v/a/x.md"), None);
     }
 
     #[test]

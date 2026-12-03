@@ -4,7 +4,7 @@ A `.vues` file describes **views over the Finder database** (`tags.db`, see [fin
 a **target** (which files and folders) and a list of **views** (table, calendar, kanban). Opening it in the Finder
 (`examples/finder.py` or `finder-rs`) shows one tab per view, with the configuration of the active tab above it.
 
-It follows the idea of the Bases of Obsidian (`.base`, see `crates/pyegui-notes/src/base.rs`) and keeps their key names and their
+It follows the idea of the Bases of Obsidian (`.base`, which the Finders no longer open: the `.vues` replace them; the shared model is `crates/pyegui-notes/src/base.rs`) and keeps their key names and their
 expression language, so that the parser, the line-by-line edit and the toolbar can be shared. The differences:
 
 | | `.base` (Obsidian) | `.vues` |

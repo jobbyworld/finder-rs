@@ -623,6 +623,8 @@ impl FinderApp {
     }
 
     pub fn new(cc: &eframe::CreationContext<'_>, start: Option<PathBuf>, custom_titlebar: bool) -> Self {
+        // the system fonts of the diagrams are loaded on a thread now, not on the first note that has one
+        pyegui_core::markdown::preload_fonts();
         egui_extras::install_image_loaders(&cc.egui_ctx);
         let mut saved: Saved = cc
             .storage

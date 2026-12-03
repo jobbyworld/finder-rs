@@ -13,7 +13,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::cell::RefCell;
-use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -33,8 +32,6 @@ const DEBOUNCE: f32 = 0.6;
 const GAP: f32 = 8.0;
 const SCAN_FILES: f32 = 300.0;
 const EDIT_GAP: f32 = 6.0;
-const EDIT_ROWS_MARGIN: f32 = 24.0;
-const EDIT_LINE: f32 = 15.0;
 const DANGER: Color32 = Color32::from_rgb(0xdc, 0x3c, 0x3c);
 
 /// The types chosen for notes that are in no vault: kept in memory (`loose_types` of finder.py)
@@ -52,7 +49,7 @@ impl egui_md::WikiHost for VaultHost {
         if target.is_empty() {
             return Some(true); // `[[#Heading]]`: this note
         }
-        Some(crate::notelinks::with_index(&self.path, &self.core, self.dark, |index| index.resolve(target, Some(&self.path)).is_some()))
+        Some(crate::notelinks::with_index(&self.path, &self.core, self.dark, |index| pyegui_core::embed::LinkIndex::resolve(index, target, Some(&self.path)).is_some()))
     }
 }
 
@@ -60,7 +57,7 @@ impl egui_md::WikiHost for VaultHost {
 type EmbedCache = HashMap<PathBuf, (Option<std::time::SystemTime>, Option<String>)>;
 
 fn embed_text(host: &VaultHost, cache: &RefCell<EmbedCache>, name: &str) -> Option<String> {
-    let file = crate::notelinks::with_index(&host.path, &host.core, host.dark, |index| index.resolve(name, Some(&host.path)).map(Path::to_path_buf))?;
+    let file = crate::notelinks::with_index(&host.path, &host.core, host.dark, |index| pyegui_core::embed::LinkIndex::resolve(index, name, Some(&host.path)))?;
     let modified = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
     let mut cache = cache.borrow_mut();
     match cache.get(&file) {
@@ -87,7 +84,7 @@ fn open_request(path: &Path, core: &Arc<Mutex<Core>>, dark: bool, link: &str) ->
     let found = if name.is_empty() {
         Some(path.to_owned())
     } else {
-        crate::notelinks::with_index(path, core, dark, |index| index.resolve(name, Some(path)).map(Path::to_path_buf))
+        crate::notelinks::with_index(path, core, dark, |index| pyegui_core::embed::LinkIndex::resolve(index, name, Some(path)))
     };
     OpenRequest { path: found, name: name.to_owned(), heading, block }
 }

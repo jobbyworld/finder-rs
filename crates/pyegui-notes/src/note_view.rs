@@ -11,15 +11,13 @@
 //! links of the theme, a note that cannot be shown is a box on the faint fill with the weak text color.
 
 use std::collections::hash_map::DefaultHasher;
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use egui::{Frame, Sense, Ui};
 
-use crate::base_view::{base_view, BaseViewOptions, BaseViewState};
-use crate::embed::{self, Chunk, Target, VaultIndex};
+use crate::embed::{self, Chunk, LinkIndex, Target};
 use crate::frontmatter;
 use pyegui_text::markdown::{self, MarkdownOptions};
 
@@ -52,8 +50,8 @@ pub struct NoteBodyOutput {
     pub urls: Vec<String>,
 }
 
-/// Draws a `.base` in the box of its embed instead of the built-in [`base_view`]. Given the box's ui and the file
-pub type BaseRenderer = Box<dyn Fn(&mut Ui, &Path)>;
+/// Draws a `.vues` in the box of its embed. Given the box's ui and the file
+pub type VuesRenderer = Box<dyn Fn(&mut Ui, &Path)>;
 
 /// What [`note_body`] takes
 pub struct NoteBodyOptions {
@@ -65,17 +63,13 @@ pub struct NoteBodyOptions {
     pub max_depth: usize,
     /// how long the resolved embeds are kept before the files are read again
     pub refresh: Duration,
-    /// the title of the box of a base: `Base: name` is drawn with this word first
-    pub base_label: String,
+    /// the title of the box of a `.vues`: `Vues: name` is drawn with this word first
+    pub vues_label: String,
     pub missing_text: String,
     pub circular_text: String,
     pub too_deep_text: String,
-    /// draws a base in its box instead of the built-in rendering ([`base_view`], read only: the cells are not edited
-    /// in an embed)
-    pub base_renderer: Option<BaseRenderer>,
-    /// the options of the built-in rendering of a base: its texts, the height of the table (360 points), how often the
-    /// notes are looked at. `editable` is always off in an embed and the `id` is the one of the embed
-    pub base: BaseViewOptions,
+    /// draws a `.vues` in its box (the core has no rendering of its own for it: without one the box holds the link)
+    pub vues_renderer: Option<VuesRenderer>,
 }
 
 impl NoteBodyOptions {
@@ -85,12 +79,11 @@ impl NoteBodyOptions {
             markdown: MarkdownOptions::default(),
             max_depth: embed::MAX_DEPTH,
             refresh: Duration::from_millis(1000),
-            base_label: "Base".into(),
+            vues_label: "Vues".into(),
             missing_text: "Not found".into(),
             circular_text: "Circular embed".into(),
             too_deep_text: "Too many levels".into(),
-            base_renderer: None,
-            base: BaseViewOptions { editable: false, configurable: false, max_height: Some(360.0), ..BaseViewOptions::new("embed") },
+            vues_renderer: None,
         }
     }
 }
@@ -102,8 +95,6 @@ pub struct NoteBodyState {
     at: Option<Instant>,
     chunks: Vec<Chunk>,
     cache: embed::ReadCache,
-    /// the bases drawn in the embeds (by note and base)
-    bases: HashMap<String, BaseViewState>,
 }
 
 impl NoteBodyState {
@@ -117,7 +108,7 @@ impl NoteBodyState {
     }
 }
 
-fn key_of(body: &str, path: &Path, index: &VaultIndex, o: &NoteBodyOptions) -> u64 {
+fn key_of(body: &str, path: &Path, index: &dyn LinkIndex, o: &NoteBodyOptions) -> u64 {
     let mut h = DefaultHasher::new();
     body.hash(&mut h);
     path.hash(&mut h);
@@ -137,7 +128,6 @@ fn file_uri(path: &Path) -> String {
 
 struct Ctx<'a> {
     o: &'a NoteBodyOptions,
-    bases: &'a mut HashMap<String, BaseViewState>,
     out: NoteBodyOutput,
     /// the open asked by a double click on a box: the innermost box that has it
     double: Option<OpenRequest>,
@@ -174,7 +164,13 @@ fn notice(ui: &mut Ui, name: &str, reason: &str) {
     });
 }
 
-fn draw_markdown(ui: &mut Ui, cx: &mut Ctx, text: &str, from: &Path, index: &VaultIndex) {
+/// A link without a scheme (`other.md`, `../x/y.md#part`, `#part`): a path, not an address for the system
+fn is_relative_link(url: &str) -> bool {
+    let head = url.split(['/', '#', '?']).next().unwrap_or("");
+    !url.is_empty() && !url.starts_with("//") && !head.contains(':')
+}
+
+fn draw_markdown(ui: &mut Ui, cx: &mut Ctx, text: &str, from: &Path, index: &dyn LinkIndex) {
     if text.trim().is_empty() {
         return;
     }
@@ -185,8 +181,16 @@ fn draw_markdown(ui: &mut Ui, cx: &mut Ctx, text: &str, from: &Path, index: &Vau
     let Some(url) = markdown::show(ui, &linked, &options) else { return };
     match embed::wiki_target(&url) {
         Some(t) => {
-            let path = if t.name.is_empty() { Some(from.to_owned()) } else { index.resolve(&t.name, Some(from)).map(Path::to_owned) };
+            let path = if t.name.is_empty() { Some(from.to_owned()) } else { index.resolve(&t.name, Some(from)) };
             cx.out.opens.push(OpenRequest { path, name: t.name, heading: t.heading, block: t.block });
+        }
+        None if is_relative_link(&url) => {
+            // `[text](other.md#part)`: a file next to the note, opened like a link `[[...]]`; it may not exist
+            let (file, anchor) = url.split_once('#').unwrap_or((&url, ""));
+            let file = file.split('?').next().unwrap_or("").replace("%20", " ");
+            let path = from.parent().map(|d| d.join(&file)).filter(|p| !file.is_empty() && p.exists());
+            let heading = (!anchor.is_empty()).then(|| anchor.replace('-', " "));
+            cx.out.opens.push(OpenRequest { path: path.or_else(|| (file.is_empty()).then(|| from.to_owned())), name: file, heading, block: None });
         }
         None => {
             // one rule: the core opens the url (`open_links`) OR gives it to the app in `urls`, never both
@@ -199,7 +203,7 @@ fn draw_markdown(ui: &mut Ui, cx: &mut Ctx, text: &str, from: &Path, index: &Vau
     }
 }
 
-fn draw_chunks(ui: &mut Ui, cx: &mut Ctx, chunks: &[Chunk], from: &Path, index: &VaultIndex) {
+fn draw_chunks(ui: &mut Ui, cx: &mut Ctx, chunks: &[Chunk], from: &Path, index: &dyn LinkIndex) {
     for (n, chunk) in chunks.iter().enumerate() {
         ui.push_id(n, |ui| match chunk {
             Chunk::Markdown(text) => draw_markdown(ui, cx, text, from, index),
@@ -228,25 +232,11 @@ fn draw_chunks(ui: &mut Ui, cx: &mut Ctx, chunks: &[Chunk], from: &Path, index: 
                     cx.out.opens.push(open_file(path));
                 }
             }
-            Chunk::Base { path, name } => {
-                let title = format!("{}: {}", cx.o.base_label, name);
+            Chunk::Vues { path, name } => {
+                let title = format!("{}: {}", cx.o.vues_label, name);
                 framed(ui, cx, &title, open_file(path), |ui, cx| {
-                    if let Some(render) = &cx.o.base_renderer {
+                    if let Some(render) = &cx.o.vues_renderer {
                         render(ui, path);
-                        return;
-                    }
-                    // `this` of the formulas is the note that holds the embed
-                    let key = format!("{}|{}", from.display(), path.display());
-                    let mut options: BaseViewOptions = cx.o.base.clone();
-                    options.editable = false;
-                    options.configurable = false;
-                    options.id = key.clone();
-                    let state = cx.bases.entry(key).or_default();
-                    let out = base_view(ui, state, path, Some(from), index, &options);
-                    for open in out.opens {
-                        if !cx.out.opens.contains(&open) {
-                            cx.out.opens.push(open);
-                        }
                     }
                 });
             }
@@ -259,7 +249,7 @@ fn draw_chunks(ui: &mut Ui, cx: &mut Ctx, chunks: &[Chunk], from: &Path, index: 
 
 /// Draws the body of the note `path` (`text` is the whole file: the front matter is not drawn) with its embeds
 /// and returns what was clicked. `index` finds the targets of the embeds and of the links.
-pub fn note_body(ui: &mut Ui, state: &mut NoteBodyState, text: &str, path: &Path, index: &VaultIndex, o: &NoteBodyOptions) -> NoteBodyOutput {
+pub fn note_body(ui: &mut Ui, state: &mut NoteBodyState, text: &str, path: &Path, index: &dyn LinkIndex, o: &NoteBodyOptions) -> NoteBodyOutput {
     let body = frontmatter::split(text).body;
     let key = key_of(body, path, index, o);
     let stale = state.at.is_none_or(|at| at.elapsed() >= o.refresh);
@@ -274,7 +264,7 @@ pub fn note_body(ui: &mut Ui, state: &mut NoteBodyState, text: &str, path: &Path
         state.at = Some(Instant::now());
     }
     ui.ctx().request_repaint_after(o.refresh);
-    let mut cx = Ctx { o, bases: &mut state.bases, out: NoteBodyOutput::default(), double: None };
+    let mut cx = Ctx { o, out: NoteBodyOutput::default(), double: None };
     ui.push_id(("pyegui-note-body", &o.id), |ui| draw_chunks(ui, &mut cx, &state.chunks, path, index));
     if let Some(open) = cx.double.take() {
         if !cx.out.opens.contains(&open) {
@@ -287,8 +277,9 @@ pub fn note_body(ui: &mut Ui, state: &mut NoteBodyState, text: &str, path: &Path
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::embed::FileIndex;
 
-    fn run_frame(ctx: &egui::Context, state: &mut NoteBodyState, text: &str, index: &VaultIndex) -> NoteBodyOutput {
+    fn run_frame(ctx: &egui::Context, state: &mut NoteBodyState, text: &str, index: &FileIndex) -> NoteBodyOutput {
         let mut out = NoteBodyOutput::default();
         let o = NoteBodyOptions::new("t");
         let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(500.0, 400.0))), ..Default::default() };
@@ -302,7 +293,7 @@ mod tests {
     #[test]
     fn draws_a_body_with_missing_circular_and_links_without_panicking() {
         let ctx = egui::Context::default();
-        let index = VaultIndex::from_files(Path::new("/v"), vec!["/v/a.md".into(), "/v/x.pdf".into()]);
+        let index = FileIndex::from_files(vec!["/v/a.md".into(), "/v/x.pdf".into()]);
         let mut state = NoteBodyState::new();
         let text = "---\nk: v\n---\n# T\n[[a]] et [[nope|alias]]\n![[a]]\n![[absent]]\n![[x.pdf]]\n";
         for _ in 0..3 {
@@ -318,7 +309,7 @@ mod tests {
     /// asked to open
     fn click(text: &str, at: egui::Pos2, open_links: bool) -> (NoteBodyOutput, Vec<String>) {
         let ctx = egui::Context::default();
-        let index = VaultIndex::new();
+        let index = FileIndex::new();
         let mut state = NoteBodyState::new();
         let mut o = NoteBodyOptions::new("t");
         o.markdown.open_links = open_links;
@@ -341,6 +332,16 @@ mod tests {
     }
 
     #[test]
+    fn a_link_without_a_scheme_is_a_path() {
+        for url in ["app.md", "../x/y.md#part", "#part", "dir/a b.md", "a.md?x=1"] {
+            assert!(is_relative_link(url), "{url}");
+        }
+        for url in ["https://x.org", "mailto:a@b.c", "file:///a.md", "//cdn.x/y", "", "tel:1"] {
+            assert!(!is_relative_link(url), "{url}");
+        }
+    }
+
+    #[test]
     fn a_bare_url_and_a_markdown_link_are_clickable_once() {
         for (text, url) in [
             ("https://exemple.com/page", "https://exemple.com/page"),
@@ -359,54 +360,5 @@ mod tests {
         // in code nothing is a link
         let (out, opened) = click("`https://exemple.com`", egui::pos2(20.0, 12.0), true);
         assert!(out.urls.is_empty() && opened.is_empty());
-    }
-
-    #[test]
-    fn a_base_embed_is_drawn_read_only_with_this_as_the_note() {
-        let root = std::env::temp_dir().join(format!("pyegui-notebase-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join(".obsidian")).unwrap();
-        std::fs::write(root.join("host.md"), "---
-k: v
----
-![[t.base]]
-").unwrap();
-        std::fs::write(root.join("other.md"), "---
-status: open
----
-[[host]]
-").unwrap();
-        std::fs::write(root.join("t.base"), "filters:
-  and:
-    - file.hasLink(this.file)
-views:
-  - type: table
-    name: T
-    order: [file.name, status]
-").unwrap();
-        let index = VaultIndex::scan(&root);
-        let ctx = egui::Context::default();
-        let mut state = NoteBodyState::new();
-        let host = root.join("host.md");
-        let text = std::fs::read_to_string(&host).unwrap();
-        let o = NoteBodyOptions::new("t");
-        for n in 0..300 {
-            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 500.0))), time: Some(n as f64 * 0.1), ..Default::default() };
-            let mut out = NoteBodyOutput::default();
-            let mut output = ctx.run_ui(input, |ui| {
-                out = note_body(ui, &mut state, &text, &host, &index, &o);
-            });
-            output.textures_delta.clear();
-            assert!(out.opens.is_empty());
-            if state.bases.values().any(|b| b.result().is_some_and(|r| r.row_count() > 0)) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let base = state.bases.values().next().expect("a base state");
-        // `this` is host.md: only the note that links to it is a row
-        let result = base.result().expect("result");
-        assert_eq!(result.groups[0].rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["other"]);
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

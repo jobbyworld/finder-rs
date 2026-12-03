@@ -62,7 +62,7 @@ pub struct VuesTexts {
     pub undated: String,
     pub calendar: pyegui_widgets::calendar::CalendarTexts,
     /// the toolbar shared with the bases (sort, filters, formulas, view)
-    pub toolbar: crate::base_view::BaseTexts,
+    pub toolbar: crate::toolbar_texts::BaseTexts,
     /// the types of the views, as (type, label)
     pub kinds: Vec<(String, String)>,
     /// the titles of the fields of the index and of the PDF, when the file gives no `displayName`
@@ -129,7 +129,7 @@ impl Default for VuesTexts {
             no_date: "Choisissez le champ de la date (date)".into(),
             undated: "{count} sans date".into(),
             calendar: Default::default(),
-            toolbar: crate::base_view::BaseTexts::french(),
+            toolbar: crate::toolbar_texts::BaseTexts::french(),
             kinds: vec![s("table", "Tableau"), s("calendar", "Calendrier"), s("kanban", "Kanban")],
             field_titles: vec![
                 s("file.name", "Nom"),

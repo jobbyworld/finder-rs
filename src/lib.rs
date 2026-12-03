@@ -3792,7 +3792,6 @@ fn pyegui(m: &Bound<'_, PyModule>) -> PyResult<()> {
     property_set::register(m)?;
     frontmatter::register(m)?;
     embed::register(m)?;
-    base::register(m)?;
     vues::register(m)?;
     settings::register(m)?;
     debuglog::register(m)?;
