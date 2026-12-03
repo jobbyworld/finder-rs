@@ -117,6 +117,39 @@ code_view(Path("app.py").read_text(), "py")
 ```
 
 
+## `markdown_edit(text, **kwargs)`
+
+Edits markdown text in place, as it is rendered (headings, lists, tables, links, embeds): the "Édition" mode of a note.
+A click on a link follows it; the source of a link or of a block shows where the caret is.
+
+**Args**
+
+- `text` (Str): the text edited (read and written, line ends as LF)
+
+**Keyword args**
+
+- `id` (str): tells two editors apart (default "markdown-edit"); one editor is kept per id
+- `path` (str): the file edited: the links, the images and the embeds that are relative start from its folder
+- `exists_func` (callable): ``f(name) -> bool | None`` tells if the note of a link ``[[name]]`` exists (a missing one is colored)
+- `include_func` (callable): ``f(name) -> str | None`` gives the text of the note of an embed ``![[name]]``
+- `vues_func` (callable): ``f(path, section)`` draws the ``![[x.vues]]`` of the text in its box (``section``: the view after ``#``, or None)
+
+**Returns**
+
+- list[tuple]: ``("wikilink", "name#section")`` and ``("link", url)`` for the links clicked in this frame. The text of
+- ``text`` is what the person typed: write it to the file when it changes
+
+**Example:**
+
+```python
+body = Str("# Title\n\nSome *text*")
+
+def update_func(ctx):
+    for kind, target in markdown_edit(body, path="/notes/a.md"):
+        print(kind, target)
+```
+
+
 ## `colored_label(color, text)`
 
 Shows a text in the given color.

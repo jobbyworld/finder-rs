@@ -372,6 +372,8 @@ It edits and writes nothing. Edit the body with a multiline field and write it w
 - `refresh` (float): seconds between two reads of the embedded files (default 1.0)
 - `open_links` (bool): default True: a link ``https://`` (a bare url too) is opened in the browser by the core and is NOT returned; False: it is returned once as ``("url", url, None)`` and the app opens it
 - max_image_width (int), max_width (float), mermaid_theme (str): as for `markdown`
+- `vues_func` (callable): draws a ``![[x.vues]]`` in its box: called as ``vues_func(path, section)`` (``section`` is the
+- view named after ``#``, or None) inside the box, like any nested function; without it the box is empty
 - vues_label (str), missing_text (str), circular_text (str), too_deep_text (str): the texts, to translate
 
 **Returns**

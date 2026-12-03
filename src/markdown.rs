@@ -3,7 +3,10 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use crate::{current_ui, kwarg, UI};
+use std::path::Path;
+use std::rc::Rc;
+
+use crate::{current_ui, kwarg, run_nested_call, Str, UI};
 
 
 /// Shows markdown text: headings, lists, tables, quotes, code blocks, links and images.
@@ -179,9 +182,72 @@ fn preload_markdown_fonts() {
     core::preload_fonts();
 }
 
+/// Edits markdown text in place, as it is rendered (headings, lists, tables, links, embeds): the "Édition" mode of a note.
+/// A click on a link follows it; the source of a link or of a block shows where the caret is.
+///
+/// Args:
+///     text (Str): the text edited (read and written, line ends as LF)
+///
+/// Keyword args:
+///     id (str): tells two editors apart (default "markdown-edit"); one editor is kept per id
+///
+///     path (str): the file edited: the links, the images and the embeds that are relative start from its folder
+///
+///     exists_func (callable): ``f(name) -> bool | None`` tells if the note of a link ``[[name]]`` exists (a missing one is colored)
+///
+///     include_func (callable): ``f(name) -> str | None`` gives the text of the note of an embed ``![[name]]``
+///
+///     vues_func (callable): ``f(path, section)`` draws the ``![[x.vues]]`` of the text in its box (``section``: the view after ``#``, or None)
+///
+/// Returns:
+///     list[tuple]: ``("wikilink", "name#section")`` and ``("link", url)`` for the links clicked in this frame. The text of
+///     ``text`` is what the person typed: write it to the file when it changes
+///
+/// Example::
+///
+///     body = Str("# Title\n\nSome *text*")
+///
+///     def update_func(ctx):
+///         for kind, target in markdown_edit(body, path="/notes/a.md"):
+///             print(kind, target)
+#[pyfunction]
+#[pyo3(signature = (text, **kwargs))]
+unsafe fn markdown_edit(py: Python<'_>, text: &mut Str, kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<(String, String)>> {
+    let ui = current_ui(&UI)?;
+    let id = kwarg::<String>(kwargs, "id")?.unwrap_or_else(|| "markdown-edit".to_owned());
+    let path = kwarg::<String>(kwargs, "path")?;
+    let mut hooks = core::EditHooks::default();
+    if let Some(f) = kwarg::<Py<PyAny>>(kwargs, "exists_func")? {
+        hooks.exists = Some(Rc::new(move |name| Python::attach(|py| f.bind(py).call1((name,)).ok().and_then(|r| r.extract::<Option<bool>>().ok()).flatten())));
+    }
+    if let Some(f) = kwarg::<Py<PyAny>>(kwargs, "include_func")? {
+        hooks.include = Some(Rc::new(move |name| Python::attach(|py| f.bind(py).call1((name,)).ok().and_then(|r| r.extract::<Option<String>>().ok()).flatten())));
+    }
+    if let Some(f) = kwarg::<Py<PyAny>>(kwargs, "vues_func")? {
+        hooks.vues = Some(Rc::new(move |ui, path, section| {
+            Python::attach(|py| {
+                let section: Option<String> = section.map(str::to_owned);
+                // SAFETY: called while the ui is drawn by the GUI thread, like every nested function
+                let _ = unsafe { run_nested_call(ui, f.bind(py), (path.to_string_lossy().into_owned(), section)) };
+            });
+        }));
+    }
+    let _ = py;
+    let out = core::edit(ui, &id, &mut text.value, path.as_deref().map(Path::new), hooks);
+    let mut events = Vec::new();
+    if let Some(l) = out.wikilink {
+        events.push(("wikilink".to_owned(), l));
+    }
+    if let Some(l) = out.link {
+        events.push(("link".to_owned(), l));
+    }
+    Ok(events)
+}
+
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(preload_markdown_fonts, m)?)?;
     m.add_function(wrap_pyfunction!(markdown, m)?)?;
     m.add_function(wrap_pyfunction!(code_view, m)?)?;
+    m.add_function(wrap_pyfunction!(markdown_edit, m)?)?;
     Ok(())
 }
