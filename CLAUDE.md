@@ -98,7 +98,7 @@ an example. They are generated from the docstrings, see "Keeping the reference u
 | Application and context | [app.md](docs/framework/app.md) | `run_native`, `Context` (clipboard, open_url), `Backdrop`, `pixels_per_point` |
 | Values | [values.md](docs/framework/values.md) | `Str`, `Int`, `Float`, `Bool`, `Date`, `RGB`, `RGBA`, `Response` |
 | Notes | [notes.md](docs/framework/notes.md) | `frontmatter_read` / `frontmatter_write` (the YAML properties of a note, written by editing lines), `frontmatter_types`, `NoteProperties` / `note_properties` (the Properties block of Obsidian) |
-| Text | [text.md](docs/framework/text.md) | headings, labels, code, code_view (syntax highlighting), links, badges, markdown with mermaid, `markdown_to_pdf` (a markdown text to a PDF with the look of `markdown()`: themes, cover, table of contents, bookmarks, header and footer) |
+| Text | [text.md](docs/framework/text.md) | headings, labels, code, code_view (syntax highlighting), links, badges, markdown with mermaid, `markdown_to_pdf` (a markdown text to a PDF, still drawn by `egui_commonmark`, so its look is no longer that of `markdown()`: themes, cover, table of contents, bookmarks, header and footer) |
 | Buttons and inputs | [inputs.md](docs/framework/inputs.md) | buttons, checkbox, radio, switch, sliders, text edits, color and date pickers, progress, `Tags`/`tags_edit` (tags with levels and colors), `TagTreeView`/`tag_tree_view` (their tree), `PropertySet`/`property_set` (a property grid like the Properties window of Visual Studio: rows in groups that fold or sorted by name, a filter, a splitter, a description; it returns the changes) |
 | Layout | [layout.md](docs/framework/layout.md) | horizontal/vertical, grid, columns, group, frame, sizes, scroll areas, enable/disable |
 | Panels and popups | [panels.md](docs/framework/panels.md) | `sidebar_panel`/`topbar_panel`/`bottombar_panel`, side/top/bottom panels, window, modal, menus, tooltips, context menu |
@@ -215,7 +215,7 @@ above it. `cargo test --workspace` runs the tests of every crate (`pyegui-core` 
 | `dock.rs` | docking (`egui_dock`) |
 | `terminal.rs` | `Terminal` and `terminal`: the pseudo terminal and its grid (`alacritty_terminal`), drawn cell by cell, keys and mouse sent to the shell |
 | `gherkin.rs` | Gherkin (`.feature`) colors for `code_view`: blocks, steps, tags, comments, tables, doc strings, in English and French |
-| `markdown.rs` | markdown and mermaid |
+| `markdown.rs` | `markdown()` drawn by `egui-md` (read only, one parsed document kept per text; options of the column, wide blocks, mermaid theme set at each frame), `code_view`, the mermaid pre-render kept for `markdown_to_pdf` |
 | `markdown_pdf.rs` | `markdown_to_pdf`: the markdown is drawn by egui with no window (same code as `markdown()`), cut into pages between two rows of text, and the shapes (glyphs shaped by `harfrust` like egui does, rectangles, images) are written with `craft-pdf` `write` (krilla); the cover, the table of contents and the header and footer are drawn by egui too; the headings are read with `pulldown-cmark` and found again in the shapes by their text |
 | `style.rs` | themes, accent, glass, `set_style` |
 | `watcher.rs` | `FileWatcher`: listings of folders cached and watched with `notify`, a change asks for a repaint |

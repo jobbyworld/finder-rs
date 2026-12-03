@@ -643,7 +643,7 @@ impl Painter<'_, '_> {
             *self.skipped.entry(format!("image without a texture: {texture:?}")).or_default() += 1;
             return;
         };
-        let [iw, ih] = image.size();
+        let [iw, ih] = image.resolution();
         let x0 = (uv_min.x * iw as f32).round().clamp(0.0, iw as f32) as usize;
         let x1 = (uv_max.x * iw as f32).round().clamp(0.0, iw as f32) as usize;
         let y0 = (uv_min.y * ih as f32).round().clamp(0.0, ih as f32) as usize;

@@ -4278,7 +4278,7 @@ fn screenshot_for_checks(ctx: &egui::Context) {
     if n == 90 {
         let ctx2 = ctx.clone();
         ctx.request_screenshot(move |image| {
-            let [w, h] = image.size();
+            let [w, h] = image.resolution();
             let bytes: Vec<u8> = image.pixels().iter().flat_map(|c| c.to_array()).collect();
             if let Some(buffer) = image::RgbaImage::from_raw(w as u32, h as u32, bytes) {
                 let _ = buffer.save(&path);

@@ -4,11 +4,9 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
 use egui;
-use egui_commonmark::{CommonMarkCache, CommonMarkScrollOptions, CommonMarkViewer};
 
 thread_local! {
     // keeps loaded images and highlighted code between frames
-    static CACHE: RefCell<CommonMarkCache> = RefCell::new(CommonMarkCache::default());
     // mermaid diagrams already rendered: hash of (source, theme) -> image uri or error
     static DIAGRAMS: RefCell<HashMap<u64, Result<String, String>>> = RefCell::new(HashMap::new());
 }
@@ -219,225 +217,6 @@ pub struct Policies {
     pub code_wide: bool,
     pub image_wide: bool,
     pub mermaid_wide: bool,
-}
-
-/// A part of the text, cut around the blocks that have their own width
-enum Part {
-    Column(std::ops::Range<usize>),
-    /// a block drawn by the viewer in the whole available width
-    Wide(std::ops::Range<usize>),
-    /// a table drawn with wrapped cells, in the column (false) or in the whole available width (true)
-    Table(std::ops::Range<usize>, bool),
-}
-
-/// Cuts the text around the top level blocks that a policy takes out of the column: the tables, the code
-/// blocks, the paragraphs that are only an image, and those that are only a mermaid diagram (an image that
-/// `replace_mermaid` made). `can_break_out` is false when the column is the whole width: nothing is wider.
-/// An empty result means that the viewer draws the text as it is.
-fn split_parts(text: &str, policies: &Policies, can_break_out: bool) -> Vec<Part> {
-    use pulldown_cmark::{Event, Options, Parser, Tag};
-
-    struct Para {
-        range: std::ops::Range<usize>,
-        only_image: bool,
-        mermaid: bool,
-        images: usize,
-    }
-    let wide_table = policies.table == TableFit::FullWidth;
-    let wide_blocks = can_break_out && (policies.code_wide || policies.image_wide || policies.mermaid_wide);
-    if policies.table == TableFit::Scroll && !wide_blocks {
-        return Vec::new();
-    }
-    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-    let mut blocks: Vec<(std::ops::Range<usize>, Option<bool>)> = Vec::new(); // (range, table in full width)
-    let mut depth = 0usize;
-    let mut para: Option<Para> = None;
-    for (event, range) in Parser::new_ext(text, options).into_offset_iter() {
-        match event {
-            Event::Start(tag) => {
-                if depth == 0 {
-                    match tag {
-                        Tag::Table(_) if policies.table != TableFit::Scroll => blocks.push((range, Some(wide_table))),
-                        Tag::CodeBlock(_) if can_break_out && policies.code_wide => blocks.push((range, None)),
-                        Tag::Paragraph => {
-                            para = Some(Para { range, only_image: true, mermaid: false, images: 0 })
-                        }
-                        _ => {}
-                    }
-                } else if depth == 1 {
-                    if let Some(p) = para.as_mut() {
-                        match &tag {
-                            Tag::Image { dest_url, .. } if p.images == 0 => {
-                                p.mermaid = dest_url.starts_with("bytes://mermaid-");
-                                p.images += 1;
-                            }
-                            _ => p.only_image = false,
-                        }
-                    }
-                }
-                depth += 1;
-            }
-            Event::End(_) => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    if let Some(p) = para.take() {
-                        let wide = if p.mermaid { policies.mermaid_wide } else { policies.image_wide };
-                        if can_break_out && p.only_image && p.images == 1 && wide {
-                            blocks.push((p.range, None));
-                        }
-                    }
-                }
-            }
-            _ => {
-                if depth == 1 {
-                    if let Some(p) = para.as_mut() {
-                        p.only_image = false; // a text next to the image
-                    }
-                }
-            }
-        }
-    }
-    let mut parts = Vec::new();
-    let mut pos = 0;
-    for (range, table) in blocks {
-        if range.start > pos {
-            parts.push(Part::Column(pos..range.start));
-        }
-        pos = range.end;
-        parts.push(match table {
-            Some(wide) => Part::Table(range, wide),
-            None => Part::Wide(range),
-        });
-    }
-    if !parts.is_empty() && pos < text.len() {
-        parts.push(Part::Column(pos..text.len()));
-    }
-    parts
-}
-
-/// The source of the cells of a table: the header, then the rows
-fn table_cells(src: &str) -> Option<(Vec<String>, Vec<Vec<String>>)> {
-    use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
-
-    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-    let (mut head, mut rows, mut row) = (Vec::new(), Vec::new(), Vec::new());
-    for (event, range) in Parser::new_ext(src, options).into_offset_iter() {
-        match event {
-            Event::Start(Tag::TableHead) | Event::Start(Tag::TableRow) => row.clear(),
-            Event::End(TagEnd::TableHead) => head = std::mem::take(&mut row),
-            Event::End(TagEnd::TableRow) => rows.push(std::mem::take(&mut row)),
-            Event::Start(Tag::TableCell) => row.push(src[range].trim().to_string()),
-            _ => {}
-        }
-    }
-    (!head.is_empty()).then_some((head, rows))
-}
-
-/// The widths of the columns of a table that must fit `avail`: what the texts want when it fits, else
-/// the narrowest widths (the longest word) and the room that is left shared like what the texts want more
-fn fit_columns(desired: &[f32], min: &[f32], avail: f32) -> Vec<f32> {
-    if desired.iter().sum::<f32>() <= avail {
-        return desired.to_vec();
-    }
-    let min_sum: f32 = min.iter().sum();
-    if min_sum >= avail {
-        return min.iter().map(|w| w * avail / min_sum).collect();
-    }
-    let extra: f32 = desired.iter().zip(min).map(|(d, m)| d - m).sum();
-    let room = avail - min_sum;
-    desired
-        .iter()
-        .zip(min)
-        .map(|(d, m)| m + room * (d - m) / extra.max(f32::EPSILON))
-        .collect()
-}
-
-/// The words of the source of a cell as they are drawn (no markers of bold, code or link), each with
-/// whether it is code: a link keeps its text, not its address
-fn cell_words(cell: &str) -> Vec<(String, bool)> {
-    cell.split_whitespace()
-        .filter_map(|token| {
-            let code = token.contains('`');
-            let token = match token.find("](") {
-                Some(end) => &token[..end], // the end of a link: its address is not drawn
-                None => token,
-            };
-            let word: String = token.chars().filter(|c| !matches!(c, '*' | '`' | '[' | ']')).collect();
-            (!word.is_empty()).then_some((word, code))
-        })
-        .collect()
-}
-
-/// The width of a cell without wrapping, and of its longest word, measured with the fonts of the ui
-fn cell_widths(ui: &egui::Ui, cell: &str, bold: bool) -> (f32, f32) {
-    let width = |text: &str, code: bool| {
-        let font = if code {
-            egui::TextStyle::Monospace.resolve(ui.style())
-        } else {
-            egui::TextStyle::Body.resolve(ui.style())
-        };
-        let galley = ui.painter().layout_no_wrap(text.to_string(), font, egui::Color32::WHITE);
-        // a code has its own margins, and a bold text is wider than the regular one
-        galley.size().x * if bold && !code { 1.1 } else { 1.0 } + if code { 6.0 } else { 0.0 }
-    };
-    let space = width(" ", false);
-    let words = cell_words(cell);
-    let mut total = 0.0;
-    let mut longest: f32 = 0.0;
-    for (i, (word, code)) in words.iter().enumerate() {
-        let w = width(word, *code);
-        total += w + if i > 0 { space } else { 0.0 };
-        longest = longest.max(w);
-    }
-    (total, longest)
-}
-
-/// Draws a table whose cells wrap their text, so that it fits the width of `ui`. Every cell is drawn by the
-/// viewer, so it can hold bold, code, links and images. The columns are not aligned as the table says.
-fn wrapped_table(ui: &mut egui::Ui, cache: &mut CommonMarkCache, viewer: &dyn Fn() -> CommonMarkViewer<'static>, src: &str) {
-    let Some((head, rows)) = table_cells(src) else {
-        viewer().show(ui, cache, src);
-        return;
-    };
-    let n = head.len();
-    egui::Frame::group(ui.style()).show(ui, |ui| {
-        let spacing = ui.spacing().item_spacing.x;
-        let avail = (ui.available_width() - spacing * (n - 1) as f32).max(n as f32 * 30.0);
-        let cell = |row: &Vec<String>, i: usize| row.get(i).map(String::as_str).unwrap_or("").to_string();
-
-        let (mut desired, mut min) = (vec![0f32; n], vec![0f32; n]);
-        for (r, row) in std::iter::once(&head).chain(rows.iter()).enumerate() {
-            for i in 0..n {
-                let text = cell(row, i);
-                let (all, longest) = cell_widths(ui, &text, r == 0 || text.contains("**"));
-                desired[i] = desired[i].max(all);
-                min[i] = min[i].max(longest);
-            }
-        }
-        for i in 0..n {
-            // a little room: a word wider than its column does not wrap, it makes the column wider
-            min[i] = (min[i] + 4.0).clamp(30.0, (desired[i] + 4.0).max(30.0));
-            desired[i] = (desired[i] + 4.0).max(min[i]);
-        }
-        let widths = fit_columns(&desired, &min, avail);
-
-        egui::Grid::new(("pyegui_md_table", ui.scope_id())).striped(true).min_col_width(0.0).show(ui, |ui| {
-            for (r, row) in std::iter::once(&head).chain(rows.iter()).enumerate() {
-                for i in 0..n {
-                    let text = cell(row, i);
-                    ui.vertical(|ui| {
-                        ui.set_width(widths[i]);
-                        if text.is_empty() {
-                            return;
-                        }
-                        let text = if r == 0 && !text.contains('*') { format!("**{}**", text) } else { text };
-                        viewer().show(ui, cache, &text);
-                    });
-                }
-                ui.end_row();
-            }
-        });
-    });
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -652,122 +431,73 @@ impl Default for MarkdownOptions {
     }
 }
 
-/// Shows a markdown text. Returns the url of the link clicked, if any.
-pub fn show(ui: &mut egui::Ui, text: &str, options: &MarkdownOptions) -> Option<String> {
-    let max_image_width = options.max_image_width;
-    let default_width = options.default_width;
-    // a viewer is used up by one call: one is made for every part of the text
-    let viewer = || {
-        let mut viewer = CommonMarkViewer::new();
-        if let Some(width) = max_image_width {
-            viewer = viewer.max_image_width(Some(width));
-        }
-        if let Some(width) = default_width {
-            viewer = viewer.default_width(Some(width));
-        }
-        viewer
-    };
-
-    let theme = match &options.mermaid_theme {
-        Some(theme) => theme.clone(),
-        None if ui.visuals().dark_mode => "dark".to_string(),
-        None => "default".to_string(),
-    };
-    let text = replace_mermaid(ui.ctx(), text, &theme, false);
-    let text = text.as_ref();
-
-    let scrollable = options.scrollable;
-    let id = options.id.clone();
-    let open_links = options.open_links;
-    // a click on a link asks egui to open its url: the commands added while the text is drawn
-    let before = ui.ctx().output(|o| o.commands.len());
-    let max_width = options.max_width.filter(|w| *w > 0.0);
-    let align = options.align;
-    let policies = &options.policies;
-
-    let draw = |ui: &mut egui::Ui, text: &str, scrollable: bool| {
-        CACHE.with_borrow_mut(|cache| {
-            if scrollable {
-                viewer().show_scrollable(
-                    egui::Id::unique(id.clone()),
-                    ui,
-                    cache,
-                    &CommonMarkScrollOptions::default(),
-                    text,
-                );
-            } else {
-                viewer().show(ui, cache, text);
-            }
-        });
-    };
-    let avail = ui.available_width();
-    let column_width = max_width.map_or(avail, |max| max.min(avail));
-    let can_break_out = column_width < avail;
-    // a part of the text in the column: a child ui of the width, placed in the available width
-    let in_column = |ui: &mut egui::Ui, f: &mut dyn FnMut(&mut egui::Ui)| {
-        if !can_break_out {
-            return f(ui);
-        }
-        let area = ui.available_rect_before_wrap();
-        let left = area.min.x + (area.width() - column_width) * align;
-        let rect = egui::Rect::from_min_max(
-            egui::pos2(left, area.min.y),
-            egui::pos2(left + column_width, area.max.y),
-        );
-        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| f(ui));
-    };
-    let parts = split_parts(text, policies, can_break_out);
-    if parts.is_empty() {
-        in_column(ui, &mut |ui| draw(ui, text, scrollable));
-    } else {
-        // blocks with a width of their own: the text is cut around them. To keep one scroll area for
-        // all the parts, it is made here, and the viewer draws every part without its own
-        let draw_parts = |ui: &mut egui::Ui| {
-            for (index, part) in parts.iter().enumerate() {
-                ui.push_id(index, |ui| match part {
-                    Part::Column(range) => in_column(ui, &mut |ui| draw(ui, &text[range.clone()], false)),
-                    Part::Wide(range) => draw(ui, &text[range.clone()], false),
-                    Part::Table(range, wide) => {
-                        let mut table = |ui: &mut egui::Ui| {
-                            CACHE.with_borrow_mut(|cache| wrapped_table(ui, cache, &viewer, &text[range.clone()]))
-                        };
-                        if *wide {
-                            table(ui);
-                        } else {
-                            in_column(ui, &mut table);
-                        }
-                    }
-                });
-            }
-        };
-        if scrollable {
-            egui::ScrollArea::vertical()
-                .id_salt(egui::Id::unique(format!("markdown_parts_{id}")))
-                .auto_shrink([false, false])
-                .show(ui, draw_parts);
-        } else {
-            draw_parts(ui);
-        }
-    }
-
-    let mut clicked = None;
-    ui.ctx().output_mut(|o| {
-        let mut index = 0;
-        o.commands.retain(|command| {
-            let added = index >= before;
-            index += 1;
-            match command {
-                egui::OutputCommand::OpenUrl(open) if added => {
-                    clicked.get_or_insert_with(|| open.url.clone());
-                    open_links // kept for the browser, or left to the app
-                }
-                _ => true,
-            }
-        });
-    });
-    clicked
+/// One viewer of egui-md per text shown: parsing a document is not done at every frame.
+struct Viewer {
+    editor: egui_md::MarkdownEditor,
+    /// the pass of the last frame that drew it, to drop the viewers of texts that are gone
+    seen: u64,
 }
 
+thread_local! {
+    static VIEWERS: RefCell<HashMap<(String, u64), Viewer>> = RefCell::new(HashMap::new());
+}
+
+/// Shows a markdown text with egui-md, read only. Returns the url of the link clicked, if any.
+pub fn show(ui: &mut egui::Ui, text: &str, options: &MarkdownOptions) -> Option<String> {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    let key = (options.id.clone(), hasher.finish());
+    let pass = ui.ctx().cumulative_pass_nr();
+
+    let theme = options.mermaid_theme.clone();
+    let max_width = options.max_width.filter(|w| *w > 0.0);
+    let policies = &options.policies;
+    let wide = egui_md::WideBlocks {
+        table: policies.table == TableFit::FullWidth,
+        code: policies.code_wide,
+        image: policies.image_wide,
+        mermaid: policies.mermaid_wide,
+    };
+    let table_overflow = match policies.table {
+        TableFit::Scroll => egui_md::Overflow::Scroll,
+        TableFit::Reformat | TableFit::FullWidth => egui_md::Overflow::Shrink,
+    };
+
+    let output = VIEWERS.with_borrow_mut(|viewers| {
+        if viewers.len() > 64 {
+            viewers.retain(|_, v| v.seen + 120 >= pass);
+        }
+        let viewer = viewers.entry(key).or_insert_with(|| {
+            let mut editor = egui_md::MarkdownEditor::new(text);
+            editor.set_read_only(true);
+            editor.set_slash_menu(false);
+            editor.set_emoji_completion(false);
+            Viewer { editor, seen: pass }
+        });
+        viewer.seen = pass;
+        let editor = &mut viewer.editor;
+        // the options are cheap to set, and the app may change them between two frames
+        editor.set_max_width(max_width);
+        editor.set_align(options.align);
+        editor.set_default_width(options.default_width.map(|w| w as f32));
+        editor.set_max_image_width(options.max_image_width.map(|w| w as f32));
+        editor.set_wide_blocks(wide);
+        editor.set_table_overflow(Some(table_overflow));
+        editor.set_mermaid_theme(theme.as_deref());
+        editor.set_plain_link_click(true);
+        if options.scrollable {
+            editor.show(ui)
+        } else {
+            editor.show_flow(ui)
+        }
+    });
+
+    let url = output.link_clicked.or(output.wikilink_clicked)?;
+    if options.open_links {
+        ui.ctx().open_url(egui::OpenUrl::new_tab(&url));
+    }
+    Some(url)
+}
 
 /// Shows source code with syntax highlighting and line numbers, in a scroll area
 pub fn code_view(ui: &mut egui::Ui, text: &str, language: &str, line_numbers: bool, id: &str) {
