@@ -79,6 +79,7 @@ from pyegui import (
     link_pick,
     sanitize_note_name,
     note_body,
+    markdown_edit,
     body_with_front,
     code_editor,
     note_properties,
@@ -5872,6 +5873,35 @@ def note_conflict_bar(text):
     horizontal(choices)
 
 
+link_exists_memo = {"at": 0.0, "found": {}}
+
+
+def note_link_exists(name, source):
+    """does the note of a link [[name]] exist: asked of the database, then kept for note_refresh seconds (it is asked at
+    each frame for each link of the text)"""
+    if not name:
+        return True  # [[#Title]]: this note
+    now = time.monotonic()
+    if now - link_exists_memo["at"] >= app("note_refresh"):
+        link_exists_memo.update(at=now, found={})
+    key = (source, name)
+    found = link_exists_memo["found"]
+    if key not in found:
+        found[key] = tags.link(name, source) is not None
+    return found[key]
+
+
+def note_include_text(name):
+    """the text of the note an embed ![[name]] of the Édition mode shows (None: not found)"""
+    found = tags.link(name, reading.value)
+    if found is None:
+        return None
+    try:
+        return Path(found).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 def note_edit_body(text):
     """the multiline field of the body; what is typed is queued to be written, never written at once"""
     disk_body = note_norm(frontmatter_split(text)[1])
@@ -5885,11 +5915,24 @@ def note_edit_body(text):
         note["conflict"] = False
     note_conflict_bar(text)
 
-    def editor():
-        code_editor(body_edit, desired_width=float("inf"),
-                    desired_rows=max(6, int((available_height() - app("note_edit_rows_margin")) / app("note_edit_line_height"))))
-
-    scroll_area_vertical(editor)
+    path = reading.value
+    # egui-md edits the body as it is drawn: the links of the vault, the notes and the .vues it embeds
+    events = markdown_edit(
+        body_edit, id=f"note edit {path}", path=path,
+        exists_func=lambda name: note_link_exists(name, path),
+        include_func=note_include_text,
+        vues_func=lambda file, section: vues_draw(file, section, app("note_vues_height")),
+    )
+    for kind, target in events:
+        if kind == "wikilink":
+            name, _, section = target.partition("#")
+            found = Path(path) if not name else tags.link(name, path)
+            if found is None:
+                note_create_ask(name)
+            else:
+                open_target(found, section or None)
+        else:
+            follow_link(target)
     if body_edit.value != note["last"]:
         note["last"] = body_edit.value
         note_queue_body(body_edit.value)
