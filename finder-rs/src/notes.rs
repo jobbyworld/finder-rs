@@ -590,7 +590,7 @@ impl NoteEditor {
                 let path = path.or_else(|| file.is_empty().then(|| self.path.clone()));
                 opens.push(OpenRequest { path, name: file, heading, block: None });
             } else {
-                ui.ctx().open_url(egui::OpenUrl::new_tab(&url));
+                pyegui_core::links::open_link(ui.ctx(), &url);
             }
         }
         if out.changed {

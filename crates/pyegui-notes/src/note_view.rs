@@ -211,7 +211,7 @@ fn draw_markdown(ui: &mut Ui, cx: &mut Ctx, text: &str, from: &Path, index: &dyn
         None => {
             // one rule: the core opens the url (`open_links`) OR gives it to the app in `urls`, never both
             if cx.o.markdown.open_links {
-                ui.ctx().open_url(egui::OpenUrl::new_tab(&url));
+                pyegui_style::links::open_link(ui.ctx(), &url);
             } else {
                 cx.out.urls.push(url);
             }

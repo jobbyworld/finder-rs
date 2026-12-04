@@ -593,7 +593,7 @@ pub fn show(ui: &mut egui::Ui, text: &str, options: &MarkdownOptions) -> Option<
 
     let url = output.link_clicked.or(output.wikilink_clicked)?;
     if options.open_links {
-        ui.ctx().open_url(egui::OpenUrl::new_tab(&url));
+        pyegui_style::links::open_link(ui.ctx(), &url);
     }
     Some(url)
 }
