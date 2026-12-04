@@ -197,6 +197,10 @@ pub fn apply_dock_defaults() {
     }
 }
 
+/// For the time of the tests of the notes in several tabs: the bar of tabs of a dock is shown even when it holds one
+/// folder (or file) only, so a tab can always be told apart and dragged to a split. Set to false for the normal look.
+const ALWAYS_SHOW_TABS: bool = true;
+
 struct Behavior<'a> {
     app: &'a mut FinderApp,
     /// containers whose only displayed tab is a folder: no title to show
@@ -233,6 +237,16 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
             _ => pane.title().to_string(),
         };
         RichText::new(title).strong().into()
+    }
+
+    // a click on a tab gives it the focus (its content gets it back, see `FinderApp::with_tab_focus`)
+    fn on_tab_button(&mut self, tiles: &mut Tiles<Pane>, tile_id: TileId, button_response: egui::Response) -> egui::Response {
+        if button_response.clicked() || button_response.drag_started() {
+            if let Some(Tile::Pane(Pane::Central(n))) = tiles.get(tile_id) {
+                self.app.focus_tab(*n);
+            }
+        }
+        button_response
     }
 
     fn is_tab_bar_visible(&self, tile_id: TileId, _tabs: &egui_tiles::Tabs) -> bool {
@@ -469,6 +483,7 @@ impl Behavior<'_> {
         if let Pane::Central(n) = *pane {
             // the state of this tab is the one of the app while it is drawn
             self.app.swap_tab(n);
+            let (ctx, rect) = (ui.ctx().clone(), ui.max_rect());
             // the header of the columns is the first thing in the pane, at the top, like the tab bars
             let m = pane_margin(ui.visuals().dark_mode);
             let margin = egui::Margin { left: m, right: m, top: 0, bottom: m };
@@ -479,7 +494,7 @@ impl Behavior<'_> {
                 egui::Frame::new()
                     .corner_radius(rounding)
                     .inner_margin(8.0)
-                    .show(ui, |ui| self.app.central_pane(ui));
+                    .show(ui, |ui| self.app.with_tab_focus(&ctx, n, rect, |app| app.central_pane(ui)));
             });
             return UiResponse::None;
         }
@@ -517,6 +532,7 @@ pub fn show(app: &mut FinderApp, tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
         None => area,
     };
     let dock_rect = snap(ui, area);
+    app.begin_tabs_frame();
     let slot = ui.painter().add(egui::Shape::Noop);
     if tree.root().is_none() {
         ui.painter().set(slot, egui::Shape::rect_filled(dock_rect, 0.0, rest_tint(ui.visuals())));
@@ -536,13 +552,13 @@ pub fn show(app: &mut FinderApp, tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
         }
     }
     // a folder alone in its tabs has no title; the other panes alone keep theirs
-    let hidden_bars: std::collections::HashSet<TileId> = tree.tiles.iter().filter_map(|(id, t)| match t {
+    let hidden_bars: std::collections::HashSet<TileId> = if ALWAYS_SHOW_TABS { Default::default() } else { tree.tiles.iter().filter_map(|(id, t)| match t {
         Tile::Container(Container::Tabs(tabs)) => {
             let shown: Vec<&TileId> = tabs.children.iter().filter(|c| tree.tiles.is_visible(**c)).collect();
             (shown.len() == 1 && matches!(tree.tiles.get(*shown[0]), Some(Tile::Pane(Pane::Central(_))))).then_some(*id)
         }
         _ => None,
-    }).collect();
+    }).collect() };
     let titled = tree.tiles.iter().filter_map(|(id, t)| match t {
         Tile::Container(Container::Tabs(tabs)) if !hidden_bars.contains(id) => Some(tabs.children.clone()),
         _ => None,

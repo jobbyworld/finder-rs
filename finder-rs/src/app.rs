@@ -436,6 +436,13 @@ pub struct FinderApp {
     next_tab: u64,
     /// a folder asked to open in a new tab while the dock was drawn (the dock is taken out then)
     new_tab: Option<PathBuf>,
+    /// the tab of folder that has the focus: the last one clicked (its tab or its content). Its number, `None` before
+    /// the first click. The toolbar and the actions follow it when several tabs are shown at once (a split)
+    focus_tab: Option<u64>,
+    /// the widget that had the keyboard focus in each tab (an editor, a field), given back when the tab is shown again
+    tab_focus: std::collections::HashMap<u64, egui::Id>,
+    /// the tabs drawn in the last frame and in this one: a tab that was not shown gets its focus back
+    tabs_drawn: (std::collections::HashSet<u64>, std::collections::HashSet<u64>),
     preview_pdf: Option<(PathBuf, pyegui_core::pdf_view::PdfDocument)>,
 }
 
@@ -609,6 +616,41 @@ impl FinderApp {
             }
         }
         self.parked_tabs.remove(&id);
+    }
+
+    /// The tab `n` has the focus (a click on its tab or in its content)
+    pub fn focus_tab(&mut self, n: u64) {
+        self.focus_tab = Some(n);
+    }
+
+    /// What the tab `n` does with the keyboard focus while its content is drawn by `draw`: the widget that had it is given
+    /// back when the tab comes back (a tab hidden draws nothing, so egui forgets its focus), and what takes it is kept
+    pub fn with_tab_focus(&mut self, ctx: &egui::Context, n: u64, rect: egui::Rect, draw: impl FnOnce(&mut Self)) {
+        let was_drawn = self.tabs_drawn.0.contains(&n);
+        self.tabs_drawn.1.insert(n);
+        let before = ctx.memory(|m| m.focused());
+        if !was_drawn && self.focus_tab == Some(n) && before.is_none() {
+            if let Some(id) = self.tab_focus.get(&n).copied() {
+                ctx.memory_mut(|m| m.request_focus(id));
+            }
+        }
+        let before = ctx.memory(|m| m.focused());
+        draw(self);
+        // a press inside the pane makes it the tab that has the focus, even on an empty place
+        let pressed = ctx.input(|i| i.pointer.any_pressed()) && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| rect.contains(p));
+        if pressed {
+            self.focus_tab = Some(n);
+        }
+        let after = ctx.memory(|m| m.focused());
+        if after.is_some() && after != before {
+            self.tab_focus.insert(n, after.unwrap());
+            self.focus_tab = Some(n);
+        }
+    }
+
+    /// The frame starts: the tabs drawn in the last one are known
+    pub fn begin_tabs_frame(&mut self) {
+        self.tabs_drawn.0 = std::mem::take(&mut self.tabs_drawn.1);
     }
 
     /// The tab shows a file (in the viewer) and not its folder
@@ -842,6 +884,9 @@ impl FinderApp {
             current_tab: 0,
             next_tab: 1,
             new_tab: None,
+            focus_tab: None,
+            tab_focus: Default::default(),
+            tabs_drawn: Default::default(),
             preview_pdf: None,
         };
         app.apply_theme(ctx);
@@ -4096,10 +4141,12 @@ impl FinderApp {
             self.make_new_tab(folder);
         }
         // the tab of folder shown is the one of the toolbar
-        let shown = self.dock.as_ref().and_then(|tree| tree.active_tiles().into_iter().find_map(|id| match tree.tiles.get(id) {
+        let active: Vec<u64> = self.dock.as_ref().map(|tree| tree.active_tiles().into_iter().filter_map(|id| match tree.tiles.get(id) {
             Some(egui_tiles::Tile::Pane(Pane::Central(n))) => Some(*n),
             _ => None,
-        }));
+        }).collect()).unwrap_or_default();
+        // with several tabs shown at once the one that has the focus is the one of the toolbar
+        let shown = self.focus_tab.filter(|n| active.contains(n)).or_else(|| active.first().copied());
         if let Some(n) = shown {
             self.swap_tab(n);
         }
