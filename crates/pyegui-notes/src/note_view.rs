@@ -131,6 +131,11 @@ struct Ctx<'a> {
     out: NoteBodyOutput,
     /// the open asked by a double click on a box: the innermost box that has it
     double: Option<OpenRequest>,
+    /// where the numbering of the headings is: the pieces of text of the note itself (not the embedded notes) go on
+    /// with one numbering, whatever is embedded between them
+    numbering: markdown::NumberingState,
+    /// the chunks drawn are those of an embedded note: no numbers, no chevrons (they belong to the note itself)
+    nested: bool,
 }
 
 fn open_note(path: &Path, anchor: &Target) -> OpenRequest {
@@ -178,7 +183,17 @@ fn draw_markdown(ui: &mut Ui, cx: &mut Ctx, text: &str, from: &Path, index: &dyn
     let mut options = cx.o.markdown.clone();
     // a link `[[...]]` is not a url for the system: the click is read here
     options.open_links = false;
-    let Some(url) = markdown::show(ui, &linked, &options) else { return };
+    if cx.nested {
+        options.heading_numbers = false;
+        options.fold_sections = false;
+    } else {
+        options.numbering_start = cx.numbering.clone();
+    }
+    let shown = markdown::show(ui, &linked, &options);
+    if !cx.nested {
+        cx.numbering = markdown::numbering_end();
+    }
+    let Some(url) = shown else { return };
     match embed::wiki_target(&url) {
         Some(t) => {
             let path = if t.name.is_empty() { Some(from.to_owned()) } else { index.resolve(&t.name, Some(from)) };
@@ -208,7 +223,11 @@ fn draw_chunks(ui: &mut Ui, cx: &mut Ctx, chunks: &[Chunk], from: &Path, index: 
         ui.push_id(n, |ui| match chunk {
             Chunk::Markdown(text) => draw_markdown(ui, cx, text, from, index),
             Chunk::Note { target, path, title, chunks } => {
-                framed(ui, cx, title, open_note(path, target), |ui, cx| draw_chunks(ui, cx, chunks, path, index));
+                framed(ui, cx, title, open_note(path, target), |ui, cx| {
+                    let outer = std::mem::replace(&mut cx.nested, true);
+                    draw_chunks(ui, cx, chunks, path, index);
+                    cx.nested = outer;
+                });
             }
             Chunk::Image { path, width, height, alt } => {
                 egui_extras::install_image_loaders(ui.ctx());
@@ -286,7 +305,7 @@ pub fn note_body(ui: &mut Ui, state: &mut NoteBodyState, text: &str, path: &Path
         state.at = Some(Instant::now());
     }
     ui.ctx().request_repaint_after(o.refresh);
-    let mut cx = Ctx { o, out: NoteBodyOutput::default(), double: None };
+    let mut cx = Ctx { o, out: NoteBodyOutput::default(), double: None, numbering: Default::default(), nested: false };
     ui.push_id(("pyegui-note-body", &o.id), |ui| draw_chunks(ui, &mut cx, &state.chunks, path, index));
     if let Some(open) = cx.double.take() {
         if !cx.out.opens.contains(&open) {

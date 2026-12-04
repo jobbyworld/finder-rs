@@ -35,6 +35,24 @@ const EDIT_GAP: f32 = 6.0;
 const DANGER: Color32 = Color32::from_rgb(0xdc, 0x3c, 0x3c);
 
 /// The types chosen for notes that are in no vault: kept in memory (`loose_types` of finder.py)
+/// The headings of the notes are numbered in the margin (`Affichage > Numéroter les titres`), kept between two runs
+static HEADING_NUMBERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The sections of the headings can be folded
+static FOLD_SECTIONS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn heading_numbers() -> bool {
+    HEADING_NUMBERS.load(std::sync::atomic::Ordering::Relaxed)
+}
+pub fn fold_sections() -> bool {
+    FOLD_SECTIONS.load(std::sync::atomic::Ordering::Relaxed)
+}
+pub fn set_heading_numbers(on: bool) {
+    HEADING_NUMBERS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn set_fold_sections(on: bool) {
+    FOLD_SECTIONS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 static LOOSE_TYPES: Mutex<Option<HashMap<String, PropType>>> = Mutex::new(None);
 
 /// What egui-md asks of the vault: does a note exist (the color of a link), the text of a note to embed
@@ -116,6 +134,8 @@ pub struct NoteEditor {
     suggest: HashMap<String, Vec<String>>,
     /// the note has had a text: a file that then reads empty is not written over
     seen: bool,
+    /// the folded sections the editor held at the last frame (see `markdown::folds_before`)
+    folds: Vec<usize>,
     message: Option<(String, Instant)>,
     /// the body typed and not written yet (one, the last)
     body: Option<String>,
@@ -189,18 +209,6 @@ fn suggestions(root: &Path, limit: usize) -> HashMap<String, Vec<String>> {
     found
 }
 
-/// The text the editor starts from: an empty text has no block, so nothing to click in or to type in; the editor gets one
-/// empty line (what it does itself when its last block is deleted). It is not a change: the note stays empty until
-/// something is typed
-fn editor_seed(text: &str) -> &str {
-    if text.is_empty() {
-        "
-"
-    } else {
-        text
-    }
-}
-
 /// The whole file as it is (line endings kept), read twice: None when the two reads differ (a program is
 /// writing it)
 pub(crate) fn read_twice(path: &Path) -> std::io::Result<Option<String>> {
@@ -262,6 +270,7 @@ impl NoteEditor {
             vault,
             suggest,
             seen: false,
+            folds: Vec::new(),
             message: None,
             body: None,
             base: String::new(),
@@ -528,7 +537,7 @@ impl NoteEditor {
         self.sync_with_disk(ui, text);
         // the body is edited by egui-md; the text it gives back goes through the same guarded queue
         if self.md.is_none() {
-            let mut editor = egui_md::MarkdownEditor::new(editor_seed(&self.edit_text));
+            let mut editor = egui_md::MarkdownEditor::new(&self.edit_text);
             if let Some(dir) = self.path.parent() {
                 editor.set_base_dir(dir);
             }
@@ -545,10 +554,19 @@ impl NoteEditor {
         let editor = self.md.as_mut().expect("the editor was just made");
         if self.edit_text != self.md_text {
             // the text changed outside the editor (a reload after a conflict, the checks): it is given again
-            editor.set_markdown(editor_seed(&self.edit_text));
+            editor.set_markdown(&self.edit_text);
             self.md_text = self.edit_text.clone();
         }
+        editor.set_heading_numbers(heading_numbers());
+        editor.set_fold_sections(fold_sections());
+        let fold_key = self.path.to_string_lossy().into_owned();
+        if fold_sections() {
+            pyegui_core::markdown::folds_before(editor, Some(&fold_key), 0, &mut self.folds);
+        }
         let out = editor.show(ui);
+        if fold_sections() {
+            pyegui_core::markdown::folds_after(editor, Some(&fold_key), 0, &mut self.folds);
+        }
         if let Some(link) = out.wikilink_clicked {
             opens.push(open_request(&self.path, core, dark, &link));
         }

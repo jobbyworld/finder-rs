@@ -220,6 +220,11 @@ struct Saved {
     index_ignore: crate::indexignore::IgnoreRules,
     /// the style sheet (a name of `examples/style_sheets`, "" for none; nothing saved: `finder`)
     sheet_name: Option<String>,
+    /// the headings of the notes are numbered, their sections can be folded, and the sections folded by note (the rank of
+    /// their heading)
+    heading_numbers: bool,
+    fold_sections: bool,
+    note_folds: std::collections::BTreeMap<String, Vec<usize>>,
 }
 
 impl Default for Saved {
@@ -261,6 +266,9 @@ impl Default for Saved {
             closed_sections: Vec::new(),
             index_ignore: Default::default(),
             sheet_name: None,
+            heading_numbers: false,
+            fold_sections: false,
+            note_folds: Default::default(),
         }
     }
 }
@@ -631,6 +639,9 @@ impl FinderApp {
             .and_then(|s| s.get_string(STATE_KEY))
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
+        crate::notes::set_heading_numbers(saved.heading_numbers);
+        crate::notes::set_fold_sections(saved.fold_sections);
+        pyegui_core::markdown::folds_restore(std::mem::take(&mut saved.note_folds));
         // FINDER_SHEET tries a sheet without choosing it in the panel
         if let Ok(name) = std::env::var("FINDER_SHEET") {
             saved.sheet_name = Some(name);
@@ -3825,6 +3836,16 @@ impl eframe::App for FinderApp {
             closed_sections: self.closed_sections.iter().cloned().collect(),
             index_ignore: self.index_ignore.clone(),
             sheet_name: Some(self.sheet.clone()),
+            heading_numbers: crate::notes::heading_numbers(),
+            fold_sections: crate::notes::fold_sections(),
+            note_folds: {
+                // the most recent notes only would be better; the biggest lists of a long life are cut
+                let mut folds = pyegui_core::markdown::folds_snapshot();
+                while folds.len() > 300 {
+                    folds.pop_first();
+                }
+                folds
+            },
         };
         if let Ok(json) = serde_json::to_string(&saved) {
             storage.set_string(STATE_KEY, json);

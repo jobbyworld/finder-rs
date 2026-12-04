@@ -133,6 +133,9 @@ A click on a link follows it; the source of a link or of a block shows where the
 - `exists_func` (callable): ``f(name) -> bool | None`` tells if the note of a link ``[[name]]`` exists (a missing one is colored)
 - `include_func` (callable): ``f(name) -> str | None`` gives the text of the note of an embed ``![[name]]``
 - `vues_func` (callable): ``f(path, section)`` draws the ``![[x.vues]]`` of the text in its box (``section``: the view after ``#``, or None)
+- `heading_numbers` (bool): number the headings (1, 1.1, 1.2, 2...) in the margin. The text is not changed. Default is False
+- `fold_sections` (bool): a chevron in the margin folds the section of a heading. Default is False
+- `fold_key` (str): where the folded sections are kept, by ``markdown_folds`` (default: ``path``)
 
 **Returns**
 
@@ -148,6 +151,29 @@ def update_func(ctx):
     for kind, target in markdown_edit(body, path="/notes/a.md"):
         print(kind, target)
 ```
+
+
+## `markdown_folds()`
+
+The sections folded in the markdown texts (``fold_sections=True``), to keep between two runs: a dict from the key
+(``fold_key``, for example the path of the file) to the list of the ranks of the folded headings in the whole text.
+
+**Example:**
+
+```python
+saved = json.dumps(markdown_folds())
+...
+markdown_folds_restore(json.loads(saved))
+```
+
+
+## `markdown_folds_restore(folds)`
+
+Gives back what ``markdown_folds`` told, before the texts are shown.
+
+**Args**
+
+- `folds` (dict): key -> list of the ranks of the folded headings
 
 
 ## `colored_label(color, text)`
@@ -255,6 +281,9 @@ Shows markdown text: headings, lists, tables, quotes, code blocks, links and ima
 - `mermaid_theme` (str): theme of the mermaid diagrams: "default", "dark", "forest", "neutral" or "base".
 - Default follows the theme of the app
 - `open_links` (bool): a click on a link opens it in the browser. False: it is only returned, so that the app opens it itself, e.g. a link to another markdown file. Default is True
+- `heading_numbers` (bool): number the headings (1, 1.1, 1.2, 2...) in the margin, by their place in the text. The text is not changed. Default is False
+- `fold_sections` (bool): a chevron in the margin folds the section of a heading (up to the next heading of the same or a higher level). Default is False
+- `fold_key` (str): where the folded sections of this text are kept between two frames, by ``markdown_folds`` (for example the path of the file). Without a key a section stays folded while the text is shown
 
 **Returns**
 
