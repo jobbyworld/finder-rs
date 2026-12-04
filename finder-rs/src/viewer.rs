@@ -154,6 +154,8 @@ pub struct Viewer {
     /// the vertical scroll offset of the rendered note at the last frame, and the one to give it at the next
     scroll: f32,
     set_scroll: Option<f32>,
+    /// the round button of the table of contents of the rendered note
+    toc: pyegui_core::markdown::FloatingToc,
     /// the mode chosen in the topbar, applied at the start of the next frame of the viewer (it belongs to this note)
     pub requested: Option<NoteMode>,
 }
@@ -208,7 +210,7 @@ impl Viewer {
             return None;
         };
         lock(core).watch_path(path);
-        Some(Viewer { path: path.to_path_buf(), body, scroll: 0.0, set_scroll: None, requested: None })
+        Some(Viewer { path: path.to_path_buf(), body, scroll: 0.0, set_scroll: None, toc: Default::default(), requested: None })
     }
 
     /// The mode of the note shown (None when the viewer shows no markdown note): what the topbar offers to change
@@ -405,10 +407,19 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
                     if let Some(y) = set_scroll {
                         area = area.vertical_scroll_offset(y);
                     }
+                    let _ = markdown::toc_take();
                     let result = area.show(ui, |ui| {
                         notelinks::with_index(&path, core, dark, |index| note_view::note_body(ui, &mut notes.body_state, &shown, &path, index, &body_options))
                     });
                     scroll = result.state.clamped_offset().y;
+                    // the round button of the table of contents: a click goes to the heading
+                    let toc_items = markdown::toc_take();
+                    if crate::notes::floating_toc() {
+                        if let Some(k) = viewer.toc.show(ui, result.inner_rect, scroll, &toc_items) {
+                            viewer.set_scroll = Some((scroll + toc_items[k].y - result.inner_rect.top() - 8.0).max(0.0));
+                            ui.ctx().request_repaint();
+                        }
+                    }
                     out.opens = result.inner.opens;
                     let (opens, written) = crate::vuesbody::take_embedded();
                     out.opens.extend(opens);
@@ -726,7 +737,7 @@ mod tests {
         let mut body = crate::vuesbody::VuesBody::new(&path);
         body.set_mode(NoteMode::Source);
         body.source.as_mut().unwrap().text = "views: [bad".into();
-        let mut viewer = Viewer { path: path.clone(), body: Body::Vues(Box::new(body)), scroll: 0.0, set_scroll: None, requested: None };
+        let mut viewer = Viewer { path: path.clone(), body: Body::Vues(Box::new(body)), scroll: 0.0, set_scroll: None, toc: Default::default(), requested: None };
         let _ = take_left_messages();
         viewer.finish(); // what `on_exit` calls through `finish_notes`
         assert!(take_left_messages().iter().any(|l| l.contains("gardée")));

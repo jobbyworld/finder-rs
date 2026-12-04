@@ -400,13 +400,21 @@ fn highlight_language(language: &str) -> &str {
     }
 }
 
-pub use egui_md::NumberingState;
+pub use egui_md::{FloatingToc, NumberingState, TocItem};
 
 thread_local! {
     /// the folded sections by key (the path of a note): the rank of their heading in the whole text
     static FOLDS: RefCell<std::collections::BTreeMap<String, std::collections::BTreeSet<usize>>> = RefCell::new(Default::default());
     /// where the numbering of the headings was after the last text shown or edited
     static NUMBERING_END: RefCell<NumberingState> = RefCell::new(NumberingState::default());
+    /// the headings of the texts drawn since the last `toc_take`, with their place on the screen
+    static TOC_ITEMS: RefCell<Vec<TocItem>> = RefCell::new(Vec::new());
+}
+
+/// The headings of the texts drawn (with `floating_toc`) since the last call, in order, with their place on the screen:
+/// what `FloatingToc::show` takes for a note that is drawn in pieces
+pub fn toc_take() -> Vec<TocItem> {
+    TOC_ITEMS.with_borrow_mut(std::mem::take)
 }
 
 /// Where the numbering of the headings is after the last markdown text drawn (`show`, `edit`): the `numbering_start` of
@@ -577,6 +585,9 @@ pub fn show(ui: &mut egui::Ui, text: &str, options: &MarkdownOptions) -> Option<
             folds_after(editor, options.fold_key.as_deref(), options.numbering_start.count, &mut viewer.folds);
         }
         NUMBERING_END.with_borrow_mut(|n| *n = editor.numbering_end());
+        if options.floating_toc && !options.scrollable {
+            TOC_ITEMS.with_borrow_mut(|v| v.extend(editor.toc_items()));
+        }
         output
     });
 

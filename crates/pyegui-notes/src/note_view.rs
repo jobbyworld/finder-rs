@@ -186,6 +186,7 @@ fn draw_markdown(ui: &mut Ui, cx: &mut Ctx, text: &str, from: &Path, index: &dyn
     if cx.nested {
         options.heading_numbers = false;
         options.fold_sections = false;
+        options.floating_toc = false;
     } else {
         options.numbering_start = cx.numbering.clone();
     }
