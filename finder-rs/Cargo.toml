@@ -17,7 +17,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 egui_tiles = "0.19.0"
-egui-md = { git = "https://github.com/jobbyworld/egui-md", rev = "f321420389de8d0d794f84b7b46c346cb1b660d1" }
+egui-md = { git = "https://github.com/jobbyworld/egui-md", rev = "a1025f2a7d7129d09939b5612a5adab35918f987" }
 chrono = "0.4.45"
 rusqlite = { version = "0.32", features = ["bundled", "functions"] }
 fs4 = { version = "1.1.0", features = ["sync"] }
