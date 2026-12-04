@@ -319,6 +319,10 @@ const CALENDAR_TEXT_KEYS: &[&str] = &["today", "month", "week", "agenda", "week_
 ///     editable (bool): the cells, the cards, the events and the configuration can be changed (default True; a file of a
 ///     newer version is read only anyway)
 ///
+///     mode (str): ``"edit"`` (default): the toolbar, the tab "+", the columns and the sort can be changed, and the
+///     changes are returned as ``("config", ...)``; ``"read"``: for a view inside a note, the tabs of the views and the
+///     cells only, no toolbar and no configuration
+///
 ///     max_height (float): the height of the view (default: all the room)
 ///
 ///     id (str): tells two views of one ui apart
@@ -394,6 +398,11 @@ pub(crate) unsafe fn vues_view(py: Python<'_>, vf: &Bound<'_, VuesFile>, text: &
     }
     let editable = kwarg::<bool>(kwargs, "editable")?.unwrap_or(true);
     let max_height = kwarg::<f32>(kwargs, "max_height")?.filter(|h| *h > 0.0);
+    let mode = match kwarg::<String>(kwargs, "mode")?.as_deref() {
+        None | Some("edit") => pyegui_core::vues_view::VuesMode::Edit,
+        Some("read") => pyegui_core::vues_view::VuesMode::Read,
+        Some(other) => return Err(PyValueError::new_err(format!("unknown mode {other:?}: edit, read"))),
+    };
     let id = kwarg::<String>(kwargs, "id")?.unwrap_or_else(|| "vues".to_owned());
     let mut guard = vf.borrow_mut();
     let f = &mut *guard;
@@ -409,7 +418,7 @@ pub(crate) unsafe fn vues_view(py: Python<'_>, vf: &Bound<'_, VuesFile>, text: &
             &fallback
         }
     };
-    let input = VuesViewInput { text, rows: &f.rows, total: f.total, ev, defs: &f.defs, tags: &f.tags, version: f.version, now, editable, id: &id, max_height, texts: &texts, errors: &f.errors, controls: true, empty_page: false };
+    let input = VuesViewInput { text, rows: &f.rows, total: f.total, ev, defs: &f.defs, tags: &f.tags, version: f.version, now, editable, id: &id, max_height, texts: &texts, errors: &f.errors, mode, empty_page: false };
     let output = pyegui_core::vues_view::vues_view(ui, &mut f.state, &input);
     let out = PyList::empty(py);
     if let Some(e) = output.error {

@@ -102,9 +102,46 @@ pub fn menu(ui: &mut Ui, title: &str, content: impl FnOnce(&mut Ui)) {
     MenuButton::new(title).config(pyegui_style::style::menu_config().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)).ui(ui, content);
 }
 
+/// The height of the lists of properties of the menus, before they scroll
+pub const LIST_HEIGHT: f32 = 520.0;
+
+/// The height of a list in a menu: as tall as `LIST_HEIGHT`, but never more than what is left of the window under
+/// the place where the list starts (a taller popup is moved up and covers its button)
+pub fn list_height(ui: &Ui) -> f32 {
+    (ui.ctx().content_rect().bottom() - ui.next_widget_position().y - 24.0).clamp(140.0, LIST_HEIGHT)
+}
+
+/// A search field kept by its `id` (the text lives in the memory of egui, so it is still there at the next frame);
+/// returns what is typed, in lower case. The field takes the focus when `focus` is true (a list just opened)
+pub fn search_box(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, hint: &str) -> String {
+    let id = ui.make_persistent_id(("pyegui-search", id));
+    let mut text: String = ui.data_mut(|d| d.get_temp(id)).unwrap_or_default();
+    // a finite width: in a popup the room left is the whole screen, and the menu would grow to it
+    let width = ui.available_width().clamp(120.0, 260.0);
+    ui.add(TextEdit::singleline(&mut text).hint_text(format!("🔍 {hint}")).desired_width(width));
+    ui.data_mut(|d| d.insert_temp(id, text.clone()));
+    text.trim().to_lowercase()
+}
+
+/// Whether a property (its title or its id) answers the search typed in a [`search_box`]
+pub fn matches_search(query: &str, title: &str, id: &str) -> bool {
+    query.is_empty() || title.to_lowercase().contains(query) || id.to_lowercase().contains(query)
+}
+
+/// The size of the text of the toolbar buttons
+const BAR_FONT_SIZE: f32 = 10.0;
+
+/// A thin vertical line between two buttons of the toolbar
+pub fn bar_separator(ui: &mut Ui) {
+    let h = ui.spacing().interact_size.y * 0.7;
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(1.0, h), egui::Sense::hover());
+    ui.painter().vline(rect.center().x, rect.y_range(), egui::Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color));
+}
+
 /// A list of choices for the content of a menu. egui's `ComboBox` opens its list in a layer of its own, and for the menu
 /// around it a click on a choice is a click elsewhere: the menu closes. This one opens its list in the menu itself, under
-/// its button, and closes it when a choice is clicked; the calls are the ones of `ComboBox`.
+/// its button (one list at a time), keeps it open while its search field is used and closes it when a choice is clicked;
+/// the calls are the ones of `ComboBox`.
 pub struct MenuCombo {
     id: egui::Id,
     text: String,
@@ -113,7 +150,7 @@ pub struct MenuCombo {
 
 impl MenuCombo {
     pub fn new(id: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        MenuCombo { id: egui::Id::new(id), text: String::new(), width: 160.0 }
+        MenuCombo { id: egui::Id::new(id), text: String::new(), width: 200.0 }
     }
 
     pub fn selected_text(mut self, text: impl Into<String>) -> Self {
@@ -127,25 +164,26 @@ impl MenuCombo {
     }
 
     pub fn show_ui(self, ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
-        let id = ui.make_persistent_id(self.id);
-        let open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
-        ui.vertical(|ui| {
-            let arrow = if open { "▴" } else { "▾" };
-            let button = ui.add(egui::Button::new(format!("{}  {arrow}", self.text)).min_size(egui::vec2(self.width, 0.0)));
-            if button.clicked() {
-                ui.data_mut(|d| d.insert_temp(id, !open));
+        let width = self.width;
+        // a sub menu of the menu: its list is a child of the menu, so a click in it keeps the menu open
+        let button = egui::Button::new(self.text).min_size(egui::vec2(width, 0.0)).right_text(egui::containers::menu::SubMenuButton::arrow_atom(None));
+        let config = pyegui_style::style::menu_config().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        use egui::containers::menu::MenuState;
+        let parent = MenuState::from_ui(ui, |_, stack| stack.unique_id);
+        // the list is closed one frame after the click: closed in the frame of the click, the menu would take it for a
+        // click outside and close too
+        let flag = parent.with(("pyegui-combo-choice", self.id));
+        if ui.data_mut(|d| d.remove_temp::<bool>(flag)).is_some() {
+            MenuState::from_id(ui.ctx(), parent, |state| state.open_item = None);
+        }
+        egui::containers::menu::SubMenuButton::from_button(button).config(config).ui(ui, |ui| {
+            ui.set_min_width(width);
+            content(ui);
+            // a click on a choice closes the list, not the menu (`ui.close()` would close both); a click in the search
+            // field keeps it open
+            if ui.input(|i| i.pointer.any_click()) && ui.rect_contains_pointer(ui.min_rect()) && !ui.ctx().text_edit_focused() {
+                ui.data_mut(|d| d.insert_temp(flag, true));
                 ui.ctx().request_repaint();
-            }
-            if open {
-                let list = egui::Frame::group(ui.style()).show(ui, |ui| {
-                    ui.set_min_width(self.width - 14.0);
-                    content(ui);
-                });
-                // a click on a choice closes the list
-                if !button.clicked() && ui.input(|i| i.pointer.any_click()) && list.response.contains_pointer() {
-                    ui.data_mut(|d| d.insert_temp(id, false));
-                    ui.ctx().request_repaint();
-                }
             }
         });
     }
@@ -155,11 +193,12 @@ fn error_text(ui: &Ui, text: &str) -> RichText {
     RichText::new(text).color(ui.visuals().error_fg_color)
 }
 
-fn property_combo(ui: &mut Ui, id: egui::Id, current: &str, available: &[String], base: &Base) -> Option<String> {
+fn property_combo(ui: &mut Ui, id: egui::Id, current: &str, available: &[String], base: &Base, hint: &str) -> Option<String> {
     let mut picked = None;
-    MenuCombo::new(id).selected_text(base.title_of(current)).width(160.0).show_ui(ui, |ui| {
-        ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-            for p in available {
+    MenuCombo::new(id).selected_text(base.title_of(current)).width(220.0).show_ui(ui, |ui| {
+        let q = search_box(ui, id, hint);
+        ScrollArea::vertical().id_salt((id, "list")).max_height(list_height(ui)).min_scrolled_height(list_height(ui)).auto_shrink([false, true]).show(ui, |ui| {
+            for p in available.iter().filter(|p| matches_search(&q, &base.title_of(p), p)) {
                 if ui.selectable_label(p == current, base.title_of(p)).clicked() && p != current {
                     picked = Some(p.clone());
                 }
@@ -181,31 +220,36 @@ fn available_with(result: Option<&ViewResult>, extra: &[String]) -> Vec<String> 
 
 // ---- columns
 
+/// A column being dragged in the menu of the columns
+#[derive(Clone)]
+struct ColumnDrag {
+    view: usize,
+    id: String,
+}
+
 fn columns_menu(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, out: &mut ToolbarOutput) {
     let view = &i.view_ref();
     let order: Vec<String> = if view.order.is_empty() { vec!["file.name".to_owned()] } else { view.order.clone() };
     let t = i.texts;
     let mut new_order = order.clone();
     let mut changed = false;
-    for (n, id) in order.iter().enumerate() {
-        ui.horizontal(|ui| {
+    let mut rects: Vec<egui::Rect> = Vec::with_capacity(order.len());
+    for id in order.iter() {
+        let row = ui.horizontal(|ui| {
             let mut shown = true;
             if ui.checkbox(&mut shown, "").on_hover_text(&t.hide).changed() {
                 new_order.retain(|x| x != id);
                 changed = true;
             }
-            if ui.add_enabled(n > 0, egui::Button::new("↑").small()).clicked() {
-                new_order.swap(n, n - 1);
-                changed = true;
-            }
-            if ui.add_enabled(n + 1 < order.len(), egui::Button::new("↓").small()).clicked() {
-                new_order.swap(n, n + 1);
-                changed = true;
-            }
-            let default = i.base.title_of(&strip_title(id));
+            // the handle: the column is dragged by its title, like the headers of a table
+            let title = i.base.title_of(&strip_title(id));
+            let drag = ui.dnd_drag_source(egui::Id::new(("base-column-drag", i.view, id)), ColumnDrag { view: i.view, id: id.clone() }, |ui| {
+                ui.label(format!("≡  {title}"));
+            });
+            drag.response.on_hover_cursor(egui::CursorIcon::Grab);
             let current = i.base.display_names.iter().find(|(k, _)| k == id).map(|(_, v)| v.clone()).unwrap_or_default();
             let text = cfg.display_names.entry(id.clone()).or_insert_with(|| current.clone());
-            let r = ui.add(TextEdit::singleline(text).hint_text(default).desired_width(150.0));
+            let r = ui.add(TextEdit::singleline(text).hint_text(&title).desired_width(150.0));
             if r.lost_focus() && *text != current {
                 out.edits.push(BaseEdit::SetDisplayName { id: id.clone(), name: if text.trim().is_empty() { None } else { Some(text.trim().to_owned()) } });
             }
@@ -214,14 +258,34 @@ fn columns_menu(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, out: &mut 
             }
             ui.label(RichText::new(id).color(ui.visuals().weak_text_color()));
         });
+        rects.push(row.response.rect);
+    }
+    // the drop: a line where the column goes, the order changes when the mouse is released
+    if let (Some(d), Some(pos)) = (egui::DragAndDrop::payload::<ColumnDrag>(ui.ctx()).filter(|d| d.view == i.view), ui.ctx().pointer_interact_pos()) {
+        if let (Some(from), Some(last)) = (order.iter().position(|x| *x == d.id), rects.last()) {
+            let to = rects.iter().position(|r| pos.y < r.center().y).unwrap_or(rects.len());
+            let y = rects.get(to).map_or(last.bottom() + 1.0, |r| r.top() - 1.0);
+            let x = ui.min_rect().x_range();
+            ui.painter().hline(x, y, ui.visuals().selection.stroke);
+            if ui.input(|inp| inp.pointer.any_released()) {
+                egui::DragAndDrop::clear_payload(ui.ctx());
+                let col = new_order.iter().position(|x| *x == d.id);
+                if let Some(col) = col.filter(|_| to != from && to != from + 1) {
+                    let moved = new_order.remove(col);
+                    new_order.insert(if to > from { to - 1 } else { to }, moved);
+                    changed = true;
+                }
+            }
+        }
     }
     let available = available_with(i.result, &[]);
     let rest: Vec<&String> = available.iter().filter(|p| !order.contains(p)).collect();
     if !rest.is_empty() {
         ui.separator();
         ui.label(RichText::new(&t.add_property).color(ui.visuals().weak_text_color()));
-        ScrollArea::vertical().id_salt("base-columns-rest").max_height(220.0).show(ui, |ui| {
-            for p in rest {
+        let q = search_box(ui, ("base-columns-search", i.view), &t.search_property);
+        ScrollArea::vertical().id_salt("base-columns-rest").max_height(list_height(ui)).min_scrolled_height(list_height(ui)).auto_shrink([false, true]).show(ui, |ui| {
+            for p in rest.into_iter().filter(|p| matches_search(&q, &i.base.title_of(p), p)) {
                 let mut shown = false;
                 if ui.checkbox(&mut shown, i.base.title_of(p)).changed() {
                     new_order.push(p.clone());
@@ -259,7 +323,7 @@ fn sort_menu(ui: &mut Ui, i: &ToolbarInput, out: &mut ToolbarOutput) {
     let mut remove = None;
     for (n, s) in sort.iter_mut().enumerate() {
         ui.horizontal(|ui| {
-            if let Some(p) = property_combo(ui, egui::Id::new(("base-sort", n)), &s.property, &available, i.base) {
+            if let Some(p) = property_combo(ui, egui::Id::new(("base-sort", n)), &s.property, &available, i.base, &i.texts.search_property) {
                 s.property = p;
                 changed = true;
             }
@@ -276,9 +340,10 @@ fn sort_menu(ui: &mut Ui, i: &ToolbarInput, out: &mut ToolbarOutput) {
         sort.remove(n);
         changed = true;
     }
-    MenuCombo::new("base-sort-add").selected_text(&i.texts.add_sort).width(160.0).show_ui(ui, |ui| {
-        ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-            for p in &available {
+    MenuCombo::new("base-sort-add").selected_text(&i.texts.add_sort).width(220.0).show_ui(ui, |ui| {
+        let q = search_box(ui, "base-sort-add", &i.texts.search_property);
+        ScrollArea::vertical().id_salt("base-sort-add-list").max_height(list_height(ui)).min_scrolled_height(list_height(ui)).auto_shrink([false, true]).show(ui, |ui| {
+            for p in available.iter().filter(|p| matches_search(&q, &i.base.title_of(p), p)) {
                 if ui.selectable_label(false, i.base.title_of(p)).clicked() {
                     sort.push(SortKey { property: p.clone(), descending: false });
                     changed = true;
@@ -298,12 +363,13 @@ fn group_menu(ui: &mut Ui, i: &ToolbarInput, out: &mut ToolbarOutput) {
     ui.horizontal(|ui| {
         let title = current.as_ref().map(|g| i.base.title_of(&g.property)).unwrap_or_else(|| i.texts.none.clone());
         let mut picked: Option<Option<String>> = None;
-        MenuCombo::new("base-group").selected_text(title).width(160.0).show_ui(ui, |ui| {
+        MenuCombo::new("base-group").selected_text(title).width(220.0).show_ui(ui, |ui| {
+            let q = search_box(ui, "base-group", &i.texts.search_property);
             if ui.selectable_label(current.is_none(), &i.texts.none).clicked() && current.is_some() {
                 picked = Some(None);
             }
-            ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-                for p in &available {
+            ScrollArea::vertical().id_salt("base-group-list").max_height(list_height(ui)).min_scrolled_height(list_height(ui)).auto_shrink([false, true]).show(ui, |ui| {
+                for p in available.iter().filter(|p| matches_search(&q, &i.base.title_of(p), p)) {
                     if ui.selectable_label(current.as_ref().is_some_and(|g| g.property == *p), i.base.title_of(p)).clicked() {
                         picked = Some(Some(p.clone()));
                     }
@@ -672,31 +738,82 @@ fn view_menu(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, out: &mut Too
 
 /// Draws the toolbar. `preview` evaluates a formula on the first notes of the view (None while the notes are busy)
 pub fn toolbar(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, preview: &mut dyn FnMut(&str) -> Option<Result<Vec<(String, Result<String, String>)>, String>>) -> ToolbarOutput {
-    toolbar_with(ui, cfg, i, preview, &mut |_| {})
+    toolbar_with(ui, cfg, i, preview, &mut |_, _| {})
+}
+
+/// Where the caller draws its menus in the toolbar
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ToolbarSlot {
+    /// before everything
+    First,
+    /// after the menu of the columns
+    AfterColumns,
 }
 
 /// The toolbar with menus of the caller drawn first, in the same row (the `.vues` add the target and the settings of
 /// a calendar or a kanban)
-pub fn toolbar_with(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, preview: &mut dyn FnMut(&str) -> Option<Result<Vec<(String, Result<String, String>)>, String>>, leading: &mut dyn FnMut(&mut Ui)) -> ToolbarOutput {
+pub fn toolbar_with(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, preview: &mut dyn FnMut(&str) -> Option<Result<Vec<(String, Result<String, String>)>, String>>, leading: &mut dyn FnMut(&mut Ui, ToolbarSlot)) -> ToolbarOutput {
     let mut out = ToolbarOutput::default();
     let t = i.texts;
     cfg.previewed = false;
-    ui.horizontal_wrapped(|ui| {
-        leading(ui);
-        if i.columns {
-            menu(ui, &t.properties, |ui| columns_menu(ui, cfg, i, &mut out));
-        }
-        menu(ui, &t.sort, |ui| sort_menu(ui, i, &mut out));
-        if i.group {
-            menu(ui, &t.group, |ui| group_menu(ui, i, &mut out));
-        }
-        menu(ui, &t.filters, |ui| filters_menu(ui, cfg, i, &mut out));
-        menu(ui, &t.formulas, |ui| formulas_menu(ui, cfg, i, preview, &mut out));
-        menu(ui, &t.view_options, |ui| view_menu(ui, cfg, i, &mut out));
-        if i.can_create && ui.button(&t.new_note).clicked() {
-            cfg.new_note = if cfg.new_note.is_some() { None } else { Some(String::new()) };
-        }
-    });
+    // one bar: a rounded frame like the segmented controls, flat buttons separated by thin lines
+    let v = ui.visuals().clone();
+    let base = f32::from(v.widgets.inactive.corner_radius.nw);
+    let outer = if base == 0.0 { 0.0 } else { (base.clamp(6.0, 12.0) + 2.0).min(14.0) };
+    egui::Frame::new()
+        .fill(v.widgets.inactive.weak_bg_fill.gamma_multiply(0.9))
+        .stroke(egui::Stroke::new(1.0, v.widgets.noninteractive.bg_stroke.color))
+        .corner_radius(outer)
+        .inner_margin(egui::Margin::symmetric(3, 2))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let s = ui.style_mut();
+                s.spacing.item_spacing.x = 2.0;
+                // the text of the bar is as small as the titles of the tabs above it
+                for style in [egui::TextStyle::Button, egui::TextStyle::Body] {
+                    if let Some(f) = s.text_styles.get_mut(&style) {
+                        f.size = BAR_FONT_SIZE;
+                    }
+                }
+                s.override_font_id = None;
+                s.visuals.widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
+                s.visuals.widgets.open.weak_bg_fill = egui::Color32::TRANSPARENT;
+                for w in [&mut s.visuals.widgets.inactive, &mut s.visuals.widgets.hovered, &mut s.visuals.widgets.active, &mut s.visuals.widgets.open] {
+                    w.bg_stroke = egui::Stroke::NONE;
+                }
+                let start = ui.next_widget_position().x;
+                leading(ui, ToolbarSlot::First);
+                if ui.next_widget_position().x > start {
+                    bar_separator(ui);
+                }
+                if i.columns {
+                    menu(ui, &t.properties, |ui| columns_menu(ui, cfg, i, &mut out));
+                    bar_separator(ui);
+                }
+                let start = ui.next_widget_position().x;
+                leading(ui, ToolbarSlot::AfterColumns);
+                if ui.next_widget_position().x > start {
+                    bar_separator(ui);
+                }
+                menu(ui, &t.sort, |ui| sort_menu(ui, i, &mut out));
+                if i.group {
+                    bar_separator(ui);
+                    menu(ui, &t.group, |ui| group_menu(ui, i, &mut out));
+                }
+                bar_separator(ui);
+                menu(ui, &t.filters, |ui| filters_menu(ui, cfg, i, &mut out));
+                bar_separator(ui);
+                menu(ui, &t.formulas, |ui| formulas_menu(ui, cfg, i, preview, &mut out));
+                bar_separator(ui);
+                menu(ui, &t.view_options, |ui| view_menu(ui, cfg, i, &mut out));
+                if i.can_create {
+                    bar_separator(ui);
+                    if ui.button(&t.new_note).clicked() {
+                        cfg.new_note = if cfg.new_note.is_some() { None } else { Some(String::new()) };
+                    }
+                }
+            });
+        });
     if i.can_create {
         let mut close = false;
         if let Some(name) = cfg.new_note.as_mut() {
@@ -722,4 +839,77 @@ pub fn toolbar_with(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, previe
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    /// A combo in a menu opens its list beside the menu, a click on a choice picks it and leaves the menu open
+    #[test]
+    fn a_combo_in_a_menu_keeps_the_menu_open() {
+        use std::cell::{Cell, RefCell};
+        let ctx = egui::Context::default();
+        let picked = Cell::new(None::<usize>);
+        let menu_open = Cell::new(false);
+        let rects: RefCell<(Option<egui::Rect>, Option<egui::Rect>, Vec<egui::Rect>)> = RefCell::new((None, None, vec![]));
+        let mut time = 0.0;
+        let mut frame = |events: Vec<egui::Event>| {
+            time += 0.05;
+            let mut events = Some(events);
+            for _ in 0..3 {
+                menu_open.set(false);
+                // the events of the frame go to its first pass only
+                let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0))), time: Some(time), events: events.take().unwrap_or_default(), ..Default::default() };
+                let mut o = ctx.run_ui(raw, |ui| {
+                    let r = egui::containers::menu::MenuButton::new("M").config(pyegui_style::style::menu_config().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)).ui(ui, |ui| {
+                        menu_open.set(true);
+                        let before = ui.next_widget_position();
+                        super::MenuCombo::new("c").selected_text("x").show_ui(ui, |ui| {
+                            for n in 0..3 {
+                                let r = ui.selectable_label(false, format!("choice {n}"));
+                                rects.borrow_mut().2.push(r.rect);
+                                if r.clicked() {
+                                    picked.set(Some(n));
+                                }
+                            }
+                        });
+                        rects.borrow_mut().1 = Some(egui::Rect::from_min_size(before, egui::vec2(100.0, 20.0)));
+                    });
+                    rects.borrow_mut().0 = Some(r.0.rect);
+                });
+                o.textures_delta.clear();
+            }
+        };
+        let click = |pos: egui::Pos2| {
+            let b = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            vec![egui::Event::PointerMoved(pos), b(true), b(false)]
+        };
+        frame(vec![]);
+        let button = rects.borrow().0.unwrap().center();
+        frame(click(button));
+        frame(vec![]);
+        assert!(menu_open.get(), "the menu opens");
+        let combo = rects.borrow().1.unwrap().center();
+        frame(click(combo));
+        rects.borrow_mut().2.clear();
+        frame(vec![egui::Event::PointerMoved(combo)]);
+        frame(vec![]);
+        let choice = rects.borrow().2.first().copied();
+        let Some(choice) = choice else { panic!("the list is open") };
+        frame(click(choice.center()));
+        assert_eq!(picked.get(), Some(0));
+        frame(vec![]);
+        assert!(menu_open.get(), "the menu is still open");
+        rects.borrow_mut().2.clear();
+        frame(vec![egui::Event::PointerMoved(egui::pos2(700.0, 500.0))]);
+        frame(vec![]);
+        assert!(rects.borrow().2.is_empty(), "the list is closed");
+    }
+
+    #[test]
+    fn the_search_of_a_property_looks_at_its_title_and_its_id() {
+        assert!(super::matches_search("", "Nom", "file.name"));
+        assert!(super::matches_search("nom", "Nom sans extension", "file.stem"));
+        assert!(super::matches_search("mtime", "Modifié", "file.mtime"));
+        assert!(!super::matches_search("pdf", "Nom", "file.name"));
+    }
 }

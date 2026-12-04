@@ -6462,7 +6462,7 @@ def vues_draw(path, section=None, height=None):
             dlog("sqlite", f"vues: {len(rows)} rows read, {vf.row_count} kept, {time.monotonic() - started:.3f} s")
         except (ValueError, sqlite3.Error) as error:
             dlog("sqlite", f"vues: {error}")  # a file that does not read: the view says why
-    events = vues_view(vf, text, id=f"vues {path}#{section}" if section else f"vues {path}", **({} if height is None else {"max_height": height}))
+    events = vues_view(vf, text, id=f"vues {path}#{section}" if section else f"vues {path}", **({} if height is None else {"max_height": height, "mode": "read"}))
     if events:
         dlog("vues", f"{Path(path).name}: {events}")
     edits = [e[1] for e in events if e[0] == "config"]
