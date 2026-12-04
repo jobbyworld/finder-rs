@@ -96,6 +96,9 @@ or a kanban (a card dragged to another column). The rows are the ones given to `
 
 - `editable` (bool): the cells, the cards, the events and the configuration can be changed (default True; a file of a
 - newer version is read only anyway)
+- `mode` (str): ``"edit"`` (default): the toolbar, the tab "+", the columns and the sort can be changed, and the
+- changes are returned as ``("config", ...)``; ``"read"``: for a view inside a note, the tabs of the views and the
+- cells only, no toolbar and no configuration
 - `max_height` (float): the height of the view (default: all the room)
 - `id` (str): tells two views of one ui apart
 - `texts` (dict[str, str]): the texts, to translate (they are in French): ``empty``, ``yes``, ``no``, ``none``, ``count`` ({n}),

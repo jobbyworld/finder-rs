@@ -18,15 +18,28 @@ use chrono::NaiveDateTime;
 use egui::{Frame, RichText, ScrollArea, TextEdit, Ui};
 
 use crate::base::{self, Base, ViewResult};
-use crate::base_config::{self, menu, ConfigState, MenuCombo, ToolbarInput};
+use crate::base_config::{self, menu, ConfigState, MenuCombo, ToolbarInput, ToolbarSlot};
 use crate::base_edit::BaseEdit;
 use crate::meta::{MetaDef, MetaType};
-use pyegui_widgets::tabs::{self, TabViewOptions};
+use pyegui_widgets::tabs::{self, TabSet, TabViewOptions};
 use crate::vues::{self, CalendarKey, CalendarMode, ColumnSource, Layout, TargetKind, Vues, VuesEdit, KNOWN_FIELDS};
 use crate::vues_calendar::{self, CalendarInput, CalendarViewState};
 use crate::vues_kanban::{self, KanbanInput, KanbanViewState, TagMove};
 use crate::vues_query::{Evaluator, RowData, TagNode};
 use crate::vues_table::{self, cell_text, fill, CellEdit, Rejected, TableInput, TableState, VuesTexts};
+
+/// The space between the outline of the tabs' pane and what is drawn in it
+const PANE_MARGIN: f32 = 8.0;
+
+/// How a `.vues` is shown
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum VuesMode {
+    /// a `.vues` opened by itself: the toolbar, the tab "+", the columns, the sort
+    #[default]
+    Edit,
+    /// a `.vues` inside a markdown note: the tabs of the views and the cells, no toolbar and no configuration
+    Read,
+}
 
 /// What the view of a `.vues` draws
 pub struct VuesViewInput<'a> {
@@ -50,9 +63,9 @@ pub struct VuesViewInput<'a> {
     pub texts: &'a VuesTexts,
     /// the errors of the query and of its evaluation, in French
     pub errors: &'a [String],
-    /// the toolbar and the count line are drawn (a block embedded in a note draws them only while it has the focus);
-    /// the tabs of the views are always drawn
-    pub controls: bool,
+    /// edit: the file can be configured (toolbar, tab "+", columns); read: only the cells can be typed in, nothing of
+    /// the configuration is shown or written (a block embedded in a note)
+    pub mode: VuesMode,
     /// a table with no row is replaced by an empty page ("Aucun élément"), without header
     pub empty_page: bool,
 }
@@ -181,17 +194,18 @@ fn date_fields(v: &Vues, defs: &[MetaDef]) -> Vec<String> {
 }
 
 /// A combo of fields; Some(new value) when one is picked (Some(None): the empty one, offered when `none` is given)
-fn field_combo(ui: &mut Ui, id: (&str, usize, &str), current: Option<&str>, choices: &[String], v: &Vues, none: Option<&str>) -> Option<Option<String>> {
+fn field_combo(ui: &mut Ui, id: (&str, usize, &str), current: Option<&str>, choices: &[String], v: &Vues, none: Option<&str>, hint: &str) -> Option<Option<String>> {
     let mut picked = None;
     let shown = current.map(|c| v.title_of(c)).or(none.map(str::to_owned)).unwrap_or_default();
-    MenuCombo::new(id).selected_text(shown).width(170.0).show_ui(ui, |ui| {
-        ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+    MenuCombo::new(id).selected_text(shown).width(220.0).show_ui(ui, |ui| {
+        let q = base_config::search_box(ui, id, hint);
+        ScrollArea::vertical().id_salt((id, "list")).max_height(base_config::list_height(ui)).min_scrolled_height(base_config::list_height(ui)).auto_shrink([false, true]).show(ui, |ui| {
             if let Some(n) = none {
                 if ui.selectable_label(current.is_none(), n).clicked() && current.is_some() {
                     picked = Some(None);
                 }
             }
-            for c in choices {
+            for c in choices.iter().filter(|c| base_config::matches_search(&q, &v.title_of(c), c)) {
                 if ui.selectable_label(current == Some(c.as_str()), v.title_of(c)).clicked() && current != Some(c.as_str()) {
                     picked = Some(Some(c.clone()));
                 }
@@ -203,13 +217,14 @@ fn field_combo(ui: &mut Ui, id: (&str, usize, &str), current: Option<&str>, choi
 
 /// Boxes for a list of fields; the new list when one is ticked or unticked (the order of the list kept, a new one
 /// at the end)
-fn fields_check(ui: &mut Ui, current: &[String], choices: &[String], v: &Vues) -> Option<Vec<String>> {
+fn fields_check(ui: &mut Ui, current: &[String], choices: &[String], v: &Vues, hint: &str) -> Option<Vec<String>> {
     let mut out = None;
+    let q = base_config::search_box(ui, "vues-fields-search", hint);
     // the boxes flow over the whole width of the menu; the list takes the room left in the window under it
     let room = (ui.ctx().content_rect().bottom() - ui.next_widget_position().y - 60.0).clamp(80.0, 600.0);
     ScrollArea::vertical().id_salt(("vues-fields", current.len())).max_height(room).auto_shrink([false, true]).show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            for c in choices {
+            for c in choices.iter().filter(|c| base_config::matches_search(&q, &v.title_of(c), c)) {
                 let mut on = current.contains(c);
                 if ui.checkbox(&mut on, v.title_of(c)).changed() {
                     let mut next: Vec<String> = current.iter().filter(|x| *x != c).cloned().collect();
@@ -231,7 +246,7 @@ fn target_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, t: &VuesTexts, out: 
     }
     for (i, r) in v.target.roots.iter().enumerate() {
         ui.horizontal(|ui| {
-            if ui.small_button("✕").on_hover_text(&t.toolbar.remove).clicked() {
+            if pyegui_widgets::icons::close_button(ui).on_hover_text(&t.toolbar.remove).clicked() {
                 let mut roots = v.target.roots.clone();
                 roots.remove(i);
                 out.push(VuesEdit::SetRoots { roots });
@@ -268,7 +283,7 @@ fn target_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, t: &VuesTexts, out: 
         if state.limit.0 != init {
             state.limit = (init.clone(), init.clone());
         }
-        let r = ui.add(TextEdit::singleline(&mut state.limit.1).hint_text(&t.toolbar.no_limit).desired_width(80.0));
+        let r = ui.add(TextEdit::singleline(&mut state.limit.1).hint_text(&t.toolbar.no_limit).desired_width(110.0));
         if r.lost_focus() && state.limit.1 != init {
             match state.limit.1.trim() {
                 "" => out.push(VuesEdit::SetTargetLimit { limit: None }),
@@ -336,7 +351,7 @@ fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: usize, defs:
                     (CalendarKey::Color, &t.color, c.color.as_deref(), &colors, Some(t.toolbar.none.as_str())),
                 ] {
                     ui.label(label);
-                    if let Some(f) = field_combo(ui, ("vues-cal", view, label), current, choices, v, none) {
+                    if let Some(f) = field_combo(ui, ("vues-cal", view, label), current, choices, v, none, &t.toolbar.search_property) {
                         out.push(VuesEdit::SetCalendarField { view, key, field: f });
                     }
                     ui.end_row();
@@ -362,7 +377,7 @@ fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: usize, defs:
             });
             ui.separator();
             section(ui, view, &t.fields, false, |ui| {
-                if let Some(fields) = fields_check(ui, &c.fields, &all, v) {
+                if let Some(fields) = fields_check(ui, &c.fields, &all, v, &t.toolbar.search_property) {
                     out.push(VuesEdit::SetCalendarFields { view, fields });
                 }
             });
@@ -388,7 +403,7 @@ fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: usize, defs:
                 });
                 ui.end_row();
                 ui.label(&t.title);
-                if let Some(Some(f)) = field_combo(ui, ("vues-kanban-title", view, "title"), Some(k.card.title.as_str()), &all, v, None) {
+                if let Some(Some(f)) = field_combo(ui, ("vues-kanban-title", view, "title"), Some(k.card.title.as_str()), &all, v, None, &t.toolbar.search_property) {
                     out.push(VuesEdit::SetCardTitle { view, title: Some(f) });
                 }
                 ui.end_row();
@@ -439,7 +454,7 @@ fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: usize, defs:
             }
             ui.separator();
             section(ui, view, &t.fields, false, |ui| {
-                if let Some(fields) = fields_check(ui, &k.card.fields, &all, v) {
+                if let Some(fields) = fields_check(ui, &k.card.fields, &all, v, &t.toolbar.search_property) {
                     out.push(VuesEdit::SetCardFields { view, fields });
                 }
             });
@@ -484,12 +499,13 @@ pub fn vues_view(ui: &mut Ui, state: &mut VuesViewState, input: &VuesViewInput) 
     }
     let view = state.view;
     let titles: Vec<String> = model.views.iter().map(|v| v.name.clone()).collect();
-    let opts = TabViewOptions { add_button: editable, ..Default::default() };
+    let configurable = editable && input.mode == VuesMode::Edit;
+    let opts = TabViewOptions { add_button: configurable, margin: PANE_MARGIN, given: TabSet { title_spacing: Some(14.0), bar_height: Some(30.0), ..Default::default() }, ..Default::default() };
     let mut config: Vec<VuesEdit> = vec![];
     let mut content_out = VuesViewOutput::default();
     ui.push_id(("pyegui-vues-view", input.id), |ui| {
         let events = tabs::tab_view(ui, &titles, view, &opts, |ui| {
-            draw_active(ui, state, &model, view, editable, input, &mut config, &mut content_out);
+            draw_active(ui, state, &model, view, editable, configurable, input, &mut config, &mut content_out);
         });
         if let Some(i) = events.selected {
             if i != state.view {
@@ -498,13 +514,16 @@ pub fn vues_view(ui: &mut Ui, state: &mut VuesViewState, input: &VuesViewInput) 
                 ui.ctx().request_repaint();
             }
         }
-        if events.added {
+        if events.added && configurable {
             config.push(VuesEdit::AddView { kind: "table".into(), name: format!("{} {}", t.toolbar.new_view_name, model.views.len() + 1) });
             state.view = model.views.len();
             out.view_changed = true;
         }
     });
-    // the edits shown at once
+    // the edits shown at once (none in read mode)
+    if input.mode == VuesMode::Read {
+        config.clear();
+    }
     if !config.is_empty() {
         let base_text = state.overlay.as_ref().filter(|o| o.0 == text_hash).map_or_else(|| input.text.to_owned(), |o| o.1.clone());
         match vues::apply(&base_text, &config) {
@@ -532,7 +551,7 @@ pub fn vues_view(ui: &mut Ui, state: &mut VuesViewState, input: &VuesViewInput) 
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize, editable: bool, input: &VuesViewInput, config: &mut Vec<VuesEdit>, out: &mut VuesViewOutput) {
+fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize, editable: bool, configurable: bool, input: &VuesViewInput, config: &mut Vec<VuesEdit>, out: &mut VuesViewOutput) {
     let t = input.texts;
     let Some(w) = model.views.get(view) else { return };
     // the toolbar: the target and the settings first, then the menus of the bases
@@ -549,21 +568,24 @@ fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize
             Some(Ok(rows.iter().take(5).map(|r| (r.name.clone(), ev.value(&ev.note(r), expr).map(|v| cell_text(&v, None, input.now, t)))).collect()))
         })
     };
-    if input.controls {
+    if input.mode == VuesMode::Edit {
         let mut lead_edits: Vec<VuesEdit> = vec![];
         let (cfg, bufs) = (&mut state.config, &mut state.bufs);
         let toolbar = ui
             .add_enabled_ui(editable, |ui| {
-                base_config::toolbar_with(ui, cfg, &ti, &mut preview, &mut |ui| {
-                    menu(ui, &t.target, |ui| target_menu(ui, bufs, model, t, &mut lead_edits));
-                    menu(ui, &t.settings, |ui| settings_menu(ui, bufs, model, view, input.defs, input.tags, t, &mut lead_edits));
+                base_config::toolbar_with(ui, cfg, &ti, &mut preview, &mut |ui, slot| match slot {
+                    ToolbarSlot::First => base_config::icon_menu(ui, base_config::ICON_TARGET, "target", &t.target, |ui| target_menu(ui, bufs, model, t, &mut lead_edits)),
+                    ToolbarSlot::AfterColumns => base_config::icon_menu(ui, base_config::ICON_SETTINGS, "settings", &t.settings, |ui| settings_menu(ui, bufs, model, view, input.defs, input.tags, t, &mut lead_edits)),
                 })
             })
             .inner;
         config.extend(lead_edits);
         config.extend(toolbar.edits.into_iter().map(|e| from_base_edit(e, &t.kinds)));
         ui.horizontal_wrapped(|ui| {
-            ui.weak(fill(&t.count, &[("n", &input.total.to_string())]));
+            // a table says its count at the bottom
+            if !matches!(w.layout, Layout::Table(_)) {
+                ui.weak(fill(&t.count, &[("n", &input.total.to_string())]));
+            }
             if model.read_only() {
                 ui.colored_label(ui.visuals().warn_fg_color, &t.read_only);
             }
@@ -585,9 +607,9 @@ fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize
             });
         }
         Layout::Table(tl) => {
-            let footer = (!tl.summaries.is_empty() as u8 + (input.total > input.rows.len()) as u8) as f32 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.y);
+            let footer = (!tl.summaries.is_empty() as u8 + 1) as f32 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.y);
             let height = height.map(|h| (h - footer).max(100.0));
-            let ti = TableInput { vues: model, view, rows: input.rows, total: input.total, ev: input.ev, defs: input.defs, tags: input.tags, version: input.version, now: input.now, editable, id: input.id, max_height: height, texts: t };
+            let ti = TableInput { vues: model, view, rows: input.rows, total: input.total, ev: input.ev, defs: input.defs, tags: input.tags, version: input.version, now: input.now, editable, configurable, id: input.id, max_height: height, texts: t };
             let o = vues_table::table_view(ui, &mut state.table, &ti);
             out.edits.extend(o.edits);
             out.tag_edits.extend(o.tag_edits);
@@ -685,7 +707,7 @@ views:
             })
             .collect();
         let texts = VuesTexts::default();
-        let input = VuesViewInput { text, rows: &rows, total: 6, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "g", max_height: Some(600.0), texts: &texts, errors: &[], controls: true, empty_page: false };
+        let input = VuesViewInput { text, rows: &rows, total: 6, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "g", max_height: Some(600.0), texts: &texts, errors: &[], mode: VuesMode::Edit, empty_page: false };
         let ctx = egui::Context::default();
         let mut state = VuesViewState::new();
         for view in 0..3 {
@@ -711,7 +733,7 @@ views:
         let rows = vec![RowData { path: "/r/a.pdf".into(), name: "a.pdf".into(), metas: vec![("Statut".into(), crate::base_expr::V::Str("Fini".into()))], ..Default::default() }];
         let texts = VuesTexts::default();
         let errors = vec!["filtre x : erreur".to_owned()];
-        let input = VuesViewInput { text: TEXT, rows: &rows, total: 1, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "v", max_height: Some(500.0), texts: &texts, errors: &errors, controls: true, empty_page: false };
+        let input = VuesViewInput { text: TEXT, rows: &rows, total: 1, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "v", max_height: Some(500.0), texts: &texts, errors: &errors, mode: VuesMode::Edit, empty_page: false };
         let ctx = egui::Context::default();
         let mut state = VuesViewState::new();
         for view in 0..3 {
@@ -732,5 +754,36 @@ views:
         let mut o = ctx.run_ui(raw, |ui| out = vues_view(ui, &mut state, &bad));
         o.textures_delta.clear();
         assert!(out.error.is_some());
+    }
+
+    #[test]
+    fn read_mode_shows_no_toolbar_and_writes_no_configuration() {
+        let d = defs();
+        let tags: Vec<TagNode> = vec![];
+        let now = chrono::NaiveDate::from_ymd_opt(2025, 12, 1).unwrap().and_hms_opt(10, 0, 0).unwrap();
+        let v = Vues::parse(TEXT).unwrap();
+        let q = Ctx { file: std::path::Path::new("/r/v.vues"), roots: vec!["/r".into()], sep: '/', fold_paths: false, defs: &d, tags: &tags, now, force_residual: false };
+        let ev = Evaluator::new(&v, &q);
+        let rows = vec![RowData { path: "/r/a.pdf".into(), name: "a.pdf".into(), ..Default::default() }];
+        let texts = VuesTexts::default();
+        let mut input = VuesViewInput { text: TEXT, rows: &rows, total: 1, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "r", max_height: Some(500.0), texts: &texts, errors: &[], mode: VuesMode::Read, empty_page: false };
+        let ctx = egui::Context::default();
+        let mut height = |mode, t: f64| {
+            input.mode = mode;
+            let mut state = VuesViewState::new();
+            let mut used = 0.0;
+            let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 700.0))), time: Some(t), ..Default::default() };
+            let mut o = ctx.run_ui(raw, |ui| {
+                let out = vues_view(ui, &mut state, &input);
+                assert!(out.config.is_empty());
+                used = ui.min_rect().height();
+            });
+            o.textures_delta.clear();
+            used
+        };
+        // the toolbar takes room in edit mode only
+        let edit = height(VuesMode::Edit, 0.0);
+        let read = height(VuesMode::Read, 1.0);
+        assert!(read < edit, "read {read} edit {edit}");
     }
 }

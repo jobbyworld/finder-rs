@@ -263,6 +263,8 @@ pub struct TableInput<'a> {
     pub now: NaiveDateTime,
     /// the cells of the meta properties can be edited (false for a file of a newer version)
     pub editable: bool,
+    /// the columns can be resized, moved, pinned and the sort changed (what is written in the file); false: read mode
+    pub configurable: bool,
     /// tells the views of a ui apart
     pub id: &'a str,
     pub max_height: Option<f32>,
@@ -641,9 +643,9 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
         v
     };
     let options = GridOptions {
-        header: HeaderOptions { resizable: true, pinnable: true, reorderable: true, filterable: false, drag_out: false, grow_left: false, tinted: false, settings: false },
+        header: HeaderOptions { resizable: input.configurable, pinnable: input.configurable, reorderable: input.configurable, filterable: false, drag_out: false, grow_left: false, tinted: false, settings: false },
         multi_select: true,
-        sortable: true,
+        sortable: input.configurable,
         keep_order: true,
         id: format!("{}-{}", input.id, input.view),
         max_height: input.max_height,
@@ -858,9 +860,12 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
     }
 
     draw_summaries(ui, state, input, &layout.summaries);
-    if input.total > input.rows.len() {
-        ui.weak(fill(&input.texts.more, &[("count", &input.rows.len().to_string()), ("total", &input.total.to_string())]));
-    }
+    // the count, at the bottom of the table
+    ui.weak(if input.total > input.rows.len() {
+        fill(&input.texts.more, &[("count", &input.rows.len().to_string()), ("total", &input.total.to_string())])
+    } else {
+        fill(&input.texts.count, &[("n", &input.rows.len().to_string())])
+    });
     out
 }
 
@@ -1157,7 +1162,7 @@ views:
             row("/r/d.pdf", vec![]),
         ];
         let texts = VuesTexts::default();
-        let input = TableInput { vues: &v, view: 0, rows: &rows, total: 4, ev: &ev, defs: &d, tags: &[], version: 1, now: now(), editable: true, id: "g", max_height: None, texts: &texts };
+        let input = TableInput { vues: &v, view: 0, rows: &rows, total: 4, ev: &ev, defs: &d, tags: &[], version: 1, now: now(), editable: true, configurable: true, id: "g", max_height: None, texts: &texts };
         let ctx = egui::Context::default();
         let mut state = TableState::new();
         for n in 0..3 {
@@ -1183,7 +1188,7 @@ views:
         let ev = Evaluator::new(&v, &ctx_q);
         let rows = vec![row("/r/a.pdf", vec![("Montant", V::Num(12.0)), ("Statut", V::Str("Fini".into())), ("Payée", V::Bool(true))]), row("/r/b.pdf", vec![("Montant", V::Null)])];
         let texts = VuesTexts::default();
-        let input = TableInput { vues: &v, view: 0, rows: &rows, total: 2, ev: &ev, defs: &d, tags: &[], version: 1, now: now(), editable: true, id: "t", max_height: None, texts: &texts };
+        let input = TableInput { vues: &v, view: 0, rows: &rows, total: 2, ev: &ev, defs: &d, tags: &[], version: 1, now: now(), editable: true, configurable: true, id: "t", max_height: None, texts: &texts };
         let ctx = egui::Context::default();
         let mut state = TableState::new();
         for n in 0..4 {

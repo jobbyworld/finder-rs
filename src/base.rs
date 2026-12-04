@@ -21,7 +21,7 @@ macro_rules! text_keys {
 
 text_keys!(
     loading, no_rows, foreign_view, empty_group, count, excluded, properties, sort, group, filters, formulas, view_options, new_note, new_note_hint,
-    invalid_note_name, create, cancel, add, remove, hide, add_property, add_sort, ascending, descending, none, all_of, any_of, none_of, condition_hint,
+    invalid_note_name, create, cancel, add, remove, hide, add_property, search_property, add_sort, ascending, descending, none, all_of, any_of, none_of, condition_hint,
     add_condition, add_group, view_filters, global_filters, show_column, invalid_name, name_exists, delete_formula, add_formula, formula_name_hint,
     formula_expr_hint, preview_busy, view_name, view_type, type_table, type_cards, type_list, limit, no_limit, duplicate, copy_suffix, new_view,
     new_view_name, delete_view, confirm_delete, add_item_hint, remove_item,

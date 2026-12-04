@@ -303,3 +303,20 @@ pub fn svg_with_stroke(source: &str, color: egui::Color32) -> Option<egui::Image
         bytes: out.into_bytes().into(),
     })
 }
+
+const CLOSE_ICON: &[u8] = include_bytes!("../../../examples/icons/close.svg");
+
+/// A small flat button with a cross (`examples/icons/close.svg`, tinted like the text): to remove a line, a criterion, a
+/// root. The glyph "✕" is missing in some fonts, the SVG is always drawn. Chain `on_hover_text` for the tip.
+pub fn close_button(ui: &mut egui::Ui) -> egui::Response {
+    let side = (ui.spacing().interact_size.y * 0.85).round();
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::click());
+    let v = ui.visuals();
+    if response.hovered() || response.has_focus() {
+        let radius = f32::from(v.widgets.hovered.corner_radius.nw).min(side / 2.0);
+        ui.painter().rect_filled(rect, radius, v.widgets.hovered.weak_bg_fill);
+    }
+    let tint = if response.hovered() { v.strong_text_color() } else { v.text_color().gamma_multiply(0.75) };
+    egui::Image::from_bytes("bytes://glyph/close.svg", CLOSE_ICON).tint(tint).fit_to_exact_size(egui::vec2(side * 0.6, side * 0.6)).paint_at(ui, egui::Rect::from_center_size(rect.center(), egui::vec2(side * 0.6, side * 0.6)));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}

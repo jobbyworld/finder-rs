@@ -376,7 +376,7 @@ unsafe fn is_visible() -> PyResult<bool> {
 ///     def row():
 ///         label(name)
 ///         if ui_contains_pointer():
-///             small_button_clicked("✕")
+///             small_button_clicked("×")
 ///     horizontal(row)
 #[pyfunction]
 unsafe fn ui_contains_pointer() -> PyResult<bool> {
