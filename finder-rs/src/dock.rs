@@ -244,6 +244,7 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
         if button_response.clicked() || button_response.drag_started() {
             if let Some(Tile::Pane(Pane::Central(n))) = tiles.get(tile_id) {
                 self.app.focus_tab(*n);
+                button_response.ctx.request_repaint(); // the toolbar and the panes follow in the next frame
             }
         }
         button_response
@@ -496,6 +497,8 @@ impl Behavior<'_> {
                     .inner_margin(8.0)
                     .show(ui, |ui| self.app.with_tab_focus(&ctx, n, rect, |app| app.central_pane(ui)));
             });
+            // what is drawn after this pane (the other panes, the bars) is about the active tab, not this one
+            self.app.restore_active_tab();
             return UiResponse::None;
         }
         if matches!(pane, Pane::Shell | Pane::Python) {

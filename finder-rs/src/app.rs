@@ -439,6 +439,9 @@ pub struct FinderApp {
     /// the tab of folder that has the focus: the last one clicked (its tab or its content). Its number, `None` before
     /// the first click. The toolbar and the actions follow it when several tabs are shown at once (a split)
     focus_tab: Option<u64>,
+    /// the tab whose folder or file is the context of the window: the toolbar, the breadcrumb and the panes of the dock
+    /// (Aperçu, Propriétés...) read it. It is the focused tab, and what a central pane draws is put back after it
+    active_tab: u64,
     /// the widget that had the keyboard focus in each tab (an editor, a field), given back when the tab is shown again
     tab_focus: std::collections::HashMap<u64, egui::Id>,
     /// the tabs drawn in the last frame and in this one: a tab that was not shown gets its focus back
@@ -620,7 +623,15 @@ impl FinderApp {
 
     /// The tab `n` has the focus (a click on its tab or in its content)
     pub fn focus_tab(&mut self, n: u64) {
-        self.focus_tab = Some(n);
+        if self.focus_tab != Some(n) {
+            self.focus_tab = Some(n);
+            self.active_tab = n;
+        }
+    }
+
+    /// The state of the window is the one of the active tab again (a central pane put its own in the fields of the app)
+    pub fn restore_active_tab(&mut self) {
+        self.swap_tab(self.active_tab);
     }
 
     /// What the tab `n` does with the keyboard focus while its content is drawn by `draw`: the widget that had it is given
@@ -639,12 +650,13 @@ impl FinderApp {
         // a press inside the pane makes it the tab that has the focus, even on an empty place
         let pressed = ctx.input(|i| i.pointer.any_pressed()) && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| rect.contains(p));
         if pressed {
-            self.focus_tab = Some(n);
+            self.focus_tab(n);
+            ctx.request_repaint();
         }
         let after = ctx.memory(|m| m.focused());
         if after.is_some() && after != before {
             self.tab_focus.insert(n, after.unwrap());
-            self.focus_tab = Some(n);
+            self.focus_tab(n);
         }
     }
 
@@ -885,6 +897,7 @@ impl FinderApp {
             next_tab: 1,
             new_tab: None,
             focus_tab: None,
+            active_tab: 0,
             tab_focus: Default::default(),
             tabs_drawn: Default::default(),
             preview_pdf: None,
@@ -4148,6 +4161,7 @@ impl FinderApp {
         // with several tabs shown at once the one that has the focus is the one of the toolbar
         let shown = self.focus_tab.filter(|n| active.contains(n)).or_else(|| active.first().copied());
         if let Some(n) = shown {
+            self.active_tab = n;
             self.swap_tab(n);
         }
         let before = self.show_sidebar;
