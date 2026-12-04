@@ -50,6 +50,11 @@ pub struct VuesViewInput<'a> {
     pub texts: &'a VuesTexts,
     /// the errors of the query and of its evaluation, in French
     pub errors: &'a [String],
+    /// the toolbar and the count line are drawn (a block embedded in a note draws them only while it has the focus);
+    /// the tabs of the views are always drawn
+    pub controls: bool,
+    /// a table with no row is replaced by an empty page ("Aucun élément"), without header
+    pub empty_page: bool,
 }
 
 #[derive(Default, Debug)]
@@ -544,27 +549,29 @@ fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize
             Some(Ok(rows.iter().take(5).map(|r| (r.name.clone(), ev.value(&ev.note(r), expr).map(|v| cell_text(&v, None, input.now, t)))).collect()))
         })
     };
-    let mut lead_edits: Vec<VuesEdit> = vec![];
-    let (cfg, bufs) = (&mut state.config, &mut state.bufs);
-    let toolbar = ui
-        .add_enabled_ui(editable, |ui| {
-            base_config::toolbar_with(ui, cfg, &ti, &mut preview, &mut |ui| {
-                menu(ui, &t.target, |ui| target_menu(ui, bufs, model, t, &mut lead_edits));
-                menu(ui, &t.settings, |ui| settings_menu(ui, bufs, model, view, input.defs, input.tags, t, &mut lead_edits));
+    if input.controls {
+        let mut lead_edits: Vec<VuesEdit> = vec![];
+        let (cfg, bufs) = (&mut state.config, &mut state.bufs);
+        let toolbar = ui
+            .add_enabled_ui(editable, |ui| {
+                base_config::toolbar_with(ui, cfg, &ti, &mut preview, &mut |ui| {
+                    menu(ui, &t.target, |ui| target_menu(ui, bufs, model, t, &mut lead_edits));
+                    menu(ui, &t.settings, |ui| settings_menu(ui, bufs, model, view, input.defs, input.tags, t, &mut lead_edits));
+                })
             })
-        })
-        .inner;
-    config.extend(lead_edits);
-    config.extend(toolbar.edits.into_iter().map(|e| from_base_edit(e, &t.kinds)));
-    ui.horizontal_wrapped(|ui| {
-        ui.weak(fill(&t.count, &[("n", &input.total.to_string())]));
-        if model.read_only() {
-            ui.colored_label(ui.visuals().warn_fg_color, &t.read_only);
-        }
-        for w in &model.warnings {
-            ui.colored_label(ui.visuals().warn_fg_color, RichText::new(w).small());
-        }
-    });
+            .inner;
+        config.extend(lead_edits);
+        config.extend(toolbar.edits.into_iter().map(|e| from_base_edit(e, &t.kinds)));
+        ui.horizontal_wrapped(|ui| {
+            ui.weak(fill(&t.count, &[("n", &input.total.to_string())]));
+            if model.read_only() {
+                ui.colored_label(ui.visuals().warn_fg_color, &t.read_only);
+            }
+            for w in &model.warnings {
+                ui.colored_label(ui.visuals().warn_fg_color, RichText::new(w).small());
+            }
+        });
+    }
     for e in input.errors {
         ui.colored_label(ui.visuals().error_fg_color, e);
     }
@@ -572,6 +579,11 @@ fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize
     let left = ui.available_height();
     let height = Some(input.max_height.map_or(left, |h| h.min(left)).max(120.0));
     match &w.layout {
+        Layout::Table(_) if input.empty_page && input.rows.is_empty() && input.total == 0 => {
+            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), height.unwrap_or(120.0).min(160.0)), egui::Layout::centered_and_justified(egui::Direction::TopDown), |ui| {
+                ui.weak(&t.empty);
+            });
+        }
         Layout::Table(tl) => {
             let footer = (!tl.summaries.is_empty() as u8 + (input.total > input.rows.len()) as u8) as f32 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.y);
             let height = height.map(|h| (h - footer).max(100.0));
@@ -673,7 +685,7 @@ views:
             })
             .collect();
         let texts = VuesTexts::default();
-        let input = VuesViewInput { text, rows: &rows, total: 6, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "g", max_height: Some(600.0), texts: &texts, errors: &[] };
+        let input = VuesViewInput { text, rows: &rows, total: 6, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "g", max_height: Some(600.0), texts: &texts, errors: &[], controls: true, empty_page: false };
         let ctx = egui::Context::default();
         let mut state = VuesViewState::new();
         for view in 0..3 {
@@ -699,7 +711,7 @@ views:
         let rows = vec![RowData { path: "/r/a.pdf".into(), name: "a.pdf".into(), metas: vec![("Statut".into(), crate::base_expr::V::Str("Fini".into()))], ..Default::default() }];
         let texts = VuesTexts::default();
         let errors = vec!["filtre x : erreur".to_owned()];
-        let input = VuesViewInput { text: TEXT, rows: &rows, total: 1, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "v", max_height: Some(500.0), texts: &texts, errors: &errors };
+        let input = VuesViewInput { text: TEXT, rows: &rows, total: 1, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "v", max_height: Some(500.0), texts: &texts, errors: &errors, controls: true, empty_page: false };
         let ctx = egui::Context::default();
         let mut state = VuesViewState::new();
         for view in 0..3 {

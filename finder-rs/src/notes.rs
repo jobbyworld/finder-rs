@@ -189,6 +189,18 @@ fn suggestions(root: &Path, limit: usize) -> HashMap<String, Vec<String>> {
     found
 }
 
+/// The text the editor starts from: an empty text has no block, so nothing to click in or to type in; the editor gets one
+/// empty line (what it does itself when its last block is deleted). It is not a change: the note stays empty until
+/// something is typed
+fn editor_seed(text: &str) -> &str {
+    if text.is_empty() {
+        "
+"
+    } else {
+        text
+    }
+}
+
 /// The whole file as it is (line endings kept), read twice: None when the two reads differ (a program is
 /// writing it)
 pub(crate) fn read_twice(path: &Path) -> std::io::Result<Option<String>> {
@@ -466,10 +478,9 @@ impl NoteEditor {
         }
     }
 
-    /// The multiline field of the body; what is typed is queued to be written, never written at once. `text` is the
-    /// file as the disk has it
-    pub fn edit_body(&mut self, ui: &mut egui::Ui, text: &str, core: &Arc<Mutex<Core>>, opens: &mut Vec<OpenRequest>) {
-        let dark = ui.visuals().dark_mode;
+    /// The body typed is compared with the disk (a change made elsewhere is shown, or is a conflict) and the choice of a
+    /// conflict is offered
+    fn sync_with_disk(&mut self, ui: &mut egui::Ui, text: &str) {
         let disk_body = norm(frontmatter::split(text).body);
         let typed = self.edit_text != self.base;
         self.settle_conflict(text);
@@ -486,9 +497,38 @@ impl NoteEditor {
             self.conflict = false;
         }
         self.conflict_ui(ui, text);
+    }
+
+    /// The body as plain text in a code field (the "Source" mode): always usable, even for an empty note. What is typed goes
+    /// through the same guarded queue as the Édition mode; the front matter is kept as it is
+    pub fn edit_source(&mut self, ui: &mut egui::Ui, text: &str, id: &str) {
+        self.sync_with_disk(ui, text);
+        let mut edit_text = std::mem::take(&mut self.edit_text);
+        egui::ScrollArea::both().id_salt(id.to_owned()).auto_shrink([false, false]).show(ui, |ui| {
+            let size = ui.available_size();
+            let rows = (size.y / ui.text_style_height(&egui::TextStyle::Monospace)).floor().max(4.0) as usize;
+            ui.add_sized(
+                [size.x, size.y],
+                egui::TextEdit::multiline(&mut edit_text).code_editor().desired_width(f32::INFINITY).desired_rows(rows).lock_focus(true),
+            );
+        });
+        self.edit_text = edit_text;
+        if self.edit_text != self.last {
+            self.last = self.edit_text.clone();
+            self.md = None; // the Édition mode starts again from this text
+            let new = self.edit_text.clone();
+            self.queue_body(new);
+        }
+    }
+
+    /// The multiline field of the body; what is typed is queued to be written, never written at once. `text` is the
+    /// file as the disk has it
+    pub fn edit_body(&mut self, ui: &mut egui::Ui, text: &str, core: &Arc<Mutex<Core>>, opens: &mut Vec<OpenRequest>) {
+        let dark = ui.visuals().dark_mode;
+        self.sync_with_disk(ui, text);
         // the body is edited by egui-md; the text it gives back goes through the same guarded queue
         if self.md.is_none() {
-            let mut editor = egui_md::MarkdownEditor::new(&self.edit_text);
+            let mut editor = egui_md::MarkdownEditor::new(editor_seed(&self.edit_text));
             if let Some(dir) = self.path.parent() {
                 editor.set_base_dir(dir);
             }
@@ -505,7 +545,7 @@ impl NoteEditor {
         let editor = self.md.as_mut().expect("the editor was just made");
         if self.edit_text != self.md_text {
             // the text changed outside the editor (a reload after a conflict, the checks): it is given again
-            editor.set_markdown(&self.edit_text);
+            editor.set_markdown(editor_seed(&self.edit_text));
             self.md_text = self.edit_text.clone();
         }
         let out = editor.show(ui);

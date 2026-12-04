@@ -260,7 +260,7 @@ impl Viewer {
         }
         if let Body::Markdown { text, mode, notes } = &mut self.body {
             *mode = view.mode;
-            if view.mode == NoteMode::Edit {
+            if view.mode == NoteMode::Edit || view.mode == NoteMode::Source {
                 notes.edit_start(text);
             }
         }
@@ -356,18 +356,18 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
         Body::Markdown { text, mode, notes } => {
             if let Some(before) = mode_before.filter(|b| b != mode) {
                 // the typing goes to the file before the mode changes; Édition starts from what waits
-                if before == NoteMode::Edit {
+                if before == NoteMode::Edit || before == NoteMode::Source {
                     notes.edit_stop(text);
                 }
                 if *mode == NoteMode::Edit {
                     notes.edit_start(text);
                 } else if *mode == NoteMode::Source {
-                    notes.flush_now(text);
+                    notes.edit_start(text);
                 }
             }
             if *mode == NoteMode::Source {
-                notes.tick(ui.ctx(), dark, text); // a body that waits is written, and the file is shown as it is
-                markdown::code_view(ui, text, "md", true, "viewer-source");
+                notes.tick(ui.ctx(), dark, text); // a body that waits is written
+                notes.edit_source(ui, text, "viewer-source");
             } else {
                 let options = MarkdownOptions {
                     max_width: Some(820.0),

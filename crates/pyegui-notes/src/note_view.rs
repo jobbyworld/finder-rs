@@ -239,11 +239,28 @@ fn draw_chunks(ui: &mut Ui, cx: &mut Ctx, chunks: &[Chunk], from: &Path, index: 
                     Some(s) => format!("{}: {} › {}", cx.o.vues_label, name, s),
                     None => format!("{}: {}", cx.o.vues_label, name),
                 };
-                framed(ui, cx, &title, open_file(path), |ui, cx| {
-                    if let Some(render) = &cx.o.vues_renderer {
-                        render(ui, path, section.as_deref());
+                // the same column as the text: the `max_width` of the markdown options, placed by its `align`
+                let (avail, align) = (ui.available_width(), cx.o.markdown.align.clamp(0.0, 1.0));
+                let column = cx.o.markdown.max_width.filter(|w| *w < avail);
+                let mut draw = |ui: &mut Ui, cx: &mut Ctx| {
+                    framed(ui, cx, &title, open_file(path), |ui, cx| {
+                        if let Some(render) = &cx.o.vues_renderer {
+                            render(ui, path, section.as_deref());
+                        }
+                    });
+                };
+                match column {
+                    Some(w) => {
+                        ui.horizontal_top(|ui| {
+                            ui.add_space((avail - w) * align);
+                            ui.vertical(|ui| {
+                                ui.set_width(w);
+                                draw(ui, cx);
+                            });
+                        });
                     }
-                });
+                    None => draw(ui, cx),
+                }
             }
             Chunk::Circular { name } => notice(ui, name, &cx.o.circular_text),
             Chunk::Missing { name } => notice(ui, name, &cx.o.missing_text),
