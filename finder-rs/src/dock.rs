@@ -197,9 +197,16 @@ pub fn apply_dock_defaults() {
     }
 }
 
-/// For the time of the tests of the notes in several tabs: the bar of tabs of a dock is shown even when it holds one
-/// folder (or file) only, so a tab can always be told apart and dragged to a split. Set to false for the normal look.
-const ALWAYS_SHOW_TABS: bool = true;
+/// The bar of tabs of a dock is shown even when it holds one folder (or file) only, so a tab can always be told apart
+/// and dragged to a split (a setting of the Appearance panel)
+static ALWAYS_SHOW_TABS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn always_show_tabs() -> bool {
+    ALWAYS_SHOW_TABS.load(std::sync::atomic::Ordering::Relaxed)
+}
+pub fn set_always_show_tabs(on: bool) {
+    ALWAYS_SHOW_TABS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
 
 struct Behavior<'a> {
     app: &'a mut FinderApp,
@@ -555,7 +562,7 @@ pub fn show(app: &mut FinderApp, tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
         }
     }
     // a folder alone in its tabs has no title; the other panes alone keep theirs
-    let hidden_bars: std::collections::HashSet<TileId> = if ALWAYS_SHOW_TABS { Default::default() } else { tree.tiles.iter().filter_map(|(id, t)| match t {
+    let hidden_bars: std::collections::HashSet<TileId> = if always_show_tabs() { Default::default() } else { tree.tiles.iter().filter_map(|(id, t)| match t {
         Tile::Container(Container::Tabs(tabs)) => {
             let shown: Vec<&TileId> = tabs.children.iter().filter(|c| tree.tiles.is_visible(**c)).collect();
             (shown.len() == 1 && matches!(tree.tiles.get(*shown[0]), Some(Tile::Pane(Pane::Central(_))))).then_some(*id)

@@ -225,6 +225,8 @@ struct Saved {
     heading_numbers: bool,
     fold_sections: bool,
     floating_toc: bool,
+    /// the bar of tabs is shown for a dock that holds one folder only
+    always_show_tabs: bool,
     note_folds: std::collections::BTreeMap<String, Vec<usize>>,
 }
 
@@ -270,6 +272,7 @@ impl Default for Saved {
             heading_numbers: false,
             fold_sections: false,
             floating_toc: false,
+            always_show_tabs: false,
             note_folds: Default::default(),
         }
     }
@@ -698,6 +701,7 @@ impl FinderApp {
         crate::notes::set_heading_numbers(saved.heading_numbers);
         crate::notes::set_fold_sections(saved.fold_sections);
         crate::notes::set_floating_toc(saved.floating_toc);
+        dock::set_always_show_tabs(saved.always_show_tabs);
         pyegui_core::markdown::folds_restore(std::mem::take(&mut saved.note_folds));
         // FINDER_SHEET tries a sheet without choosing it in the panel
         if let Ok(name) = std::env::var("FINDER_SHEET") {
@@ -2749,6 +2753,7 @@ impl FinderApp {
         let on = |b: bool| if b { "1" } else { "0" }.to_owned();
         add("notes.numbers", "Numéroter les titres", "Notes", Kind::Bool, on(crate::notes::heading_numbers()), "Les numéros (1, 1.1, 1.2...) sont dans la marge, le texte de la note n'est pas modifié");
         add("notes.fold", "Sections repliables", "Notes", Kind::Bool, on(crate::notes::fold_sections()), "Un chevron dans la marge replie la section d'un titre");
+        add("dock.tabs", "Barre d'onglets toujours visible", "Général", Kind::Bool, on(dock::always_show_tabs()), "Montre la barre d'onglets même pour un seul dossier ou fichier, pour le repérer et le glisser vers une division");
         add("notes.toc", "Sommaire flottant", "Notes", Kind::Bool, on(crate::notes::floating_toc()), "Une pastille ronde apparaît quand on défile et ouvre la table des matières");
         // the style sheets (tokens of both themes and the look of the app, see examples/style_sheets)
         let sheets = crate::sheets::names();
@@ -3164,6 +3169,7 @@ impl FinderApp {
             "terminal.show" => self.show_terminal = value == "1",
             "notes.numbers" => crate::notes::set_heading_numbers(value == "1"),
             "notes.fold" => crate::notes::set_fold_sections(value == "1"),
+            "dock.tabs" => dock::set_always_show_tabs(value == "1"),
             "notes.toc" => crate::notes::set_floating_toc(value == "1"),
             "terminal.opacity" => self.terminal_opacity = (number() / 100.0).clamp(0.0, 1.0) as f32,
             "font.ui" | "font.terminal" => {
@@ -3911,6 +3917,7 @@ impl eframe::App for FinderApp {
             heading_numbers: crate::notes::heading_numbers(),
             fold_sections: crate::notes::fold_sections(),
             floating_toc: crate::notes::floating_toc(),
+            always_show_tabs: dock::always_show_tabs(),
             note_folds: {
                 // the most recent notes only would be better; the biggest lists of a long life are cut
                 let mut folds = pyegui_core::markdown::folds_snapshot();
