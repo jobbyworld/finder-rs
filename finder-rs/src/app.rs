@@ -1455,6 +1455,27 @@ impl FinderApp {
         }
     }
 
+    /// A new empty markdown note in the current folder (never over a file), selected, its renaming starts
+    pub fn new_note(&mut self) {
+        let folder = self.folder().to_path_buf();
+        // `create_new` never writes over a file made since the name was chosen: the next name is tried
+        for _ in 0..1000 {
+            let path = actions::unique_note(&folder);
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(_) => {
+                    self.select_after = vec![path.clone()];
+                    self.start_rename(path);
+                    return;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => {
+                    self.notice = Some(format!("Impossible de créer la note: {e}"));
+                    return;
+                }
+            }
+        }
+    }
+
     /// Makes `folder` an Obsidian vault: an empty `.obsidian` folder, the only thing the notes and the bases look for
     /// (links, embeds and bases then see the whole tree instead of the files of the folder only)
     pub fn make_vault(&mut self, folder: &Path) {

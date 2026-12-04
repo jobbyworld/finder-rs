@@ -1,6 +1,8 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::Path;
+use std::rc::Rc;
 use std::hash::{Hash, Hasher};
 
 use egui;
@@ -497,6 +499,102 @@ pub fn show(ui: &mut egui::Ui, text: &str, options: &MarkdownOptions) -> Option<
         ui.ctx().open_url(egui::OpenUrl::new_tab(&url));
     }
     Some(url)
+}
+
+/// What an app gives the markdown editor of [`edit`] to know its vault: does a note exist (the color of a link), the
+/// text of a note to include, and how to draw an embedded `.vues`. All optional, set again at each frame.
+#[derive(Default)]
+pub struct EditHooks {
+    pub exists: Option<Rc<dyn Fn(&str) -> Option<bool>>>,
+    pub include: Option<Rc<dyn Fn(&str) -> Option<String>>>,
+    /// draws a `![[x.vues]]` or a `![[x.vues#View]]` in its box: the file and the view asked
+    pub vues: Option<Rc<dyn Fn(&mut egui::Ui, &Path, Option<&str>)>>,
+}
+
+/// What [`edit`] tells: the links clicked this frame (a click in the editor follows a link, the caret is placed in one by
+/// a click only when it is already in it)
+#[derive(Default, Debug)]
+pub struct EditOutput {
+    pub changed: bool,
+    pub link: Option<String>,
+    pub wikilink: Option<String>,
+}
+
+struct Wiki(Rc<dyn Fn(&str) -> Option<bool>>);
+impl egui_md::WikiHost for Wiki {
+    fn exists(&self, target: &str) -> Option<bool> {
+        (self.0)(target)
+    }
+}
+
+struct VuesHost(Rc<dyn Fn(&mut egui::Ui, &Path, Option<&str>)>);
+impl egui_md::EmbedHost for VuesHost {
+    fn handles(&self, ext: &str) -> bool {
+        ext == "vues"
+    }
+    fn show(&self, ui: &mut egui::Ui, cx: &egui_md::EmbedCtx<'_>) {
+        match cx.path.as_deref().filter(|p| p.is_file()) {
+            Some(path) => (self.0)(ui, path, cx.section),
+            None => {
+                ui.label("Introuvable");
+            }
+        }
+    }
+}
+
+struct Editing {
+    editor: egui_md::MarkdownEditor,
+    /// what the editor holds, as the app last saw it
+    last: String,
+    seen: u64,
+}
+
+thread_local! {
+    static EDITORS: RefCell<HashMap<String, Editing>> = RefCell::new(HashMap::new());
+}
+
+/// Edits a markdown text with egui-md (the Édition mode of a note): `text` is read and written (line ends as LF), `id`
+/// tells two editors apart and keeps the caret, `doc_path` is the note (relative links and embeds start from its folder).
+pub fn edit(ui: &mut egui::Ui, id: &str, text: &mut String, doc_path: Option<&Path>, hooks: EditHooks) -> EditOutput {
+    let pass = ui.ctx().cumulative_pass_nr();
+    EDITORS.with_borrow_mut(|all| {
+        if all.len() > 16 {
+            all.retain(|_, e| e.seen + 600 >= pass);
+        }
+        let entry = all.entry(id.to_owned()).or_insert_with(|| {
+            let mut editor = egui_md::MarkdownEditor::new(text);
+            if let Some(p) = doc_path {
+                if let Some(dir) = p.parent() {
+                    editor.set_base_dir(dir);
+                }
+                editor.set_document_path(p.to_path_buf());
+            }
+            Editing { editor, last: text.clone(), seen: pass }
+        });
+        entry.seen = pass;
+        let editor = &mut entry.editor;
+        if let Some(f) = hooks.exists {
+            editor.set_wikilink_host(Wiki(f));
+        }
+        if let Some(f) = hooks.include {
+            editor.set_include_resolver(move |name| f(name));
+        }
+        if let Some(f) = hooks.vues {
+            editor.set_embed_host(VuesHost(f));
+        }
+        if *text != entry.last {
+            // the text changed outside the editor (a reload after a conflict, the checks): it is given again
+            editor.set_markdown(text);
+            entry.last = text.clone();
+        }
+        let out = editor.show(ui);
+        if out.changed {
+            let typed = editor.to_markdown().replace("\r\n", "\n");
+            entry.last = typed.clone();
+            *text = typed;
+        }
+        EditOutput { changed: out.changed, link: out.link_clicked, wikilink: out.wikilink_clicked }
+    })
 }
 
 /// Shows source code with syntax highlighting and line numbers, in a scroll area

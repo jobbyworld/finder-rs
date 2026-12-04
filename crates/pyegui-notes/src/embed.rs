@@ -777,7 +777,7 @@ pub enum Chunk {
     /// a PDF (`pdf` is true) or another file: drawn as a link to the file
     File { path: PathBuf, name: String, pdf: bool },
     /// a `.vues`: the frame "Vues: name", to be drawn by the app (the rendering of the views is not here)
-    Vues { path: PathBuf, name: String },
+    Vues { path: PathBuf, name: String, section: Option<String> },
     /// the note is already being embedded above this one
     Circular { name: String },
     /// no such file, heading or block
@@ -896,7 +896,7 @@ fn resolve_in(
         } else if ext == "pdf" {
             out.push(Chunk::File { path, name, pdf: true });
         } else if ext == "vues" {
-            out.push(Chunk::Vues { path, name: stem_of(&path_name(&name)) });
+            out.push(Chunk::Vues { path, name: stem_of(&path_name(&name)), section: embed.target.heading.clone() });
         } else if ext != "md" && !ext.is_empty() {
             out.push(Chunk::File { path, name, pdf: false });
         } else {
@@ -1294,7 +1294,7 @@ mod tests {
         let kinds: Vec<&Chunk> = c.iter().filter(|c| !matches!(c, Chunk::Markdown(_))).collect();
         assert_eq!(kinds[0], &Chunk::File { path: "/v/x.pdf".into(), name: "x.pdf".into(), pdf: true });
         assert_eq!(kinds[1], &Chunk::Image { path: "/v/p.png".into(), width: Some(300), height: None, alt: None });
-        assert_eq!(kinds[2], &Chunk::Vues { path: "/v/Sans titre.vues".into(), name: "Sans titre".into() });
+        assert_eq!(kinds[2], &Chunk::Vues { path: "/v/Sans titre.vues".into(), name: "Sans titre".into(), section: None });
         assert_eq!(kinds[3], &Chunk::File { path: "/v/f.zip".into(), name: "f.zip".into(), pdf: false });
     }
 

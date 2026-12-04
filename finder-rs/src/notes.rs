@@ -53,6 +53,22 @@ impl egui_md::WikiHost for VaultHost {
     }
 }
 
+/// The `.vues` embedded in a note of the Édition mode: drawn by the views of the viewer
+struct VuesEmbeds;
+
+impl egui_md::EmbedHost for VuesEmbeds {
+    fn handles(&self, ext: &str) -> bool {
+        ext == "vues"
+    }
+    fn show(&self, ui: &mut egui::Ui, cx: &egui_md::EmbedCtx<'_>) {
+        let Some(path) = cx.path.as_deref().filter(|p| p.is_file()) else {
+            ui.label("Introuvable");
+            return;
+        };
+        crate::vuesbody::show_embedded(ui, path, cx.section);
+    }
+}
+
 /// The notes read for the embeds, kept while their modification time is the same
 type EmbedCache = HashMap<PathBuf, (Option<std::time::SystemTime>, Option<String>)>;
 
@@ -481,6 +497,7 @@ impl NoteEditor {
             let host = |dark| VaultHost { path: self.path.clone(), core: core.clone(), dark };
             editor.set_wikilink_host(host(dark));
             let (resolver, cache) = (host(dark), RefCell::new(EmbedCache::new()));
+            editor.set_embed_host(VuesEmbeds);
             editor.set_include_resolver(move |name| embed_text(&resolver, &cache, name));
             self.md_text = self.edit_text.clone();
             self.md = Some(editor);

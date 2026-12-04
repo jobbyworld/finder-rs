@@ -107,6 +107,7 @@ pub static ACTIONS: &[Action] = &[
     Action { category: "Fichier", label: "Nouvelle fenêtre", icon: "dock", shortcut: cmd(Key::N), enabled: always, run: |app, _| app.new_window = Some(app.new_target()) },
     Action { category: "Fichier", label: "Nouvel onglet", icon: "dock", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::T)), enabled: always, run: |app, _| app.open_in_new_tab(app.new_target()) },
     Action { category: "Fichier", label: "Nouveau dossier", icon: "folder-plus", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::N)), enabled: always, run: |app, _| app.new_folder() },
+    Action { category: "Fichier", label: "Nouvelle note", icon: "document", shortcut: None, enabled: always, run: |app, _| app.new_note() },
     Action { category: "Fichier", label: "Regrouper dans un dossier", icon: "group", shortcut: Some(KeyboardShortcut::new(GROUP_MODIFIERS, Key::N)), enabled: can_group, run: |app, _| app.group_selection() },
     Action { category: "Fichier", label: "Renommer", icon: "rename", shortcut: Some(KeyboardShortcut::new(Modifiers::NONE, Key::F2)), enabled: one_selected, run: |app, _| {
         if let Some(p) = app.selected_paths().first() { app.start_rename(p.clone()); }
@@ -305,6 +306,15 @@ pub fn unique_folder(parent: &Path) -> PathBuf {
     unique_named(parent, "dossier sans titre")
 }
 
+/// "note sans titre.md", "note sans titre 2.md"... the first that does not exist in `parent`
+pub fn unique_note(parent: &Path) -> PathBuf {
+    let first = parent.join("note sans titre.md");
+    if !first.exists() {
+        return first;
+    }
+    (2..).map(|n| parent.join(format!("note sans titre {n}.md"))).find(|p| !p.exists()).unwrap()
+}
+
 /// `name`, `name 2`, `name 3`... the first that does not exist in `parent`
 pub fn unique_named(parent: &Path, name: &str) -> PathBuf {
     let base = parent.join(name);
@@ -317,6 +327,17 @@ pub fn unique_named(parent: &Path, name: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_note_never_takes_an_existing_name() {
+        let dir = std::env::temp_dir().join(format!("finder-rs-note-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = unique_note(&dir);
+        assert_eq!(first, dir.join("note sans titre.md"));
+        std::fs::write(&first, b"").unwrap();
+        assert_eq!(unique_note(&dir), dir.join("note sans titre 2.md"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_new_folder_never_takes_an_existing_name() {

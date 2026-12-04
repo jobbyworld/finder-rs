@@ -79,6 +79,7 @@ from pyegui import (
     link_pick,
     sanitize_note_name,
     note_body,
+    markdown_edit,
     body_with_front,
     code_editor,
     note_properties,
@@ -2944,6 +2945,7 @@ APP_STYLE = {
     "note_gap": 8,  # space under the Properties block
     "note_refresh": 1.5,  # seconds at least between two walks of the vault after the disk changed
     "note_embed_refresh": 1.0,  # seconds between two reads of the embedded files
+    "note_vues_height": 380.0,  # the height of a .vues embedded in a note
     "note_embed_depth": 5,  # how many notes can be embedded in one another
     "note_modes_gap": 8,  # space between the modes of a note (Vue, Édition, Source) and the views of the files, in the topbar
     "note_edit_gap": 6,  # space between the bar of the note (Rendu / Édition) and what follows
@@ -5871,6 +5873,35 @@ def note_conflict_bar(text):
     horizontal(choices)
 
 
+link_exists_memo = {"at": 0.0, "found": {}}
+
+
+def note_link_exists(name, source):
+    """does the note of a link [[name]] exist: asked of the database, then kept for note_refresh seconds (it is asked at
+    each frame for each link of the text)"""
+    if not name:
+        return True  # [[#Title]]: this note
+    now = time.monotonic()
+    if now - link_exists_memo["at"] >= app("note_refresh"):
+        link_exists_memo.update(at=now, found={})
+    key = (source, name)
+    found = link_exists_memo["found"]
+    if key not in found:
+        found[key] = tags.link(name, source) is not None
+    return found[key]
+
+
+def note_include_text(name):
+    """the text of the note an embed ![[name]] of the Édition mode shows (None: not found)"""
+    found = tags.link(name, reading.value)
+    if found is None:
+        return None
+    try:
+        return Path(found).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 def note_edit_body(text):
     """the multiline field of the body; what is typed is queued to be written, never written at once"""
     disk_body = note_norm(frontmatter_split(text)[1])
@@ -5884,11 +5915,24 @@ def note_edit_body(text):
         note["conflict"] = False
     note_conflict_bar(text)
 
-    def editor():
-        code_editor(body_edit, desired_width=float("inf"),
-                    desired_rows=max(6, int((available_height() - app("note_edit_rows_margin")) / app("note_edit_line_height"))))
-
-    scroll_area_vertical(editor)
+    path = reading.value
+    # egui-md edits the body as it is drawn: the links of the vault, the notes and the .vues it embeds
+    events = markdown_edit(
+        body_edit, id=f"note edit {path}", path=path,
+        exists_func=lambda name: note_link_exists(name, path),
+        include_func=note_include_text,
+        vues_func=lambda file, section: vues_draw(file, section, app("note_vues_height")),
+    )
+    for kind, target in events:
+        if kind == "wikilink":
+            name, _, section = target.partition("#")
+            found = Path(path) if not name else tags.link(name, path)
+            if found is None:
+                note_create_ask(name)
+            else:
+                open_target(found, section or None)
+        else:
+            follow_link(target)
     if body_edit.value != note["last"]:
         note["last"] = body_edit.value
         note_queue_body(body_edit.value)
@@ -6272,8 +6316,14 @@ views:
 """
 
 
-def vues_entry(path):
-    return vues_files.setdefault(str(path), {"vf": VuesFile(str(path)), "stat": None, "text": "", "version": None})
+def vues_entry(path, section=None):
+    """the state of a .vues; one more per view asked by an embed of a note (``![[x.vues#View]]``), which starts on it"""
+    key = str(path) if section is None else f"{path}#{section}"
+    entry = vues_files.get(key)
+    if entry is None:
+        vf = VuesFile(str(path))
+        entry = vues_files[key] = {"vf": vf, "stat": None, "text": "", "version": None, "section": section}
+    return entry
 
 
 def vues_roots(path, text):
@@ -6347,8 +6397,6 @@ def vues_config_write(path, edits):
 def vues_reader():
     """a .vues in the central view: its tabs, its toolbar and its view, drawn by the core"""
     path = reading.value
-    entry = vues_entry(path)
-    vf = entry["vf"]
     wanted = mode_request.pop("to", None)
     if wanted is not None:
         base_modes[path] = 1 if wanted == 1 else 0
@@ -6363,6 +6411,14 @@ def vues_reader():
         base_source_load(path)
         base_source_view(path)
         return
+    vues_draw(path)
+
+
+def vues_draw(path, section=None, height=None):
+    """the views of a .vues file drawn by the core, its edits applied. ``section``: the view an embed asks for (it is
+    chosen when the file is first read); ``height``: the room of an embed (None: all that is left)"""
+    entry = vues_entry(path, section)
+    vf = entry["vf"]
     try:
         stat = os.stat(path)
         key = (stat.st_mtime_ns, stat.st_size)
@@ -6370,6 +6426,14 @@ def vues_reader():
             text = note_read(path)
             if text is not None:
                 entry.update(stat=key, text=text)
+                wanted = entry.pop("section", None)
+                if wanted:  # the view named by the embed, once
+                    try:
+                        names = [v["name"].strip().lower() for v in vues_parse(text)["views"]]
+                        if wanted.strip().lower() in names:
+                            vf.view = names.index(wanted.strip().lower())
+                    except (ValueError, KeyError):
+                        pass
     except (OSError, UnicodeDecodeError) as error:
         colored_label(app("danger"), f"« {Path(path).name} » illisible : {error}")
         return
@@ -6398,7 +6462,7 @@ def vues_reader():
             dlog("sqlite", f"vues: {len(rows)} rows read, {vf.row_count} kept, {time.monotonic() - started:.3f} s")
         except (ValueError, sqlite3.Error) as error:
             dlog("sqlite", f"vues: {error}")  # a file that does not read: the view says why
-    events = vues_view(vf, text, id=f"vues {path}")
+    events = vues_view(vf, text, id=f"vues {path}#{section}" if section else f"vues {path}", **({} if height is None else {"max_height": height}))
     if events:
         dlog("vues", f"{Path(path).name}: {events}")
     edits = [e[1] for e in events if e[0] == "config"]
@@ -6531,7 +6595,8 @@ def reader():
     def body():  # note_body draws no scroll area of its own: the rendered note scrolls here
         note_clicks(note_body(
             index, shown, reading.value, id=f"reader {reading.value}",
-            max_depth=app("note_embed_depth"), refresh=app("note_embed_refresh"), open_links=True, **NOTE_BODY_TEXTS,
+            max_depth=app("note_embed_depth"), refresh=app("note_embed_refresh"), open_links=True,
+            vues_func=lambda path, section: vues_draw(path, section, app("note_vues_height")), **NOTE_BODY_TEXTS,
         ))
 
     scroll_area_vertical(body, persist_id=f"note scroll {reading.value}")
@@ -6949,6 +7014,27 @@ def open_in_new_window():
 def new_folder():
     target = unique(current() / "untitled folder")
     target.mkdir()
+    refresh(current())
+    select_path(target)
+    start_rename(target)
+
+
+def new_note():
+    """an empty markdown note in the current folder (never over a file), selected, its renaming starts"""
+    # "untitled note.md", "untitled note 2.md"... ; "x" never writes over a file made since the name was chosen
+    for n in range(1, 1000):
+        target = current() / ("untitled note.md" if n == 1 else f"untitled note {n}.md")
+        try:
+            with open(target, "x", encoding="utf-8"):
+                pass
+            break
+        except FileExistsError:
+            continue
+        except OSError as error:
+            print(f"new_note: {target}: {error}", file=sys.stderr)
+            return
+    else:
+        return
     refresh(current())
     select_path(target)
     start_rename(target)
@@ -7883,6 +7969,7 @@ ACTIONS = [
         lambda: True,
         new_folder,
     ),
+    ("Édition", "Nouvelle note", "document", None, lambda: True, new_note),
     (
         "Édition",
         "Supprimer définitivement",

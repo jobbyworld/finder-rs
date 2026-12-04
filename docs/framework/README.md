@@ -4,7 +4,7 @@ Generated from the docstrings by `scripts/gen_framework_docs.py`, do not edit by
 
 - [Application, window and context](app.md): 7 names
 - [Values that widgets edit](values.md): 8 names
-- [Text, links and markdown](text.md): 17 names
+- [Text, links and markdown](text.md): 18 names
 - [Buttons and input widgets](inputs.md): 41 names
 - [Notes and properties](notes.md): 16 names
 - [Layout, sizes and scrolling](layout.md): 45 names
