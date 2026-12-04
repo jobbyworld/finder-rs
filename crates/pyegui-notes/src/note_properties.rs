@@ -418,7 +418,7 @@ fn rename_bar(ui: &mut Ui, state: &mut NotePropertiesState, fm: &Frontmatter, o:
         let (enter, escape) = name_field(ui, &mut buffer, &o.name_hint, first);
         let to = buffer.trim().to_owned();
         let ok = ui.button("OK").clicked() || enter;
-        if escape || ui.button("×").clicked() {
+        if escape || pyegui_widgets::icons::close_button(ui).clicked() {
             done = true;
         } else if ok && !to.is_empty() && to != from {
             if fm.get(&to).is_some() {
@@ -463,7 +463,7 @@ fn add_bar(ui: &mut Ui, state: &mut NotePropertiesState, fm: &Frontmatter, types
         });
         let name = state.new_name.trim().to_owned();
         let add = ui.button(&o.add_label).clicked() || enter;
-        if escape || ui.button("×").clicked() {
+        if escape || pyegui_widgets::icons::close_button(ui).clicked() {
             cancel = true;
         } else if add && !name.is_empty() {
             if fm.get(&name).is_some() {

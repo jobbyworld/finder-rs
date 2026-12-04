@@ -331,7 +331,7 @@ fn sort_menu(ui: &mut Ui, i: &ToolbarInput, out: &mut ToolbarOutput) {
                 s.descending = !s.descending;
                 changed = true;
             }
-            if ui.small_button("×").on_hover_text(&i.texts.remove).clicked() {
+            if pyegui_widgets::icons::close_button(ui).on_hover_text(&i.texts.remove).clicked() {
                 remove = Some(n);
             }
         });
@@ -451,7 +451,7 @@ fn group_ui(ui: &mut Ui, f: &mut Filter, depth: usize, t: &BaseTexts, id: egui::
                 if r.lost_focus() {
                     done = true;
                 }
-                if ui.small_button("×").on_hover_text(&t.remove).clicked() {
+                if pyegui_widgets::icons::close_button(ui).on_hover_text(&t.remove).clicked() {
                     remove = Some(n);
                 }
                 if !s.trim().is_empty() {
@@ -463,7 +463,7 @@ fn group_ui(ui: &mut Ui, f: &mut Filter, depth: usize, t: &BaseTexts, id: egui::
             nested => {
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| {
-                        if ui.small_button("×").on_hover_text(&t.remove).clicked() {
+                        if pyegui_widgets::icons::close_button(ui).on_hover_text(&t.remove).clicked() {
                             remove = Some(n);
                         }
                     });
@@ -580,7 +580,7 @@ fn formulas_menu(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, preview: 
                         if ui.small_button(&t.cancel).clicked() {
                             cfg.confirm_formula = None;
                         }
-                    } else if ui.small_button("×").on_hover_text(&t.delete_formula).clicked() {
+                    } else if pyegui_widgets::icons::close_button(ui).on_hover_text(&t.delete_formula).clicked() {
                         cfg.confirm_formula = Some(name.clone());
                     }
                 });

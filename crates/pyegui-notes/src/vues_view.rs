@@ -246,7 +246,7 @@ fn target_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, t: &VuesTexts, out: 
     }
     for (i, r) in v.target.roots.iter().enumerate() {
         ui.horizontal(|ui| {
-            if ui.small_button("×").on_hover_text(&t.toolbar.remove).clicked() {
+            if pyegui_widgets::icons::close_button(ui).on_hover_text(&t.toolbar.remove).clicked() {
                 let mut roots = v.target.roots.clone();
                 roots.remove(i);
                 out.push(VuesEdit::SetRoots { roots });

@@ -688,7 +688,7 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
                             }
                         }
                     }
-                    if ui.small_button("×").on_hover_text("Retirer ce critère").clicked() {
+                    if pyegui_core::icons::close_button(ui).on_hover_text("Retirer ce critère").clicked() {
                         remove = Some(i);
                     }
                 });
