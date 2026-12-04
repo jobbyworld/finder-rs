@@ -522,7 +522,13 @@ impl NoteEditor {
     pub fn edit_source(&mut self, ui: &mut egui::Ui, text: &str, id: &str) {
         self.sync_with_disk(ui, text);
         let mut edit_text = std::mem::take(&mut self.edit_text);
+        // the front matter is part of the file: shown as it is (the Properties block edits it), above the body
+        let shown = self.shown(text);
+        let front = frontmatter::split(&shown).front.map(|f| format!("---\n{}---", f.trim_end_matches(['\r', '\n']).to_owned() + "\n"));
         egui::ScrollArea::both().id_salt(id.to_owned()).auto_shrink([false, false]).show(ui, |ui| {
+            if let Some(mut front) = front {
+                ui.add(egui::TextEdit::multiline(&mut front).code_editor().desired_width(f32::INFINITY).interactive(false));
+            }
             let size = ui.available_size();
             let rows = (size.y / ui.text_style_height(&egui::TextStyle::Monospace)).floor().max(4.0) as usize;
             ui.add_sized(
@@ -748,6 +754,21 @@ mod tests {
 
     fn set(key: &str, v: &str) -> NoteChange {
         NoteChange::Set { key: key.into(), value: Value::Text(v.into()) }
+    }
+
+    #[test]
+    fn a_note_without_properties_gets_its_front_matter_at_the_top() {
+        let d = dir("create");
+        let p = d.join("n.md");
+        std::fs::write(&p, "# T\n\ncorps\n").unwrap();
+        let mut e = NoteEditor::new(&p);
+        e.seen = true;
+        let mut text = "# T\n\ncorps\n".to_owned();
+        e.queue(vec![set("auteur", "moi")], &text);
+        assert_eq!(e.shown(&text), "---\nauteur: moi\n---\n# T\n\ncorps\n");
+        e.flush(false, Some(&mut text));
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "---\nauteur: moi\n---\n# T\n\ncorps\n");
+        assert_eq!(text, "---\nauteur: moi\n---\n# T\n\ncorps\n", "the viewer shows what was written");
     }
 
     #[test]
