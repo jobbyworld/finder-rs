@@ -375,6 +375,7 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
                     policies: markdown::Policies { table: TableFit::Reformat, code_wide: false, image_wide: false, mermaid_wide: false },
                     heading_numbers: crate::notes::heading_numbers(),
                     fold_sections: crate::notes::fold_sections(),
+                    floating_toc: crate::notes::floating_toc(),
                     fold_key: Some(path.to_string_lossy().into_owned()),
                     ..Default::default()
                 };

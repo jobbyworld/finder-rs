@@ -135,6 +135,7 @@ A click on a link follows it; the source of a link or of a block shows where the
 - `vues_func` (callable): ``f(path, section)`` draws the ``![[x.vues]]`` of the text in its box (``section``: the view after ``#``, or None)
 - `heading_numbers` (bool): number the headings (1, 1.1, 1.2, 2...) in the margin. The text is not changed. Default is False
 - `fold_sections` (bool): a chevron in the margin folds the section of a heading. Default is False
+- `floating_toc` (bool): a round button appears while the text is scrolled and opens the table of contents. Default is False
 - `fold_key` (str): where the folded sections are kept, by ``markdown_folds`` (default: ``path``)
 
 **Returns**
@@ -283,6 +284,7 @@ Shows markdown text: headings, lists, tables, quotes, code blocks, links and ima
 - `open_links` (bool): a click on a link opens it in the browser. False: it is only returned, so that the app opens it itself, e.g. a link to another markdown file. Default is True
 - `heading_numbers` (bool): number the headings (1, 1.1, 1.2, 2...) in the margin, by their place in the text. The text is not changed. Default is False
 - `fold_sections` (bool): a chevron in the margin folds the section of a heading (up to the next heading of the same or a higher level). Default is False
+- `floating_toc` (bool): a round button appears while the text is scrolled and opens the table of contents in a popup (the heading shown on the page is highlighted, a click goes to a heading). Needs ``scrollable``. Default is False
 - `fold_key` (str): where the folded sections of this text are kept between two frames, by ``markdown_folds`` (for example the path of the file). Without a key a section stays folded while the text is shown
 
 **Returns**

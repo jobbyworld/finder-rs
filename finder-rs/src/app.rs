@@ -224,6 +224,7 @@ struct Saved {
     /// their heading)
     heading_numbers: bool,
     fold_sections: bool,
+    floating_toc: bool,
     note_folds: std::collections::BTreeMap<String, Vec<usize>>,
 }
 
@@ -268,6 +269,7 @@ impl Default for Saved {
             sheet_name: None,
             heading_numbers: false,
             fold_sections: false,
+            floating_toc: false,
             note_folds: Default::default(),
         }
     }
@@ -641,6 +643,7 @@ impl FinderApp {
             .unwrap_or_default();
         crate::notes::set_heading_numbers(saved.heading_numbers);
         crate::notes::set_fold_sections(saved.fold_sections);
+        crate::notes::set_floating_toc(saved.floating_toc);
         pyegui_core::markdown::folds_restore(std::mem::take(&mut saved.note_folds));
         // FINDER_SHEET tries a sheet without choosing it in the panel
         if let Ok(name) = std::env::var("FINDER_SHEET") {
@@ -3838,6 +3841,7 @@ impl eframe::App for FinderApp {
             sheet_name: Some(self.sheet.clone()),
             heading_numbers: crate::notes::heading_numbers(),
             fold_sections: crate::notes::fold_sections(),
+            floating_toc: crate::notes::floating_toc(),
             note_folds: {
                 // the most recent notes only would be better; the biggest lists of a long life are cut
                 let mut folds = pyegui_core::markdown::folds_snapshot();

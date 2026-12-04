@@ -474,6 +474,8 @@ pub struct MarkdownOptions {
     pub heading_numbers: bool,
     /// a chevron in the margin folds the section of a heading
     pub fold_sections: bool,
+    /// a round button that opens the table of contents while the text is scrolled (only when `scrollable`)
+    pub floating_toc: bool,
     /// this text continues the numbering of the one drawn before it (a note cut in pieces by its embeds): give
     /// `numbering_end()` of the last one
     pub numbering_start: NumberingState,
@@ -496,6 +498,7 @@ impl Default for MarkdownOptions {
             policies: Policies { table: TableFit::Scroll, code_wide: false, image_wide: false, mermaid_wide: false },
             heading_numbers: false,
             fold_sections: false,
+            floating_toc: false,
             numbering_start: NumberingState::default(),
             fold_key: None,
         }
@@ -560,6 +563,7 @@ pub fn show(ui: &mut egui::Ui, text: &str, options: &MarkdownOptions) -> Option<
         editor.set_plain_link_click(true);
         editor.set_heading_numbers(options.heading_numbers);
         editor.set_fold_sections(options.fold_sections);
+        editor.set_floating_toc(options.floating_toc);
         editor.set_numbering_start(options.numbering_start.clone());
         if options.fold_sections {
             folds_before(editor, options.fold_key.as_deref(), options.numbering_start.count, &mut viewer.folds);
@@ -594,6 +598,7 @@ pub struct EditHooks {
     /// the headings are numbered in the margin, and their sections can be folded (kept under `fold_key`)
     pub heading_numbers: bool,
     pub fold_sections: bool,
+    pub floating_toc: bool,
     pub fold_key: Option<String>,
 }
 
@@ -676,6 +681,7 @@ pub fn edit(ui: &mut egui::Ui, id: &str, text: &mut String, doc_path: Option<&Pa
         }
         editor.set_heading_numbers(hooks.heading_numbers);
         editor.set_fold_sections(hooks.fold_sections);
+        editor.set_floating_toc(hooks.floating_toc);
         if hooks.fold_sections {
             folds_before(editor, hooks.fold_key.as_deref(), 0, &mut entry.folds);
         }

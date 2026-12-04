@@ -49,6 +49,15 @@ pub fn fold_sections() -> bool {
 pub fn set_heading_numbers(on: bool) {
     HEADING_NUMBERS.store(on, std::sync::atomic::Ordering::Relaxed);
 }
+/// A round button opens the table of contents while a note is scrolled in the editor
+static FLOATING_TOC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn floating_toc() -> bool {
+    FLOATING_TOC.load(std::sync::atomic::Ordering::Relaxed)
+}
+pub fn set_floating_toc(on: bool) {
+    FLOATING_TOC.store(on, std::sync::atomic::Ordering::Relaxed);
+}
 pub fn set_fold_sections(on: bool) {
     FOLD_SECTIONS.store(on, std::sync::atomic::Ordering::Relaxed);
 }
@@ -559,6 +568,7 @@ impl NoteEditor {
         }
         editor.set_heading_numbers(heading_numbers());
         editor.set_fold_sections(fold_sections());
+        editor.set_floating_toc(floating_toc());
         let fold_key = self.path.to_string_lossy().into_owned();
         if fold_sections() {
             pyegui_core::markdown::folds_before(editor, Some(&fold_key), 0, &mut self.folds);
