@@ -109,7 +109,7 @@ widgets.
 def row():
     label(name)
     if ui_contains_pointer():
-        small_button_clicked("✕")
+        small_button_clicked("×")
 horizontal(row)
 ```
 
