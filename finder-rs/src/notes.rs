@@ -35,6 +35,33 @@ const EDIT_GAP: f32 = 6.0;
 const DANGER: Color32 = Color32::from_rgb(0xdc, 0x3c, 0x3c);
 
 /// The types chosen for notes that are in no vault: kept in memory (`loose_types` of finder.py)
+/// The headings of the notes are numbered in the margin (`Affichage > Numéroter les titres`), kept between two runs
+static HEADING_NUMBERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The sections of the headings can be folded
+static FOLD_SECTIONS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn heading_numbers() -> bool {
+    HEADING_NUMBERS.load(std::sync::atomic::Ordering::Relaxed)
+}
+pub fn fold_sections() -> bool {
+    FOLD_SECTIONS.load(std::sync::atomic::Ordering::Relaxed)
+}
+pub fn set_heading_numbers(on: bool) {
+    HEADING_NUMBERS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+/// A round button opens the table of contents while a note is scrolled in the editor
+static FLOATING_TOC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn floating_toc() -> bool {
+    FLOATING_TOC.load(std::sync::atomic::Ordering::Relaxed)
+}
+pub fn set_floating_toc(on: bool) {
+    FLOATING_TOC.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn set_fold_sections(on: bool) {
+    FOLD_SECTIONS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 static LOOSE_TYPES: Mutex<Option<HashMap<String, PropType>>> = Mutex::new(None);
 
 /// What egui-md asks of the vault: does a note exist (the color of a link), the text of a note to embed
@@ -116,6 +143,8 @@ pub struct NoteEditor {
     suggest: HashMap<String, Vec<String>>,
     /// the note has had a text: a file that then reads empty is not written over
     seen: bool,
+    /// the folded sections the editor held at the last frame (see `markdown::folds_before`)
+    folds: Vec<usize>,
     message: Option<(String, Instant)>,
     /// the body typed and not written yet (one, the last)
     body: Option<String>,
@@ -131,6 +160,12 @@ pub struct NoteEditor {
     conflict: bool,
     /// the embeds resolved for the body drawn
     pub body_state: NoteBodyState,
+    /// the "Source" mode: the whole file as a text (LF), the text of the disk it started from, what was typed and
+    /// is not written yet, and whether the disk changed under it
+    src: Option<String>,
+    src_base: String,
+    src_pending: Option<String>,
+    src_conflict: bool,
 }
 
 fn norm(text: &str) -> String {
@@ -250,6 +285,7 @@ impl NoteEditor {
             vault,
             suggest,
             seen: false,
+            folds: Vec::new(),
             message: None,
             body: None,
             base: String::new(),
@@ -259,6 +295,10 @@ impl NoteEditor {
             md_text: String::new(),
             conflict: false,
             body_state: NoteBodyState::new(),
+            src: None,
+            src_base: String::new(),
+            src_pending: None,
+            src_conflict: false,
         }
     }
 
@@ -319,7 +359,10 @@ impl NoteEditor {
     /// they are dropped with a message. The body typed is written only when the body of the disk is still the one it
     /// was typed from; else the disk changed meanwhile: the person chooses, and when `last` the body goes to a file
     /// next to the note
-    fn flush(&mut self, last: bool, text: Option<&mut String>) {
+    fn flush(&mut self, last: bool, mut text: Option<&mut String>) {
+        if self.src_pending.is_some() {
+            self.flush_src(last, text.as_deref_mut());
+        }
         if self.pending.is_empty() && self.body.is_none() {
             return;
         }
@@ -424,7 +467,8 @@ impl NoteEditor {
     /// The pending changes are written once the debounce time has passed (a body that waits for the person to
     /// choose is not tried again)
     pub fn tick(&mut self, ctx: &egui::Context, dark: bool, text: &mut String) {
-        if self.pending.is_empty() && (self.body.is_none() || self.conflict) {
+        let src_waits = self.src_pending.is_some() && !self.src_conflict;
+        if !src_waits && self.pending.is_empty() && (self.body.is_none() || self.conflict) {
             return;
         }
         let wait = Duration::from_secs_f32(number("note_debounce", DEBOUNCE, dark));
@@ -444,6 +488,7 @@ impl NoteEditor {
     /// Enters the "Édition" mode: the body typed so far (if a change waits) or the one of the disk
     pub fn edit_start(&mut self, text: &str) {
         self.md = None;
+        self.src = None;
         if !self.conflict {
             self.base = norm(frontmatter::split(text).body); // a conflict keeps the base the typing started from
         }
@@ -455,6 +500,9 @@ impl NoteEditor {
     pub fn edit_stop(&mut self, text: &mut String) {
         self.md = None;
         self.flush(false, Some(text));
+        if self.src_pending.is_none() {
+            self.src = None;
+        }
     }
 
     /// the body typed: one change waits, the last one; none when it is back to what the disk has
@@ -466,10 +514,9 @@ impl NoteEditor {
         }
     }
 
-    /// The multiline field of the body; what is typed is queued to be written, never written at once. `text` is the
-    /// file as the disk has it
-    pub fn edit_body(&mut self, ui: &mut egui::Ui, text: &str, core: &Arc<Mutex<Core>>, opens: &mut Vec<OpenRequest>) {
-        let dark = ui.visuals().dark_mode;
+    /// The body typed is compared with the disk (a change made elsewhere is shown, or is a conflict) and the choice of a
+    /// conflict is offered
+    fn sync_with_disk(&mut self, ui: &mut egui::Ui, text: &str) {
         let disk_body = norm(frontmatter::split(text).body);
         let typed = self.edit_text != self.base;
         self.settle_conflict(text);
@@ -486,6 +533,114 @@ impl NoteEditor {
             self.conflict = false;
         }
         self.conflict_ui(ui, text);
+    }
+
+    /// The file as plain text in a code field (the "Source" mode): the front matter is part of it. What is typed is
+    /// written, after the debounce time, only if the disk still has the text the typing started from
+    pub fn edit_source(&mut self, ui: &mut egui::Ui, text: &str, id: &str) {
+        let disk = norm(text);
+        if self.src.is_none() {
+            self.src = Some(norm(&self.shown(text)));
+            self.src_base = disk.clone();
+            self.src_pending = None;
+            self.src_conflict = false;
+        }
+        if disk != self.src_base {
+            if self.src_pending.is_none() {
+                self.src = Some(disk.clone()); // changed elsewhere, nothing typed: the new text is shown
+                self.src_base = disk.clone();
+            } else if self.src_pending.as_deref() != Some(disk.as_str()) {
+                self.src_conflict = true; // neither is lost
+            }
+        } else if self.src_pending.is_none() {
+            self.src_conflict = false;
+        }
+        if self.src_conflict {
+            ui.horizontal(|ui| {
+                ui.colored_label(DANGER, "Le fichier a changé sur le disque pendant la saisie");
+                if ui.button("Écraser avec ma saisie").clicked() {
+                    self.src_base = disk.clone();
+                    self.src_conflict = false;
+                    self.since = Instant::now();
+                }
+                if ui.button("Recharger le fichier").clicked() {
+                    self.src = Some(disk.clone());
+                    self.src_base = disk.clone();
+                    self.src_pending = None;
+                    self.src_conflict = false;
+                }
+            });
+        }
+        let mut buffer = self.src.take().unwrap_or_default();
+        let before = buffer.clone();
+        egui::ScrollArea::both().id_salt(id.to_owned()).auto_shrink([false, false]).show(ui, |ui| {
+            let size = ui.available_size();
+            let rows = (size.y / ui.text_style_height(&egui::TextStyle::Monospace)).floor().max(4.0) as usize;
+            ui.add_sized(
+                [size.x, size.y],
+                egui::TextEdit::multiline(&mut buffer).code_editor().desired_width(f32::INFINITY).desired_rows(rows).lock_focus(true),
+            );
+        });
+        if buffer != before {
+            self.src_pending = if buffer != self.src_base { Some(buffer.clone()) } else { None };
+            self.since = Instant::now();
+        }
+        self.src = Some(buffer);
+    }
+
+    /// Writes the file typed in the "Source" mode, if the disk is still what the typing started from
+    fn flush_src(&mut self, last: bool, text: Option<&mut String>) {
+        let Some(typed) = self.src_pending.clone() else { return };
+        let name = self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let problem = match read_twice(&self.path) {
+            Err(error) => error.to_string(),
+            Ok(None) => "le fichier change pendant la lecture".to_owned(),
+            Ok(Some(disk)) => {
+                let plain = norm(&disk);
+                if plain == typed {
+                    self.src_base = plain;
+                    self.src_pending = None;
+                    self.src_conflict = false;
+                    return;
+                }
+                if plain != self.src_base {
+                    self.src_conflict = true;
+                    if last {
+                        self.aside(&typed);
+                        self.src_pending = None;
+                    }
+                    return;
+                }
+                let new = if disk.contains("\r\n") { typed.replace('\n', "\r\n") } else { typed.clone() };
+                match write_atomic(&self.path, &new) {
+                    Ok(()) => {
+                        self.src_base = typed;
+                        self.src_pending = None;
+                        self.src_conflict = false;
+                        if let Some(text) = text {
+                            *text = new;
+                        }
+                        return;
+                    }
+                    Err(error) => error.to_string(),
+                }
+            }
+        };
+        if last {
+            self.aside(&typed);
+            self.src_pending = None;
+            self.say(format!("Modifications de « {name} » perdues : {problem}"));
+        } else {
+            self.since = Instant::now() + Duration::from_secs(3);
+            self.say(format!("Enregistrement de « {name} » reporté : {problem}"));
+        }
+    }
+
+    /// The multiline field of the body; what is typed is queued to be written, never written at once. `text` is the
+    /// file as the disk has it
+    pub fn edit_body(&mut self, ui: &mut egui::Ui, text: &str, core: &Arc<Mutex<Core>>, opens: &mut Vec<OpenRequest>) {
+        let dark = ui.visuals().dark_mode;
+        self.sync_with_disk(ui, text);
         // the body is edited by egui-md; the text it gives back goes through the same guarded queue
         if self.md.is_none() {
             let mut editor = egui_md::MarkdownEditor::new(&self.edit_text);
@@ -508,7 +663,17 @@ impl NoteEditor {
             editor.set_markdown(&self.edit_text);
             self.md_text = self.edit_text.clone();
         }
+        editor.set_heading_numbers(heading_numbers());
+        editor.set_fold_sections(fold_sections());
+        editor.set_floating_toc(floating_toc());
+        let fold_key = self.path.to_string_lossy().into_owned();
+        if fold_sections() {
+            pyegui_core::markdown::folds_before(editor, Some(&fold_key), 0, &mut self.folds);
+        }
         let out = editor.show(ui);
+        if fold_sections() {
+            pyegui_core::markdown::folds_after(editor, Some(&fold_key), 0, &mut self.folds);
+        }
         if let Some(link) = out.wikilink_clicked {
             opens.push(open_request(&self.path, core, dark, &link));
         }
@@ -522,7 +687,7 @@ impl NoteEditor {
                 let path = path.or_else(|| file.is_empty().then(|| self.path.clone()));
                 opens.push(OpenRequest { path, name: file, heading, block: None });
             } else {
-                ui.ctx().open_url(egui::OpenUrl::new_tab(&url));
+                pyegui_core::links::open_link(ui.ctx(), &url);
             }
         }
         if out.changed {
@@ -599,6 +764,16 @@ impl NoteEditor {
         number("note_edit_gap", EDIT_GAP, dark)
     }
 
+    /// The text to draw when the block of the properties is not shown (the Rendu mode): what waits is still written
+    pub fn show_without_properties(&mut self, ctx: &egui::Context, text: &mut String) -> String {
+        let dark = ctx.global_style().visuals.dark_mode;
+        self.tick(ctx, dark, text);
+        if !text.trim().is_empty() {
+            self.seen = true;
+        }
+        self.shown(text)
+    }
+
     /// Draws the block of the properties above the body and returns the text to draw (the whole file, with what waits to
     /// be written)
     pub fn show(&mut self, ui: &mut egui::Ui, text: &mut String) -> String {
@@ -627,6 +802,12 @@ impl NoteEditor {
         options.datetime_hint = "jj/mm/aaaa hh:mm".to_owned();
         options.list_hint = "Ajouter…".to_owned();
         let fm = frontmatter::read(&shown);
+        let unclosed = shown.starts_with("---") && frontmatter::split(&shown).front.is_none();
+        if unclosed || fm.error.is_some() {
+            let why = if unclosed { "le front matter n'est pas fermé (--- manquant)".to_owned() } else { fm.error.clone().unwrap_or_default() };
+            let color = sheets::color("danger", dark).unwrap_or(DANGER);
+            ui.colored_label(color, format!("Front matter non valide : {why}. Corrigez-le dans le mode Source."));
+        }
         let changes = note_properties::note_properties(ui, &mut self.state, &fm, &self.types, &options);
         let mut shown = shown;
         if !changes.is_empty() {
@@ -670,6 +851,21 @@ mod tests {
 
     fn set(key: &str, v: &str) -> NoteChange {
         NoteChange::Set { key: key.into(), value: Value::Text(v.into()) }
+    }
+
+    #[test]
+    fn a_note_without_properties_gets_its_front_matter_at_the_top() {
+        let d = dir("create");
+        let p = d.join("n.md");
+        std::fs::write(&p, "# T\n\ncorps\n").unwrap();
+        let mut e = NoteEditor::new(&p);
+        e.seen = true;
+        let mut text = "# T\n\ncorps\n".to_owned();
+        e.queue(vec![set("auteur", "moi")], &text);
+        assert_eq!(e.shown(&text), "---\nauteur: moi\n---\n# T\n\ncorps\n");
+        e.flush(false, Some(&mut text));
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "---\nauteur: moi\n---\n# T\n\ncorps\n");
+        assert_eq!(text, "---\nauteur: moi\n---\n# T\n\ncorps\n", "the viewer shows what was written");
     }
 
     #[test]

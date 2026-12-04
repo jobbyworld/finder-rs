@@ -595,7 +595,8 @@ fn editor(ui: &mut Ui, state: &mut PropertySetState, p: &Property, o: &PropertyS
             };
             let cal_room = if p.kind == Kind::Date { 24.0 } else { 0.0 };
             let edit = if cal_room > 0.0 { edit.desired_width(width - unit_room - cal_room) } else { edit };
-            let response = ui.add_enabled(p.editable(), edit.hint_text(RichText::new(hint).italics()).frame(egui::Frame::NONE));
+            // a margin on the left: the cursor of an empty field is at the edge of the cell and would be clipped there
+            let response = ui.add_enabled(p.editable(), edit.hint_text(RichText::new(hint).italics()).frame(egui::Frame::NONE).margin(egui::Margin::symmetric(3, 0)));
             let field_rect = response.rect;
             if response.has_focus() {
                 ui.painter().rect_stroke(response.rect.expand(2.0), pyegui_style::style::fit_radius(ui.visuals(), 3.0), Stroke::new(1.0, ui.visuals().selection.stroke.color), egui::StrokeKind::Inside);

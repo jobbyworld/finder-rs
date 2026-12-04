@@ -1159,7 +1159,7 @@ dependencies = [
 [[package]]
 name = "egui-md"
 version = "0.1.0"
-source = "git+https://github.com/jobbyworld/egui-md?rev=77db802c1f12e78fa1313e2400a1e5f790e57f11#77db802c1f12e78fa1313e2400a1e5f790e57f11"
+source = "git+https://github.com/jobbyworld/egui-md?rev=22bb840ec5397809357e979fd920e0b2f277aff1#22bb840ec5397809357e979fd920e0b2f277aff1"
 dependencies = [
  "egui",
  "egui_extras",
@@ -2894,7 +2894,7 @@ dependencies = [
 [[package]]
 name = "md-core"
 version = "0.1.0"
-source = "git+https://github.com/jobbyworld/egui-md?rev=77db802c1f12e78fa1313e2400a1e5f790e57f11#77db802c1f12e78fa1313e2400a1e5f790e57f11"
+source = "git+https://github.com/jobbyworld/egui-md?rev=22bb840ec5397809357e979fd920e0b2f277aff1#22bb840ec5397809357e979fd920e0b2f277aff1"
 dependencies = [
  "pulldown-cmark",
 ]
@@ -4209,6 +4209,7 @@ dependencies = [
  "serde_json",
  "window-vibrancy",
  "windows",
+ "windows-core",
  "windows-sys 0.61.2",
 ]
 
@@ -4255,6 +4256,7 @@ version = "0.7.0"
 dependencies = [
  "chrono",
  "egui",
+ "image",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",

@@ -220,6 +220,14 @@ struct Saved {
     index_ignore: crate::indexignore::IgnoreRules,
     /// the style sheet (a name of `examples/style_sheets`, "" for none; nothing saved: `finder`)
     sheet_name: Option<String>,
+    /// the headings of the notes are numbered, their sections can be folded, and the sections folded by note (the rank of
+    /// their heading)
+    heading_numbers: bool,
+    fold_sections: bool,
+    floating_toc: bool,
+    /// the bar of tabs is shown for a dock that holds one folder only
+    always_show_tabs: bool,
+    note_folds: std::collections::BTreeMap<String, Vec<usize>>,
 }
 
 impl Default for Saved {
@@ -261,6 +269,11 @@ impl Default for Saved {
             closed_sections: Vec::new(),
             index_ignore: Default::default(),
             sheet_name: None,
+            heading_numbers: false,
+            fold_sections: false,
+            floating_toc: false,
+            always_show_tabs: false,
+            note_folds: Default::default(),
         }
     }
 }
@@ -426,6 +439,16 @@ pub struct FinderApp {
     next_tab: u64,
     /// a folder asked to open in a new tab while the dock was drawn (the dock is taken out then)
     new_tab: Option<PathBuf>,
+    /// the tab of folder that has the focus: the last one clicked (its tab or its content). Its number, `None` before
+    /// the first click. The toolbar and the actions follow it when several tabs are shown at once (a split)
+    focus_tab: Option<u64>,
+    /// the tab whose folder or file is the context of the window: the toolbar, the breadcrumb and the panes of the dock
+    /// (Aperçu, Propriétés...) read it. It is the focused tab, and what a central pane draws is put back after it
+    active_tab: u64,
+    /// the widget that had the keyboard focus in each tab (an editor, a field), given back when the tab is shown again
+    tab_focus: std::collections::HashMap<u64, egui::Id>,
+    /// the tabs drawn in the last frame and in this one: a tab that was not shown gets its focus back
+    tabs_drawn: (std::collections::HashSet<u64>, std::collections::HashSet<u64>),
     preview_pdf: Option<(PathBuf, pyegui_core::pdf_view::PdfDocument)>,
 }
 
@@ -601,6 +624,50 @@ impl FinderApp {
         self.parked_tabs.remove(&id);
     }
 
+    /// The tab `n` has the focus (a click on its tab or in its content)
+    pub fn focus_tab(&mut self, n: u64) {
+        if self.focus_tab != Some(n) {
+            self.focus_tab = Some(n);
+            self.active_tab = n;
+        }
+    }
+
+    /// The state of the window is the one of the active tab again (a central pane put its own in the fields of the app)
+    pub fn restore_active_tab(&mut self) {
+        self.swap_tab(self.active_tab);
+    }
+
+    /// What the tab `n` does with the keyboard focus while its content is drawn by `draw`: the widget that had it is given
+    /// back when the tab comes back (a tab hidden draws nothing, so egui forgets its focus), and what takes it is kept
+    pub fn with_tab_focus(&mut self, ctx: &egui::Context, n: u64, rect: egui::Rect, draw: impl FnOnce(&mut Self)) {
+        let was_drawn = self.tabs_drawn.0.contains(&n);
+        self.tabs_drawn.1.insert(n);
+        let before = ctx.memory(|m| m.focused());
+        if !was_drawn && self.focus_tab == Some(n) && before.is_none() {
+            if let Some(id) = self.tab_focus.get(&n).copied() {
+                ctx.memory_mut(|m| m.request_focus(id));
+            }
+        }
+        let before = ctx.memory(|m| m.focused());
+        draw(self);
+        // a press inside the pane makes it the tab that has the focus, even on an empty place
+        let pressed = ctx.input(|i| i.pointer.any_pressed()) && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| rect.contains(p));
+        if pressed {
+            self.focus_tab(n);
+            ctx.request_repaint();
+        }
+        let after = ctx.memory(|m| m.focused());
+        if after.is_some() && after != before {
+            self.tab_focus.insert(n, after.unwrap());
+            self.focus_tab(n);
+        }
+    }
+
+    /// The frame starts: the tabs drawn in the last one are known
+    pub fn begin_tabs_frame(&mut self) {
+        self.tabs_drawn.0 = std::mem::take(&mut self.tabs_drawn.1);
+    }
+
     /// The tab shows a file (in the viewer) and not its folder
     pub fn tab_has_file(&self, id: u64) -> bool {
         if id == self.current_tab {
@@ -631,6 +698,11 @@ impl FinderApp {
             .and_then(|s| s.get_string(STATE_KEY))
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
+        crate::notes::set_heading_numbers(saved.heading_numbers);
+        crate::notes::set_fold_sections(saved.fold_sections);
+        crate::notes::set_floating_toc(saved.floating_toc);
+        dock::set_always_show_tabs(saved.always_show_tabs);
+        pyegui_core::markdown::folds_restore(std::mem::take(&mut saved.note_folds));
         // FINDER_SHEET tries a sheet without choosing it in the panel
         if let Ok(name) = std::env::var("FINDER_SHEET") {
             saved.sheet_name = Some(name);
@@ -828,6 +900,10 @@ impl FinderApp {
             current_tab: 0,
             next_tab: 1,
             new_tab: None,
+            focus_tab: None,
+            active_tab: 0,
+            tab_focus: Default::default(),
+            tabs_drawn: Default::default(),
             preview_pdf: None,
         };
         app.apply_theme(ctx);
@@ -1314,8 +1390,10 @@ impl FinderApp {
 
     /// What a click on a link or on the title of a box of a note asks: the file opens (a note, a source, an image, a
     /// PDF) and the step goes into the history, the missing note is offered to be created
-    fn open_request(&mut self, request: OpenRequest) {
+    fn open_request(&mut self, request: OpenRequest, new_tab: bool) {
         match request.path {
+            // ⌘ held: the link, or the item of a view, opens in a new tab (a file or a folder)
+            Some(path) if new_tab && path.exists() => self.open_in_new_tab(path),
             Some(path) => self.follow(&path),
             None => self.ask_create(&request.name),
         }
@@ -2370,8 +2448,9 @@ impl FinderApp {
             if !shown.close {
                 self.viewer = Some(viewer);
             }
+            let new_tab = ui.input(|i| i.modifiers.command);
             for request in shown.opens {
-                self.open_request(request);
+                self.open_request(request, new_tab);
             }
             return;
         }
@@ -2670,6 +2749,12 @@ impl FinderApp {
             add("blue", "Dossiers bleus", "Général", Kind::Bool, if self.blue_folders { "1" } else { "0" }.to_owned(), "Les dossiers de Windows dans le bleu du Finder, pas dans le jaune de l'Explorateur");
         }
         add("terminal.show", "Afficher le terminal", "Général", Kind::Bool, if self.show_terminal { "1" } else { "0" }.to_owned(), "");
+        // the notes (markdown): kept between two runs
+        let on = |b: bool| if b { "1" } else { "0" }.to_owned();
+        add("notes.numbers", "Numéroter les titres", "Notes", Kind::Bool, on(crate::notes::heading_numbers()), "Les numéros (1, 1.1, 1.2...) sont dans la marge, le texte de la note n'est pas modifié");
+        add("notes.fold", "Sections repliables", "Notes", Kind::Bool, on(crate::notes::fold_sections()), "Un chevron dans la marge replie la section d'un titre");
+        add("dock.tabs", "Barre d'onglets toujours visible", "Général", Kind::Bool, on(dock::always_show_tabs()), "Montre la barre d'onglets même pour un seul dossier ou fichier, pour le repérer et le glisser vers une division");
+        add("notes.toc", "Sommaire flottant", "Notes", Kind::Bool, on(crate::notes::floating_toc()), "Une pastille ronde apparaît quand on défile et ouvre la table des matières");
         // the style sheets (tokens of both themes and the look of the app, see examples/style_sheets)
         let sheets = crate::sheets::names();
         if !sheets.is_empty() {
@@ -3082,6 +3167,10 @@ impl FinderApp {
             "save.name" => self.save_name = value.clone(),
             "save.go" => self.save_to_sheet(&ctx, dark),
             "terminal.show" => self.show_terminal = value == "1",
+            "notes.numbers" => crate::notes::set_heading_numbers(value == "1"),
+            "notes.fold" => crate::notes::set_fold_sections(value == "1"),
+            "dock.tabs" => dock::set_always_show_tabs(value == "1"),
+            "notes.toc" => crate::notes::set_floating_toc(value == "1"),
             "terminal.opacity" => self.terminal_opacity = (number() / 100.0).clamp(0.0, 1.0) as f32,
             "font.ui" | "font.terminal" => {
                 let installed = installed_fonts();
@@ -3825,6 +3914,18 @@ impl eframe::App for FinderApp {
             closed_sections: self.closed_sections.iter().cloned().collect(),
             index_ignore: self.index_ignore.clone(),
             sheet_name: Some(self.sheet.clone()),
+            heading_numbers: crate::notes::heading_numbers(),
+            fold_sections: crate::notes::fold_sections(),
+            floating_toc: crate::notes::floating_toc(),
+            always_show_tabs: dock::always_show_tabs(),
+            note_folds: {
+                // the most recent notes only would be better; the biggest lists of a long life are cut
+                let mut folds = pyegui_core::markdown::folds_snapshot();
+                while folds.len() > 300 {
+                    folds.pop_first();
+                }
+                folds
+            },
         };
         if let Ok(json) = serde_json::to_string(&saved) {
             storage.set_string(STATE_KEY, json);
@@ -4063,11 +4164,14 @@ impl FinderApp {
             self.make_new_tab(folder);
         }
         // the tab of folder shown is the one of the toolbar
-        let shown = self.dock.as_ref().and_then(|tree| tree.active_tiles().into_iter().find_map(|id| match tree.tiles.get(id) {
+        let active: Vec<u64> = self.dock.as_ref().map(|tree| tree.active_tiles().into_iter().filter_map(|id| match tree.tiles.get(id) {
             Some(egui_tiles::Tile::Pane(Pane::Central(n))) => Some(*n),
             _ => None,
-        }));
+        }).collect()).unwrap_or_default();
+        // with several tabs shown at once the one that has the focus is the one of the toolbar
+        let shown = self.focus_tab.filter(|n| active.contains(n)).or_else(|| active.first().copied());
         if let Some(n) = shown {
+            self.active_tab = n;
             self.swap_tab(n);
         }
         let before = self.show_sidebar;

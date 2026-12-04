@@ -325,11 +325,13 @@ fn run(store: &TagStore, q: &vues_query::Query, ctx: &Ctx) -> Result<Vec<RowData
 
 /// Draws the `.vues` and applies what the person changed. The opened paths go to `opens`
 pub fn show(b: &mut VuesBody, ui: &mut egui::Ui, opens: &mut Vec<OpenRequest>) {
-    show_in(b, ui, opens, None)
+    show_in(b, ui, opens, None, None)
 }
 
 /// `show` with a height for the view (`None`: what is left of the ui), for a `.vues` embedded in a note
-fn show_in(b: &mut VuesBody, ui: &mut egui::Ui, opens: &mut Vec<OpenRequest>, height: Option<f32>) {
+/// `embedded`: the block is drawn in a note, and says whether it has the focus (the controls show only then, and a table
+/// with no row is an empty page); None in the viewer
+fn show_in(b: &mut VuesBody, ui: &mut egui::Ui, opens: &mut Vec<OpenRequest>, height: Option<f32>, embedded: Option<bool>) {
     if b.mode == NoteMode::Source && b.source.is_none() {
         b.source = Source::open(&b.path);
     }
@@ -364,6 +366,8 @@ fn show_in(b: &mut VuesBody, ui: &mut egui::Ui, opens: &mut Vec<OpenRequest>, he
         max_height: Some(height.unwrap_or_else(|| ui.available_height())),
         texts: &b.texts,
         errors: &built.errors,
+        controls: embedded.unwrap_or(true),
+        empty_page: embedded.is_some(),
     };
     let out = vues_view(ui, &mut b.state, &input);
     if let Some(s) = &out.selection {
@@ -530,7 +534,14 @@ pub fn show_embedded(ui: &mut egui::Ui, path: &Path, section: Option<&str>) {
     });
     body.reload_if_changed();
     let mut opens = Vec::new();
-    show_in(&mut body, ui, &mut opens, Some(EMBED_HEIGHT));
+    // the block has the focus once it is clicked, until a click elsewhere: the controls show only then
+    let focus_id = ui.id().with(("vues-embed-focus", &key));
+    let (last_rect, mut focused): (Option<egui::Rect>, bool) = ui.ctx().data(|d| d.get_temp(focus_id)).unwrap_or((None, false));
+    if let (Some(rect), Some(pos)) = (last_rect, ui.ctx().input(|i| i.pointer.press_origin().filter(|_| i.pointer.any_pressed()))) {
+        focused = rect.contains(pos);
+    }
+    let scope = ui.scope(|ui| show_in(&mut body, ui, &mut opens, Some(EMBED_HEIGHT), Some(focused)));
+    ui.ctx().data_mut(|d| d.insert_temp(focus_id, (Some(scope.response.rect), focused)));
     let written = std::mem::take(&mut body.written);
     PENDING.with(|p| {
         let mut p = p.borrow_mut();

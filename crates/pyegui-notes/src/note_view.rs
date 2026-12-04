@@ -131,6 +131,11 @@ struct Ctx<'a> {
     out: NoteBodyOutput,
     /// the open asked by a double click on a box: the innermost box that has it
     double: Option<OpenRequest>,
+    /// where the numbering of the headings is: the pieces of text of the note itself (not the embedded notes) go on
+    /// with one numbering, whatever is embedded between them
+    numbering: markdown::NumberingState,
+    /// the chunks drawn are those of an embedded note: no numbers, no chevrons (they belong to the note itself)
+    nested: bool,
 }
 
 fn open_note(path: &Path, anchor: &Target) -> OpenRequest {
@@ -178,7 +183,18 @@ fn draw_markdown(ui: &mut Ui, cx: &mut Ctx, text: &str, from: &Path, index: &dyn
     let mut options = cx.o.markdown.clone();
     // a link `[[...]]` is not a url for the system: the click is read here
     options.open_links = false;
-    let Some(url) = markdown::show(ui, &linked, &options) else { return };
+    if cx.nested {
+        options.heading_numbers = false;
+        options.fold_sections = false;
+        options.floating_toc = false;
+    } else {
+        options.numbering_start = cx.numbering.clone();
+    }
+    let shown = markdown::show(ui, &linked, &options);
+    if !cx.nested {
+        cx.numbering = markdown::numbering_end();
+    }
+    let Some(url) = shown else { return };
     match embed::wiki_target(&url) {
         Some(t) => {
             let path = if t.name.is_empty() { Some(from.to_owned()) } else { index.resolve(&t.name, Some(from)) };
@@ -195,7 +211,7 @@ fn draw_markdown(ui: &mut Ui, cx: &mut Ctx, text: &str, from: &Path, index: &dyn
         None => {
             // one rule: the core opens the url (`open_links`) OR gives it to the app in `urls`, never both
             if cx.o.markdown.open_links {
-                ui.ctx().open_url(egui::OpenUrl::new_tab(&url));
+                pyegui_style::links::open_link(ui.ctx(), &url);
             } else {
                 cx.out.urls.push(url);
             }
@@ -208,7 +224,11 @@ fn draw_chunks(ui: &mut Ui, cx: &mut Ctx, chunks: &[Chunk], from: &Path, index: 
         ui.push_id(n, |ui| match chunk {
             Chunk::Markdown(text) => draw_markdown(ui, cx, text, from, index),
             Chunk::Note { target, path, title, chunks } => {
-                framed(ui, cx, title, open_note(path, target), |ui, cx| draw_chunks(ui, cx, chunks, path, index));
+                framed(ui, cx, title, open_note(path, target), |ui, cx| {
+                    let outer = std::mem::replace(&mut cx.nested, true);
+                    draw_chunks(ui, cx, chunks, path, index);
+                    cx.nested = outer;
+                });
             }
             Chunk::Image { path, width, height, alt } => {
                 egui_extras::install_image_loaders(ui.ctx());
@@ -216,7 +236,11 @@ fn draw_chunks(ui: &mut Ui, cx: &mut Ctx, chunks: &[Chunk], from: &Path, index: 
                 image = match (width, height) {
                     (Some(w), Some(h)) => image.fit_to_exact_size(egui::vec2(*w as f32, *h as f32)),
                     (Some(w), None) => image.fit_to_exact_size(egui::vec2(*w as f32, 100_000.0)),
-                    _ => image.max_width(ui.available_width()),
+                    // the height is not bounded: the default size of an image is the room left in
+                    // the ui, which is 0 high below the first screen, and an svg of 0x0 fails
+                    // no size asked: the natural size (an SVG at the size it declares, not stretched to the column), at
+                    // most the column wide; the height is bounded by a large number, not by what is left of the ui
+                    _ => image.fit_to_original_size(1.0).max_size(egui::vec2(ui.available_width(), 100_000.0)),
                 };
                 let response = ui.add(image);
                 let response = match alt {
@@ -237,11 +261,28 @@ fn draw_chunks(ui: &mut Ui, cx: &mut Ctx, chunks: &[Chunk], from: &Path, index: 
                     Some(s) => format!("{}: {} › {}", cx.o.vues_label, name, s),
                     None => format!("{}: {}", cx.o.vues_label, name),
                 };
-                framed(ui, cx, &title, open_file(path), |ui, cx| {
-                    if let Some(render) = &cx.o.vues_renderer {
-                        render(ui, path, section.as_deref());
+                // the same column as the text: the `max_width` of the markdown options, placed by its `align`
+                let (avail, align) = (ui.available_width(), cx.o.markdown.align.clamp(0.0, 1.0));
+                let column = cx.o.markdown.max_width.filter(|w| *w < avail);
+                let mut draw = |ui: &mut Ui, cx: &mut Ctx| {
+                    framed(ui, cx, &title, open_file(path), |ui, cx| {
+                        if let Some(render) = &cx.o.vues_renderer {
+                            render(ui, path, section.as_deref());
+                        }
+                    });
+                };
+                match column {
+                    Some(w) => {
+                        ui.horizontal_top(|ui| {
+                            ui.add_space((avail - w) * align);
+                            ui.vertical(|ui| {
+                                ui.set_width(w);
+                                draw(ui, cx);
+                            });
+                        });
                     }
-                });
+                    None => draw(ui, cx),
+                }
             }
             Chunk::Circular { name } => notice(ui, name, &cx.o.circular_text),
             Chunk::Missing { name } => notice(ui, name, &cx.o.missing_text),
@@ -267,7 +308,7 @@ pub fn note_body(ui: &mut Ui, state: &mut NoteBodyState, text: &str, path: &Path
         state.at = Some(Instant::now());
     }
     ui.ctx().request_repaint_after(o.refresh);
-    let mut cx = Ctx { o, out: NoteBodyOutput::default(), double: None };
+    let mut cx = Ctx { o, out: NoteBodyOutput::default(), double: None, numbering: Default::default(), nested: false };
     ui.push_id(("pyegui-note-body", &o.id), |ui| draw_chunks(ui, &mut cx, &state.chunks, path, index));
     if let Some(open) = cx.double.take() {
         if !cx.out.opens.contains(&open) {

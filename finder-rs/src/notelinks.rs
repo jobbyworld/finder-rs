@@ -70,6 +70,21 @@ fn query(conn: &Connection, name: &str) -> Vec<PathBuf> {
     }
 }
 
+/// The file `name` (a path from the folder of the note, with or without `.md`), when it exists on the disk
+fn next_to(name: &str, from: Option<&Path>) -> Option<PathBuf> {
+    let dir = from?.parent()?;
+    let name = name.trim().trim_start_matches("./");
+    if name.is_empty() || name.starts_with('/') || name.split('/').any(|p| p == "..") {
+        return None;
+    }
+    let plain = dir.join(name);
+    if plain.is_file() {
+        return Some(plain);
+    }
+    let md = dir.join(format!("{name}.md"));
+    md.is_file().then_some(md)
+}
+
 impl LinkIndex for SqlIndex<'_> {
     fn resolve(&self, name: &str, from: Option<&Path>) -> Option<PathBuf> {
         let mut guard = self.memo.lock().unwrap_or_else(|e| e.into_inner());
@@ -83,6 +98,9 @@ impl LinkIndex for SqlIndex<'_> {
             // what the database found, filtered and ranked by the rules of the core (case, accents, folders)
             embed::nearest(embed::candidates(all.iter(), name), from)
         });
+        // a file the database does not know yet (a folder not visited) is still found next to the note, as the Édition
+        // mode does: the two modes agree on what a link points at
+        let found = found.or_else(|| next_to(name, from));
         memo.answers.insert(key, found.clone());
         found
     }

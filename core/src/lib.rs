@@ -7,6 +7,7 @@
 pub use pyegui_style::context_style;
 pub use pyegui_style::debuglog;
 pub use pyegui_style::grid_style;
+pub use pyegui_style::links;
 pub use pyegui_style::popup_style;
 pub use pyegui_style::settings;
 pub use pyegui_style::style;

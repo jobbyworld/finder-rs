@@ -409,7 +409,7 @@ pub(crate) unsafe fn vues_view(py: Python<'_>, vf: &Bound<'_, VuesFile>, text: &
             &fallback
         }
     };
-    let input = VuesViewInput { text, rows: &f.rows, total: f.total, ev, defs: &f.defs, tags: &f.tags, version: f.version, now, editable, id: &id, max_height, texts: &texts, errors: &f.errors };
+    let input = VuesViewInput { text, rows: &f.rows, total: f.total, ev, defs: &f.defs, tags: &f.tags, version: f.version, now, editable, id: &id, max_height, texts: &texts, errors: &f.errors, controls: true, empty_page: false };
     let output = pyegui_core::vues_view::vues_view(ui, &mut f.state, &input);
     let out = PyList::empty(py);
     if let Some(e) = output.error {

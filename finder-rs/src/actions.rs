@@ -107,6 +107,15 @@ pub static ACTIONS: &[Action] = &[
     Action { category: "Fichier", label: "Nouvelle fenêtre", icon: "dock", shortcut: cmd(Key::N), enabled: always, run: |app, _| app.new_window = Some(app.new_target()) },
     Action { category: "Fichier", label: "Nouvel onglet", icon: "dock", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::T)), enabled: always, run: |app, _| app.open_in_new_tab(app.new_target()) },
     Action { category: "Fichier", label: "Nouveau dossier", icon: "folder-plus", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::N)), enabled: always, run: |app, _| app.new_folder() },
+    Action { category: "Affichage", label: "Numéroter les titres des notes (oui/non)", icon: "document", shortcut: None, enabled: always, run: |_, _| {
+        crate::notes::set_heading_numbers(!crate::notes::heading_numbers());
+    }},
+    Action { category: "Affichage", label: "Replier les sections des notes (oui/non)", icon: "document", shortcut: None, enabled: always, run: |_, _| {
+        crate::notes::set_fold_sections(!crate::notes::fold_sections());
+    }},
+    Action { category: "Affichage", label: "Sommaire flottant des notes (oui/non)", icon: "document", shortcut: None, enabled: always, run: |_, _| {
+        crate::notes::set_floating_toc(!crate::notes::floating_toc());
+    }},
     Action { category: "Fichier", label: "Nouvelle note", icon: "document", shortcut: None, enabled: always, run: |app, _| app.new_note() },
     Action { category: "Fichier", label: "Regrouper dans un dossier", icon: "group", shortcut: Some(KeyboardShortcut::new(GROUP_MODIFIERS, Key::N)), enabled: can_group, run: |app, _| app.group_selection() },
     Action { category: "Fichier", label: "Renommer", icon: "rename", shortcut: Some(KeyboardShortcut::new(Modifiers::NONE, Key::F2)), enabled: one_selected, run: |app, _| {

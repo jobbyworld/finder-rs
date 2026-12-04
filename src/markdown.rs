@@ -42,6 +42,18 @@ use crate::{current_ui, kwarg, run_nested_call, Str, UI};
 ///     open_links (bool): a click on a link opens it in the browser. False: it is only returned, so
 ///         that the app opens it itself, e.g. a link to another markdown file. Default is True
 ///
+///     heading_numbers (bool): number the headings (1, 1.1, 1.2, 2...) in the margin, by their place in the text. The
+///         text is not changed. Default is False
+///
+///     fold_sections (bool): a chevron in the margin folds the section of a heading (up to the next heading of the same
+///         or a higher level). Default is False
+///
+///     floating_toc (bool): a round button appears while the text is scrolled and opens the table of contents in a
+///         popup (the heading shown on the page is highlighted, a click goes to a heading). Needs ``scrollable``. Default is False
+///
+///     fold_key (str): where the folded sections of this text are kept between two frames, by ``markdown_folds`` (for
+///         example the path of the file). Without a key a section stays folded while the text is shown
+///
 /// Returns:
 ///     str | None: the url of the link clicked during this frame, as written in the text (a relative
 ///     path stays relative), else None
@@ -134,6 +146,11 @@ unsafe fn markdown(text: &str, kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<O
             image_wide: policy("image_width")?,
             mermaid_wide: policy("mermaid_width")?,
         },
+        heading_numbers: kwarg::<bool>(kwargs, "heading_numbers")?.unwrap_or(false),
+        fold_sections: kwarg::<bool>(kwargs, "fold_sections")?.unwrap_or(false),
+        floating_toc: kwarg::<bool>(kwargs, "floating_toc")?.unwrap_or(false),
+        fold_key: kwarg::<String>(kwargs, "fold_key")?,
+        ..MarkdownOptions::default()
     };
     Ok(core::show(ui, text, &options))
 }
@@ -199,6 +216,14 @@ fn preload_markdown_fonts() {
 ///
 ///     vues_func (callable): ``f(path, section)`` draws the ``![[x.vues]]`` of the text in its box (``section``: the view after ``#``, or None)
 ///
+///     heading_numbers (bool): number the headings (1, 1.1, 1.2, 2...) in the margin. The text is not changed. Default is False
+///
+///     fold_sections (bool): a chevron in the margin folds the section of a heading. Default is False
+///
+///     floating_toc (bool): a round button appears while the text is scrolled and opens the table of contents. Default is False
+///
+///     fold_key (str): where the folded sections are kept, by ``markdown_folds`` (default: ``path``)
+///
 /// Returns:
 ///     list[tuple]: ``("wikilink", "name#section")`` and ``("link", url)`` for the links clicked in this frame. The text of
 ///     ``text`` is what the person typed: write it to the file when it changes
@@ -233,6 +258,10 @@ unsafe fn markdown_edit(py: Python<'_>, text: &mut Str, kwargs: Option<&Bound<'_
         }));
     }
     let _ = py;
+    hooks.heading_numbers = kwarg::<bool>(kwargs, "heading_numbers")?.unwrap_or(false);
+    hooks.fold_sections = kwarg::<bool>(kwargs, "fold_sections")?.unwrap_or(false);
+    hooks.floating_toc = kwarg::<bool>(kwargs, "floating_toc")?.unwrap_or(false);
+    hooks.fold_key = kwarg::<String>(kwargs, "fold_key")?.or_else(|| path.clone());
     let out = core::edit(ui, &id, &mut text.value, path.as_deref().map(Path::new), hooks);
     let mut events = Vec::new();
     if let Some(l) = out.wikilink {
@@ -244,7 +273,31 @@ unsafe fn markdown_edit(py: Python<'_>, text: &mut Str, kwargs: Option<&Bound<'_
     Ok(events)
 }
 
+/// The sections folded in the markdown texts (``fold_sections=True``), to keep between two runs: a dict from the key
+/// (``fold_key``, for example the path of the file) to the list of the ranks of the folded headings in the whole text.
+///
+/// Example::
+///
+///     saved = json.dumps(markdown_folds())
+///     ...
+///     markdown_folds_restore(json.loads(saved))
+#[pyfunction]
+fn markdown_folds() -> std::collections::BTreeMap<String, Vec<usize>> {
+    core::folds_snapshot()
+}
+
+/// Gives back what ``markdown_folds`` told, before the texts are shown.
+///
+/// Args:
+///     folds (dict): key -> list of the ranks of the folded headings
+#[pyfunction]
+fn markdown_folds_restore(folds: std::collections::BTreeMap<String, Vec<usize>>) {
+    core::folds_restore(folds)
+}
+
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(markdown_folds, m)?)?;
+    m.add_function(wrap_pyfunction!(markdown_folds_restore, m)?)?;
     m.add_function(wrap_pyfunction!(preload_markdown_fonts, m)?)?;
     m.add_function(wrap_pyfunction!(markdown, m)?)?;
     m.add_function(wrap_pyfunction!(code_view, m)?)?;

@@ -154,6 +154,8 @@ pub struct Viewer {
     /// the vertical scroll offset of the rendered note at the last frame, and the one to give it at the next
     scroll: f32,
     set_scroll: Option<f32>,
+    /// the round button of the table of contents of the rendered note
+    toc: pyegui_core::markdown::FloatingToc,
     /// the mode chosen in the topbar, applied at the start of the next frame of the viewer (it belongs to this note)
     pub requested: Option<NoteMode>,
 }
@@ -208,7 +210,7 @@ impl Viewer {
             return None;
         };
         lock(core).watch_path(path);
-        Some(Viewer { path: path.to_path_buf(), body, scroll: 0.0, set_scroll: None, requested: None })
+        Some(Viewer { path: path.to_path_buf(), body, scroll: 0.0, set_scroll: None, toc: Default::default(), requested: None })
     }
 
     /// The mode of the note shown (None when the viewer shows no markdown note): what the topbar offers to change
@@ -260,7 +262,7 @@ impl Viewer {
         }
         if let Body::Markdown { text, mode, notes } = &mut self.body {
             *mode = view.mode;
-            if view.mode == NoteMode::Edit {
+            if view.mode == NoteMode::Edit || view.mode == NoteMode::Source {
                 notes.edit_start(text);
             }
         }
@@ -356,28 +358,38 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
         Body::Markdown { text, mode, notes } => {
             if let Some(before) = mode_before.filter(|b| b != mode) {
                 // the typing goes to the file before the mode changes; Édition starts from what waits
-                if before == NoteMode::Edit {
+                if before == NoteMode::Edit || before == NoteMode::Source {
                     notes.edit_stop(text);
                 }
                 if *mode == NoteMode::Edit {
                     notes.edit_start(text);
                 } else if *mode == NoteMode::Source {
-                    notes.flush_now(text);
+                    notes.edit_start(text);
                 }
             }
             if *mode == NoteMode::Source {
-                notes.tick(ui.ctx(), dark, text); // a body that waits is written, and the file is shown as it is
-                markdown::code_view(ui, text, "md", true, "viewer-source");
+                notes.tick(ui.ctx(), dark, text); // a body that waits is written
+                notes.edit_source(ui, text, "viewer-source");
             } else {
                 let options = MarkdownOptions {
                     max_width: Some(820.0),
                     align: 0.5,
                     policies: markdown::Policies { table: TableFit::Reformat, code_wide: false, image_wide: false, mermaid_wide: false },
+                    heading_numbers: crate::notes::heading_numbers(),
+                    fold_sections: crate::notes::fold_sections(),
+                    floating_toc: crate::notes::floating_toc(),
+                    fold_key: Some(path.to_string_lossy().into_owned()),
                     ..Default::default()
                 };
                 // the Properties block of the front matter above the body, which is shown without it
-                let shown = notes.show(ui, text);
-                ui.add_space(notes.edit_gap(dark));
+                // the Properties block is for the Édition mode: the Rendu shows the note, not its front matter
+                let shown = if *mode == NoteMode::Edit {
+                    let shown = notes.show(ui, text);
+                    ui.add_space(notes.edit_gap(dark));
+                    shown
+                } else {
+                    notes.show_without_properties(ui.ctx(), text)
+                };
                 if *mode != NoteMode::Edit {
                     notes.conflict_ui(ui, text); // the choice is offered in the Rendu mode too
                 }
@@ -401,10 +413,19 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
                     if let Some(y) = set_scroll {
                         area = area.vertical_scroll_offset(y);
                     }
+                    let _ = markdown::toc_take();
                     let result = area.show(ui, |ui| {
                         notelinks::with_index(&path, core, dark, |index| note_view::note_body(ui, &mut notes.body_state, &shown, &path, index, &body_options))
                     });
                     scroll = result.state.clamped_offset().y;
+                    // the round button of the table of contents: a click goes to the heading
+                    let toc_items = markdown::toc_take();
+                    if crate::notes::floating_toc() {
+                        if let Some(k) = viewer.toc.show(ui, result.inner_rect, scroll, &toc_items) {
+                            viewer.set_scroll = Some((scroll + toc_items[k].y - result.inner_rect.top() - 8.0).max(0.0));
+                            ui.ctx().request_repaint();
+                        }
+                    }
                     out.opens = result.inner.opens;
                     let (opens, written) = crate::vuesbody::take_embedded();
                     out.opens.extend(opens);
@@ -722,7 +743,7 @@ mod tests {
         let mut body = crate::vuesbody::VuesBody::new(&path);
         body.set_mode(NoteMode::Source);
         body.source.as_mut().unwrap().text = "views: [bad".into();
-        let mut viewer = Viewer { path: path.clone(), body: Body::Vues(Box::new(body)), scroll: 0.0, set_scroll: None, requested: None };
+        let mut viewer = Viewer { path: path.clone(), body: Body::Vues(Box::new(body)), scroll: 0.0, set_scroll: None, toc: Default::default(), requested: None };
         let _ = take_left_messages();
         viewer.finish(); // what `on_exit` calls through `finish_notes`
         assert!(take_left_messages().iter().any(|l| l.contains("gardée")));

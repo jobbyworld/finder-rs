@@ -400,6 +400,69 @@ fn highlight_language(language: &str) -> &str {
     }
 }
 
+pub use egui_md::{FloatingToc, NumberingState, TocItem};
+
+thread_local! {
+    /// the folded sections by key (the path of a note): the rank of their heading in the whole text
+    static FOLDS: RefCell<std::collections::BTreeMap<String, std::collections::BTreeSet<usize>>> = RefCell::new(Default::default());
+    /// where the numbering of the headings was after the last text shown or edited
+    static NUMBERING_END: RefCell<NumberingState> = RefCell::new(NumberingState::default());
+    /// the headings of the texts drawn since the last `toc_take`, with their place on the screen
+    static TOC_ITEMS: RefCell<Vec<TocItem>> = RefCell::new(Vec::new());
+}
+
+/// The headings of the texts drawn (with `floating_toc`) since the last call, in order, with their place on the screen:
+/// what `FloatingToc::show` takes for a note that is drawn in pieces
+pub fn toc_take() -> Vec<TocItem> {
+    TOC_ITEMS.with_borrow_mut(std::mem::take)
+}
+
+/// Where the numbering of the headings is after the last markdown text drawn (`show`, `edit`): the `numbering_start` of
+/// the next piece of a text that is cut in pieces
+pub fn numbering_end() -> NumberingState {
+    NUMBERING_END.with_borrow(|n| n.clone())
+}
+
+/// The folded sections of every note, to keep between two runs: key (the path) -> ranks of the headings
+pub fn folds_snapshot() -> std::collections::BTreeMap<String, Vec<usize>> {
+    FOLDS.with_borrow(|f| f.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| (k.clone(), v.iter().copied().collect())).collect())
+}
+
+/// Gives back what `folds_snapshot` told
+pub fn folds_restore(folds: std::collections::BTreeMap<String, Vec<usize>>) {
+    FOLDS.with_borrow_mut(|f| *f = folds.into_iter().map(|(k, v)| (k, v.into_iter().collect())).collect());
+}
+
+/// Before an editor of a text draws: what is kept for `key` is given to it, unless it has just been changed by the person
+/// (`seen` is what the editor held at the last call). `start` is the rank of its first heading in the whole text (0 unless
+/// the text is a piece that continues another).
+pub fn folds_before(editor: &mut egui_md::MarkdownEditor, key: Option<&str>, start: usize, seen: &mut Vec<usize>) {
+    let Some(key) = key else { return };
+    let end = start + editor.heading_count();
+    let wanted: Vec<usize> = FOLDS.with_borrow(|f| f.get(key).map(|s| s.range(start..end).copied().collect()).unwrap_or_default());
+    let now = editor.folded_headings();
+    if now == *seen && now != wanted {
+        editor.set_folded_headings(&wanted);
+        *seen = editor.folded_headings();
+    }
+}
+
+/// After an editor of a text drew: what the person folded or unfolded is kept for `key`
+pub fn folds_after(editor: &egui_md::MarkdownEditor, key: Option<&str>, start: usize, seen: &mut Vec<usize>) {
+    let Some(key) = key else { return };
+    let now = editor.folded_headings();
+    if now == *seen {
+        return;
+    }
+    let end = start + editor.heading_count();
+    FOLDS.with_borrow_mut(|f| {
+        let set = f.entry(key.to_owned()).or_default();
+        set.retain(|i| *i < start || *i >= end);
+        set.extend(now.iter().copied());
+    });
+    *seen = now;
+}
+
 /// What `show` takes: the options of `markdown()`, already checked
 #[derive(Clone)]
 pub struct MarkdownOptions {
@@ -415,6 +478,18 @@ pub struct MarkdownOptions {
     /// 0 left, 0.5 center, 1 right
     pub align: f32,
     pub policies: Policies,
+    /// the headings are numbered (1, 1.1, 1.2, 2...) in the margin; the text is not changed
+    pub heading_numbers: bool,
+    /// a chevron in the margin folds the section of a heading
+    pub fold_sections: bool,
+    /// a round button that opens the table of contents while the text is scrolled (only when `scrollable`)
+    pub floating_toc: bool,
+    /// this text continues the numbering of the one drawn before it (a note cut in pieces by its embeds): give
+    /// `numbering_end()` of the last one
+    pub numbering_start: NumberingState,
+    /// where the folded sections of this text are kept between two frames and two runs (the path of the note): see
+    /// `folds_snapshot` and `folds_restore`
+    pub fold_key: Option<String>,
 }
 
 impl Default for MarkdownOptions {
@@ -429,6 +504,11 @@ impl Default for MarkdownOptions {
             max_width: None,
             align: 0.0,
             policies: Policies { table: TableFit::Scroll, code_wide: false, image_wide: false, mermaid_wide: false },
+            heading_numbers: false,
+            fold_sections: false,
+            floating_toc: false,
+            numbering_start: NumberingState::default(),
+            fold_key: None,
         }
     }
 }
@@ -438,6 +518,8 @@ struct Viewer {
     editor: egui_md::MarkdownEditor,
     /// the pass of the last frame that drew it, to drop the viewers of texts that are gone
     seen: u64,
+    /// the folded sections the editor held at the last frame
+    folds: Vec<usize>,
 }
 
 thread_local! {
@@ -474,7 +556,7 @@ pub fn show(ui: &mut egui::Ui, text: &str, options: &MarkdownOptions) -> Option<
             editor.set_read_only(true);
             editor.set_slash_menu(false);
             editor.set_emoji_completion(false);
-            Viewer { editor, seen: pass }
+            Viewer { editor, seen: pass, folds: Vec::new() }
         });
         viewer.seen = pass;
         let editor = &mut viewer.editor;
@@ -487,16 +569,31 @@ pub fn show(ui: &mut egui::Ui, text: &str, options: &MarkdownOptions) -> Option<
         editor.set_table_overflow(Some(table_overflow));
         editor.set_mermaid_theme(theme.as_deref());
         editor.set_plain_link_click(true);
-        if options.scrollable {
+        editor.set_heading_numbers(options.heading_numbers);
+        editor.set_fold_sections(options.fold_sections);
+        editor.set_floating_toc(options.floating_toc);
+        editor.set_numbering_start(options.numbering_start.clone());
+        if options.fold_sections {
+            folds_before(editor, options.fold_key.as_deref(), options.numbering_start.count, &mut viewer.folds);
+        }
+        let output = if options.scrollable {
             editor.show(ui)
         } else {
             editor.show_flow(ui)
+        };
+        if options.fold_sections {
+            folds_after(editor, options.fold_key.as_deref(), options.numbering_start.count, &mut viewer.folds);
         }
+        NUMBERING_END.with_borrow_mut(|n| *n = editor.numbering_end());
+        if options.floating_toc && !options.scrollable {
+            TOC_ITEMS.with_borrow_mut(|v| v.extend(editor.toc_items()));
+        }
+        output
     });
 
     let url = output.link_clicked.or(output.wikilink_clicked)?;
     if options.open_links {
-        ui.ctx().open_url(egui::OpenUrl::new_tab(&url));
+        pyegui_style::links::open_link(ui.ctx(), &url);
     }
     Some(url)
 }
@@ -509,6 +606,11 @@ pub struct EditHooks {
     pub include: Option<Rc<dyn Fn(&str) -> Option<String>>>,
     /// draws a `![[x.vues]]` or a `![[x.vues#View]]` in its box: the file and the view asked
     pub vues: Option<Rc<dyn Fn(&mut egui::Ui, &Path, Option<&str>)>>,
+    /// the headings are numbered in the margin, and their sections can be folded (kept under `fold_key`)
+    pub heading_numbers: bool,
+    pub fold_sections: bool,
+    pub floating_toc: bool,
+    pub fold_key: Option<String>,
 }
 
 /// What [`edit`] tells: the links clicked this frame (a click in the editor follows a link, the caret is placed in one by
@@ -547,6 +649,7 @@ struct Editing {
     /// what the editor holds, as the app last saw it
     last: String,
     seen: u64,
+    folds: Vec<usize>,
 }
 
 thread_local! {
@@ -569,7 +672,7 @@ pub fn edit(ui: &mut egui::Ui, id: &str, text: &mut String, doc_path: Option<&Pa
                 }
                 editor.set_document_path(p.to_path_buf());
             }
-            Editing { editor, last: text.clone(), seen: pass }
+            Editing { editor, last: text.clone(), seen: pass, folds: Vec::new() }
         });
         entry.seen = pass;
         let editor = &mut entry.editor;
@@ -587,7 +690,16 @@ pub fn edit(ui: &mut egui::Ui, id: &str, text: &mut String, doc_path: Option<&Pa
             editor.set_markdown(text);
             entry.last = text.clone();
         }
+        editor.set_heading_numbers(hooks.heading_numbers);
+        editor.set_fold_sections(hooks.fold_sections);
+        editor.set_floating_toc(hooks.floating_toc);
+        if hooks.fold_sections {
+            folds_before(editor, hooks.fold_key.as_deref(), 0, &mut entry.folds);
+        }
         let out = editor.show(ui);
+        if hooks.fold_sections {
+            folds_after(editor, hooks.fold_key.as_deref(), 0, &mut entry.folds);
+        }
         if out.changed {
             let typed = editor.to_markdown().replace("\r\n", "\n");
             entry.last = typed.clone();
