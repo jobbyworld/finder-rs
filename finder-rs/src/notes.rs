@@ -667,6 +667,16 @@ impl NoteEditor {
         number("note_edit_gap", EDIT_GAP, dark)
     }
 
+    /// The text to draw when the block of the properties is not shown (the Rendu mode): what waits is still written
+    pub fn show_without_properties(&mut self, ctx: &egui::Context, text: &mut String) -> String {
+        let dark = ctx.global_style().visuals.dark_mode;
+        self.tick(ctx, dark, text);
+        if !text.trim().is_empty() {
+            self.seen = true;
+        }
+        self.shown(text)
+    }
+
     /// Draws the block of the properties above the body and returns the text to draw (the whole file, with what waits to
     /// be written)
     pub fn show(&mut self, ui: &mut egui::Ui, text: &mut String) -> String {

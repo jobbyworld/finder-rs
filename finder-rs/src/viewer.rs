@@ -382,8 +382,14 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
                     ..Default::default()
                 };
                 // the Properties block of the front matter above the body, which is shown without it
-                let shown = notes.show(ui, text);
-                ui.add_space(notes.edit_gap(dark));
+                // the Properties block is for the Édition mode: the Rendu shows the note, not its front matter
+                let shown = if *mode == NoteMode::Edit {
+                    let shown = notes.show(ui, text);
+                    ui.add_space(notes.edit_gap(dark));
+                    shown
+                } else {
+                    notes.show_without_properties(ui.ctx(), text)
+                };
                 if *mode != NoteMode::Edit {
                     notes.conflict_ui(ui, text); // the choice is offered in the Rendu mode too
                 }
