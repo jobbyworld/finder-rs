@@ -1386,8 +1386,10 @@ impl FinderApp {
 
     /// What a click on a link or on the title of a box of a note asks: the file opens (a note, a source, an image, a
     /// PDF) and the step goes into the history, the missing note is offered to be created
-    fn open_request(&mut self, request: OpenRequest) {
+    fn open_request(&mut self, request: OpenRequest, new_tab: bool) {
         match request.path {
+            // ⌘ held: the link, or the item of a view, opens in a new tab (a file or a folder)
+            Some(path) if new_tab && path.exists() => self.open_in_new_tab(path),
             Some(path) => self.follow(&path),
             None => self.ask_create(&request.name),
         }
@@ -2442,8 +2444,9 @@ impl FinderApp {
             if !shown.close {
                 self.viewer = Some(viewer);
             }
+            let new_tab = ui.input(|i| i.modifiers.command);
             for request in shown.opens {
-                self.open_request(request);
+                self.open_request(request, new_tab);
             }
             return;
         }
