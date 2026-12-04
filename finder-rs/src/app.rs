@@ -2684,6 +2684,11 @@ impl FinderApp {
             add("blue", "Dossiers bleus", "Général", Kind::Bool, if self.blue_folders { "1" } else { "0" }.to_owned(), "Les dossiers de Windows dans le bleu du Finder, pas dans le jaune de l'Explorateur");
         }
         add("terminal.show", "Afficher le terminal", "Général", Kind::Bool, if self.show_terminal { "1" } else { "0" }.to_owned(), "");
+        // the notes (markdown): kept between two runs
+        let on = |b: bool| if b { "1" } else { "0" }.to_owned();
+        add("notes.numbers", "Numéroter les titres", "Notes", Kind::Bool, on(crate::notes::heading_numbers()), "Les numéros (1, 1.1, 1.2...) sont dans la marge, le texte de la note n'est pas modifié");
+        add("notes.fold", "Sections repliables", "Notes", Kind::Bool, on(crate::notes::fold_sections()), "Un chevron dans la marge replie la section d'un titre");
+        add("notes.toc", "Sommaire flottant", "Notes", Kind::Bool, on(crate::notes::floating_toc()), "Une pastille ronde apparaît quand on défile et ouvre la table des matières");
         // the style sheets (tokens of both themes and the look of the app, see examples/style_sheets)
         let sheets = crate::sheets::names();
         if !sheets.is_empty() {
@@ -3096,6 +3101,9 @@ impl FinderApp {
             "save.name" => self.save_name = value.clone(),
             "save.go" => self.save_to_sheet(&ctx, dark),
             "terminal.show" => self.show_terminal = value == "1",
+            "notes.numbers" => crate::notes::set_heading_numbers(value == "1"),
+            "notes.fold" => crate::notes::set_fold_sections(value == "1"),
+            "notes.toc" => crate::notes::set_floating_toc(value == "1"),
             "terminal.opacity" => self.terminal_opacity = (number() / 100.0).clamp(0.0, 1.0) as f32,
             "font.ui" | "font.terminal" => {
                 let installed = installed_fonts();
