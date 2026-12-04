@@ -1159,7 +1159,7 @@ dependencies = [
 [[package]]
 name = "egui-md"
 version = "0.1.0"
-source = "git+https://github.com/jobbyworld/egui-md?rev=5d83c23b5cb6ed232a1cb6c7bc0d23d2aceaed1a#5d83c23b5cb6ed232a1cb6c7bc0d23d2aceaed1a"
+source = "git+https://github.com/jobbyworld/egui-md?rev=0acdaaedbb7514f138a9f81c282862fdff287d70#0acdaaedbb7514f138a9f81c282862fdff287d70"
 dependencies = [
  "egui",
  "egui_extras",
@@ -2894,7 +2894,7 @@ dependencies = [
 [[package]]
 name = "md-core"
 version = "0.1.0"
-source = "git+https://github.com/jobbyworld/egui-md?rev=5d83c23b5cb6ed232a1cb6c7bc0d23d2aceaed1a#5d83c23b5cb6ed232a1cb6c7bc0d23d2aceaed1a"
+source = "git+https://github.com/jobbyworld/egui-md?rev=0acdaaedbb7514f138a9f81c282862fdff287d70#0acdaaedbb7514f138a9f81c282862fdff287d70"
 dependencies = [
  "pulldown-cmark",
 ]
