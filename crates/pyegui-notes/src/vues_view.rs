@@ -574,8 +574,8 @@ fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize
         let toolbar = ui
             .add_enabled_ui(editable, |ui| {
                 base_config::toolbar_with(ui, cfg, &ti, &mut preview, &mut |ui, slot| match slot {
-                    ToolbarSlot::First => menu(ui, &t.target, |ui| target_menu(ui, bufs, model, t, &mut lead_edits)),
-                    ToolbarSlot::AfterColumns => menu(ui, &t.settings, |ui| settings_menu(ui, bufs, model, view, input.defs, input.tags, t, &mut lead_edits)),
+                    ToolbarSlot::First => base_config::icon_menu(ui, base_config::ICON_TARGET, "target", &t.target, |ui| target_menu(ui, bufs, model, t, &mut lead_edits)),
+                    ToolbarSlot::AfterColumns => base_config::icon_menu(ui, base_config::ICON_SETTINGS, "settings", &t.settings, |ui| settings_menu(ui, bufs, model, view, input.defs, input.tags, t, &mut lead_edits)),
                 })
             })
             .inner;

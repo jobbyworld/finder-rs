@@ -102,6 +102,23 @@ pub fn menu(ui: &mut Ui, title: &str, content: impl FnOnce(&mut Ui)) {
     MenuButton::new(title).config(pyegui_style::style::menu_config().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)).ui(ui, content);
 }
 
+/// The icons of the buttons of the toolbar (`examples/icons`)
+pub const ICON_VIEW: &[u8] = include_bytes!("../../../examples/icons/eye.svg");
+pub const ICON_TARGET: &[u8] = include_bytes!("../../../examples/icons/target.svg");
+pub const ICON_COLUMNS: &[u8] = include_bytes!("../../../examples/icons/columns.svg");
+pub const ICON_SETTINGS: &[u8] = include_bytes!("../../../examples/icons/gear.svg");
+pub const ICON_SORT: &[u8] = include_bytes!("../../../examples/icons/sort.svg");
+pub const ICON_GROUP: &[u8] = include_bytes!("../../../examples/icons/group.svg");
+pub const ICON_FILTER: &[u8] = include_bytes!("../../../examples/icons/filter.svg");
+pub const ICON_FORMULA: &[u8] = include_bytes!("../../../examples/icons/formula.svg");
+
+/// A menu of the toolbar with an SVG icon before its title (the icon has the color of the text)
+pub fn icon_menu(ui: &mut Ui, icon: &'static [u8], name: &str, title: &str, content: impl FnOnce(&mut Ui)) {
+    let side = BAR_FONT_SIZE + 3.0;
+    let image = egui::Image::from_bytes(format!("bytes://glyph/{name}.svg"), icon).tint(ui.visuals().text_color()).fit_to_exact_size(egui::vec2(side, side));
+    MenuButton::new((image, title)).config(pyegui_style::style::menu_config().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)).ui(ui, content);
+}
+
 /// The height of the lists of properties of the menus, before they scroll
 pub const LIST_HEIGHT: f32 = 520.0;
 
@@ -781,13 +798,15 @@ pub fn toolbar_with(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, previe
                 for w in [&mut s.visuals.widgets.inactive, &mut s.visuals.widgets.hovered, &mut s.visuals.widgets.active, &mut s.visuals.widgets.open] {
                     w.bg_stroke = egui::Stroke::NONE;
                 }
+                icon_menu(ui, ICON_VIEW, "view", &t.view_options, |ui| view_menu(ui, cfg, i, &mut out));
+                bar_separator(ui);
                 let start = ui.next_widget_position().x;
                 leading(ui, ToolbarSlot::First);
                 if ui.next_widget_position().x > start {
                     bar_separator(ui);
                 }
                 if i.columns {
-                    menu(ui, &t.properties, |ui| columns_menu(ui, cfg, i, &mut out));
+                    icon_menu(ui, ICON_COLUMNS, "columns", &t.properties, |ui| columns_menu(ui, cfg, i, &mut out));
                     bar_separator(ui);
                 }
                 let start = ui.next_widget_position().x;
@@ -795,17 +814,15 @@ pub fn toolbar_with(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, previe
                 if ui.next_widget_position().x > start {
                     bar_separator(ui);
                 }
-                menu(ui, &t.sort, |ui| sort_menu(ui, i, &mut out));
+                icon_menu(ui, ICON_SORT, "sort", &t.sort, |ui| sort_menu(ui, i, &mut out));
                 if i.group {
                     bar_separator(ui);
-                    menu(ui, &t.group, |ui| group_menu(ui, i, &mut out));
+                    icon_menu(ui, ICON_GROUP, "group", &t.group, |ui| group_menu(ui, i, &mut out));
                 }
                 bar_separator(ui);
-                menu(ui, &t.filters, |ui| filters_menu(ui, cfg, i, &mut out));
+                icon_menu(ui, ICON_FILTER, "filter", &t.filters, |ui| filters_menu(ui, cfg, i, &mut out));
                 bar_separator(ui);
-                menu(ui, &t.formulas, |ui| formulas_menu(ui, cfg, i, preview, &mut out));
-                bar_separator(ui);
-                menu(ui, &t.view_options, |ui| view_menu(ui, cfg, i, &mut out));
+                icon_menu(ui, ICON_FORMULA, "formula", &t.formulas, |ui| formulas_menu(ui, cfg, i, preview, &mut out));
                 if i.can_create {
                     bar_separator(ui);
                     if ui.button(&t.new_note).clicked() {
