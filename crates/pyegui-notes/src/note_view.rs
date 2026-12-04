@@ -238,7 +238,9 @@ fn draw_chunks(ui: &mut Ui, cx: &mut Ctx, chunks: &[Chunk], from: &Path, index: 
                     (Some(w), None) => image.fit_to_exact_size(egui::vec2(*w as f32, 100_000.0)),
                     // the height is not bounded: the default size of an image is the room left in
                     // the ui, which is 0 high below the first screen, and an svg of 0x0 fails
-                    _ => image.fit_to_exact_size(egui::vec2(ui.available_width(), 100_000.0)),
+                    // no size asked: the natural size (an SVG at the size it declares, not stretched to the column), at
+                    // most the column wide; the height is bounded by a large number, not by what is left of the ui
+                    _ => image.fit_to_original_size(1.0).max_size(egui::vec2(ui.available_width(), 100_000.0)),
                 };
                 let response = ui.add(image);
                 let response = match alt {
