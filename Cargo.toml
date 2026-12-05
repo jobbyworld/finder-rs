@@ -40,7 +40,7 @@ craft-pdf = { workspace = true, optional = true }
 kurbo = { version = "0.13", optional = true }
 ttf-parser = { version = "0.25", optional = true }
 pulldown-cmark = { version = "0.13", default-features = false }
-harfrust = { version = "0.12", optional = true }  # the shaper of egui: the glyphs (ligatures, kerning) of the text written to a PDF
+harfrust = { version = "0.15", optional = true }  # the shaper of egui: the glyphs (ligatures, kerning) of the text written to a PDF
 
 # the profile of the executable of finder-rs (CI: cargo build --profile dist -p finder-rs)
 [profile.dist]

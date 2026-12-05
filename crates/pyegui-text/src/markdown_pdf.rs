@@ -332,7 +332,7 @@ fn locate(shapes: &[epaint::ClippedShape], headings: &mut [Heading], links: &mut
 struct Fonts {
     defs: egui::FontDefinitions,
     pdf: HashMap<String, k::text::Font>,
-    shapers: HashMap<String, harfrust::ShaperData>,
+    shapers: HashMap<String, harfrust::Font>,
 }
 
 impl Fonts {
@@ -345,14 +345,17 @@ impl Fonts {
     fn shape(&mut self, name: &str, text: &str) -> Option<Vec<k::text::KrillaGlyph>> {
         let data = self.defs.font_data.get(name)?.clone();
         let bytes: &[u8] = (*data.font).as_ref();
-        let font = harfrust::FontRef::from_index(bytes, data.index).ok()?;
         let upem = ttf_parser::Face::parse(bytes, data.index).ok()?.units_per_em() as f32;
-        let shaper_data = self.shapers.entry(name.to_string()).or_insert_with(|| harfrust::ShaperData::new(&font));
-        let shaper = shaper_data.shaper(&font).build();
-        let mut buffer = harfrust::UnicodeBuffer::new();
+        if !self.shapers.contains_key(name) {
+            let font = harfrust::Font::new(bytes.to_vec(), data.index)?;
+            self.shapers.insert(name.to_string(), font);
+        }
+        let shaper_font = harfrust::ShaperFont::new(&self.shapers[name]);
+        let mut buffer = harfrust::Buffer::new();
         buffer.push_str(text);
         buffer.guess_segment_properties();
-        let shaped = shaper.shape(buffer, harfrust::ShapeOptions::new());
+        harfrust::shape(&shaper_font, &mut buffer, harfrust::ShapeOptions::new()).ok()?;
+        let shaped = buffer;
         let (infos, positions) = (shaped.glyph_infos(), shaped.glyph_positions());
         let glyphs = infos
             .iter()

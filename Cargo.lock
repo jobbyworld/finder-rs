@@ -1421,7 +1421,7 @@ dependencies = [
  "emath",
  "epaint_default_fonts",
  "font-types 0.12.7",
- "harfrust 0.15.0",
+ "harfrust",
  "log",
  "nohash-hasher",
  "parking_lot",
@@ -2038,18 +2038,6 @@ dependencies = [
  "crunchy",
  "num-traits",
  "zerocopy",
-]
-
-[[package]]
-name = "harfrust"
-version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c03d949a14aa089bbb282f7dd76a498a7f684428e4257202efc119ec010376f9"
-dependencies = [
- "bitflags 2.13.2",
- "bytemuck",
- "read-fonts 0.41.0",
- "smallvec",
 ]
 
 [[package]]
@@ -4022,7 +4010,7 @@ dependencies = [
  "egui_ltreeview",
  "egui_plot",
  "egui_tiles",
- "harfrust 0.12.0",
+ "harfrust",
  "image",
  "jiff",
  "kurbo",
@@ -4153,7 +4141,7 @@ dependencies = [
  "egui-md",
  "egui_commonmark",
  "egui_extras",
- "harfrust 0.12.0",
+ "harfrust",
  "image",
  "mermaid-svg",
  "pulldown-cmark",
@@ -4447,17 +4435,6 @@ checksum = "c4ed38b89c2c77ff968c524145ad65fb010f38af5c7a224b53b81d47ac2daa81"
 dependencies = [
  "bytemuck",
  "font-types 0.11.3",
-]
-
-[[package]]
-name = "read-fonts"
-version = "0.41.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "046a7d674daf459825b32f5062056d6882db0d2f5a479fbd76ccfc870ac18709"
-dependencies = [
- "bytemuck",
- "font-types 0.12.7",
- "once_cell",
 ]
 
 [[package]]
@@ -5604,7 +5581,7 @@ dependencies = [
  "base64 0.23.1",
  "data-url",
  "fontdb",
- "harfrust 0.15.0",
+ "harfrust",
  "imagesize 0.15.0",
  "kurbo",
  "log",
