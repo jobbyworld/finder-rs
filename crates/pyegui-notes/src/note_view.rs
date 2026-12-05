@@ -250,21 +250,39 @@ fn draw_markdown(ui: &mut Ui, cx: &mut Ctx, text: &str, from: &Path, index: &dyn
     }
 }
 
+/// Draws `content` in the same column as the text: the `max_width` of the markdown options, placed by its `align`
+fn in_column(ui: &mut Ui, cx: &mut Ctx, content: impl FnOnce(&mut Ui, &mut Ctx)) {
+    let (avail, align) = (ui.available_width(), cx.o.markdown.align.clamp(0.0, 1.0));
+    match cx.o.markdown.max_width.filter(|w| *w < avail) {
+        Some(w) => {
+            ui.horizontal_top(|ui| {
+                ui.add_space((avail - w) * align);
+                ui.vertical(|ui| {
+                    ui.set_width(w);
+                    content(ui, cx);
+                });
+            });
+        }
+        None => content(ui, cx),
+    }
+}
+
 fn draw_chunks(ui: &mut Ui, cx: &mut Ctx, chunks: &[Chunk], from: &Path, index: &dyn LinkIndex) {
     for (n, chunk) in chunks.iter().enumerate() {
         ui.push_id(n, |ui| match chunk {
             Chunk::Markdown(text) => draw_markdown(ui, cx, text, from, index),
-            Chunk::Note { target, path, title, chunks } => {
+            Chunk::Note { target, path, title, chunks } => in_column(ui, cx, |ui, cx| {
                 framed(ui, cx, title, open_note(path, target), |ui, cx| {
                     let outer = std::mem::replace(&mut cx.nested, true);
                     // the embedded note hangs under the heading above it
-                    let (shift, level) = (cx.shift, cx.level);
+                    // its numbers are a subtree: the numbering of the note goes on as if it was not there (as in Édition)
+                    let (shift, level, numbering) = (cx.shift, cx.level, cx.numbering.clone());
                     cx.shift = level;
                     draw_chunks(ui, cx, chunks, path, index);
-                    (cx.shift, cx.level) = (shift, level);
+                    (cx.shift, cx.level, cx.numbering) = (shift, level, numbering);
                     cx.nested = outer;
                 });
-            }
+            }),
             Chunk::Image { path, width, height, alt } => {
                 egui_extras::install_image_loaders(ui.ctx());
                 let mut image = egui::Image::new(file_uri(path)).sense(Sense::click());
@@ -296,28 +314,13 @@ fn draw_chunks(ui: &mut Ui, cx: &mut Ctx, chunks: &[Chunk], from: &Path, index: 
                     Some(s) => format!("{}: {} › {}", cx.o.vues_label, name, s),
                     None => format!("{}: {}", cx.o.vues_label, name),
                 };
-                // the same column as the text: the `max_width` of the markdown options, placed by its `align`
-                let (avail, align) = (ui.available_width(), cx.o.markdown.align.clamp(0.0, 1.0));
-                let column = cx.o.markdown.max_width.filter(|w| *w < avail);
-                let mut draw = |ui: &mut Ui, cx: &mut Ctx| {
+                in_column(ui, cx, |ui, cx| {
                     framed(ui, cx, &title, open_file(path), |ui, cx| {
                         if let Some(render) = &cx.o.vues_renderer {
                             render(ui, path, section.as_deref());
                         }
                     });
-                };
-                match column {
-                    Some(w) => {
-                        ui.horizontal_top(|ui| {
-                            ui.add_space((avail - w) * align);
-                            ui.vertical(|ui| {
-                                ui.set_width(w);
-                                draw(ui, cx);
-                            });
-                        });
-                    }
-                    None => draw(ui, cx),
-                }
+                });
             }
             Chunk::Circular { name } => notice(ui, name, &cx.o.circular_text),
             Chunk::Missing { name } => notice(ui, name, &cx.o.missing_text),
