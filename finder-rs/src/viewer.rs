@@ -372,9 +372,9 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
                 notes.edit_source(ui, text, "viewer-source");
             } else {
                 let options = MarkdownOptions {
-                    max_width: Some(820.0),
+                    max_width: Some(if crate::notes::narrow_column() { 640.0 } else { 820.0 }),
                     align: 0.5,
-                    policies: markdown::Policies { table: TableFit::Reformat, code_wide: false, image_wide: false, mermaid_wide: false },
+                    policies: markdown::Policies { table: if crate::notes::scroll_overflow() { TableFit::Scroll } else { TableFit::Reformat }, code_wide: false, image_wide: false, mermaid_wide: false },
                     heading_numbers: crate::notes::heading_numbers(),
                     fold_sections: crate::notes::fold_sections(),
                     floating_toc: crate::notes::floating_toc(),

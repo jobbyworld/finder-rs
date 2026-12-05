@@ -58,6 +58,23 @@ pub fn floating_toc() -> bool {
 pub fn set_floating_toc(on: bool) {
     FLOATING_TOC.store(on, std::sync::atomic::Ordering::Relaxed);
 }
+/// The text of the notes is in a column of 640 points (`Notes > Colonne 640 px`)
+static NARROW_COLUMN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// What is wider than the column scrolls instead of shrinking
+static SCROLL_OVERFLOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn narrow_column() -> bool {
+    NARROW_COLUMN.load(std::sync::atomic::Ordering::Relaxed)
+}
+pub fn set_narrow_column(on: bool) {
+    NARROW_COLUMN.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn scroll_overflow() -> bool {
+    SCROLL_OVERFLOW.load(std::sync::atomic::Ordering::Relaxed)
+}
+pub fn set_scroll_overflow(on: bool) {
+    SCROLL_OVERFLOW.store(on, std::sync::atomic::Ordering::Relaxed);
+}
 pub fn set_fold_sections(on: bool) {
     FOLD_SECTIONS.store(on, std::sync::atomic::Ordering::Relaxed);
 }
@@ -666,6 +683,8 @@ impl NoteEditor {
         editor.set_heading_numbers(heading_numbers());
         editor.set_fold_sections(fold_sections());
         editor.set_floating_toc(floating_toc());
+        editor.set_max_width(narrow_column().then_some(640.0));
+        editor.set_overflow(if scroll_overflow() { egui_md::Overflow::Scroll } else { egui_md::Overflow::Shrink });
         let fold_key = self.path.to_string_lossy().into_owned();
         if fold_sections() {
             pyegui_core::markdown::folds_before(editor, Some(&fold_key), 0, &mut self.folds);

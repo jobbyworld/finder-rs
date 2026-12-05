@@ -225,6 +225,9 @@ struct Saved {
     heading_numbers: bool,
     fold_sections: bool,
     floating_toc: bool,
+    /// the notes are drawn in a column of 640 points, and what is wider (tables, code) scrolls instead of shrinking
+    narrow_column: bool,
+    scroll_overflow: bool,
     /// the bar of tabs is shown for a dock that holds one folder only
     always_show_tabs: bool,
     note_folds: std::collections::BTreeMap<String, Vec<usize>>,
@@ -272,6 +275,8 @@ impl Default for Saved {
             heading_numbers: false,
             fold_sections: false,
             floating_toc: false,
+            narrow_column: false,
+            scroll_overflow: false,
             always_show_tabs: false,
             note_folds: Default::default(),
         }
@@ -701,6 +706,8 @@ impl FinderApp {
         crate::notes::set_heading_numbers(saved.heading_numbers);
         crate::notes::set_fold_sections(saved.fold_sections);
         crate::notes::set_floating_toc(saved.floating_toc);
+        crate::notes::set_narrow_column(saved.narrow_column);
+        crate::notes::set_scroll_overflow(saved.scroll_overflow);
         dock::set_always_show_tabs(saved.always_show_tabs);
         pyegui_core::markdown::folds_restore(std::mem::take(&mut saved.note_folds));
         // FINDER_SHEET tries a sheet without choosing it in the panel
@@ -2753,6 +2760,8 @@ impl FinderApp {
         let on = |b: bool| if b { "1" } else { "0" }.to_owned();
         add("notes.numbers", "Numéroter les titres", "Notes", Kind::Bool, on(crate::notes::heading_numbers()), "Les numéros (1, 1.1, 1.2...) sont dans la marge, le texte de la note n'est pas modifié");
         add("notes.fold", "Sections repliables", "Notes", Kind::Bool, on(crate::notes::fold_sections()), "Un chevron dans la marge replie la section d'un titre");
+        add("notes.narrow", "Colonne 640 px", "Notes", Kind::Bool, on(crate::notes::narrow_column()), "Le texte des notes est dans une colonne de 640 points, centrée");
+        add("notes.scroll", "Défiler si ça dépasse", "Notes", Kind::Bool, on(crate::notes::scroll_overflow()), "Un tableau ou un bloc plus large que la colonne défile sur le côté au lieu de se réduire");
         add("dock.tabs", "Barre d'onglets toujours visible", "Général", Kind::Bool, on(dock::always_show_tabs()), "Montre la barre d'onglets même pour un seul dossier ou fichier, pour le repérer et le glisser vers une division");
         add("notes.toc", "Sommaire flottant", "Notes", Kind::Bool, on(crate::notes::floating_toc()), "Une pastille ronde apparaît quand on défile et ouvre la table des matières");
         // the style sheets (tokens of both themes and the look of the app, see examples/style_sheets)
@@ -3169,6 +3178,8 @@ impl FinderApp {
             "terminal.show" => self.show_terminal = value == "1",
             "notes.numbers" => crate::notes::set_heading_numbers(value == "1"),
             "notes.fold" => crate::notes::set_fold_sections(value == "1"),
+            "notes.narrow" => crate::notes::set_narrow_column(value == "1"),
+            "notes.scroll" => crate::notes::set_scroll_overflow(value == "1"),
             "dock.tabs" => dock::set_always_show_tabs(value == "1"),
             "notes.toc" => crate::notes::set_floating_toc(value == "1"),
             "terminal.opacity" => self.terminal_opacity = (number() / 100.0).clamp(0.0, 1.0) as f32,
@@ -3917,6 +3928,8 @@ impl eframe::App for FinderApp {
             heading_numbers: crate::notes::heading_numbers(),
             fold_sections: crate::notes::fold_sections(),
             floating_toc: crate::notes::floating_toc(),
+            narrow_column: crate::notes::narrow_column(),
+            scroll_overflow: crate::notes::scroll_overflow(),
             always_show_tabs: dock::always_show_tabs(),
             note_folds: {
                 // the most recent notes only would be better; the biggest lists of a long life are cut
