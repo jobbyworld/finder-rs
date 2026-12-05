@@ -22,7 +22,7 @@ egui_extras = { version = "0.38.0", features = ["datepicker", "file", "image", "
 image = { version = "0.25", features = ["jpeg", "png", "ico", "gif", "webp", "bmp"] }
 chrono = "0.4.45"
 serde_json = "1"
-jiff = "1.0"
+jiff = "1.1"
 egui_ltreeview = "0.10.0"
 egui_tiles = "0.19.0"
 egui_plot = "0.39.0"
@@ -33,14 +33,14 @@ log = { version = "0.4.35", features = ["release_max_level_info"] }
 pyo3-log = "0.13.5"
 usvg = { version = "0.50", default-features = false, features = ["text", "system-fonts"] }
 resvg = { version = "0.50", default-features = false }  # draws the SVG cursors (Windows)
-notify = "8.2"
+notify = "9.0"
 # PDF: reader, interpreter and raster of craft-libs (the reader of findcraft). `kurbo` is the geometry of the
 # `Device` trait of the interpreter, which reads the text of the pages.
 craft-pdf = { workspace = true, optional = true }
 kurbo = { version = "0.13", optional = true }
 ttf-parser = { version = "0.25", optional = true }
 pulldown-cmark = { version = "0.13", default-features = false }
-harfrust = { version = "0.12", optional = true }  # the shaper of egui: the glyphs (ligatures, kerning) of the text written to a PDF
+harfrust = { version = "0.15", optional = true }  # the shaper of egui: the glyphs (ligatures, kerning) of the text written to a PDF
 
 # the profile of the executable of finder-rs (CI: cargo build --profile dist -p finder-rs)
 [profile.dist]

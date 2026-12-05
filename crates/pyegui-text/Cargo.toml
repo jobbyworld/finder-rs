@@ -20,7 +20,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 serde = { version = "1", features = ["derive"] }
 craft-pdf = { workspace = true, optional = true }
 ttf-parser = { version = "0.25", optional = true }
-harfrust = { version = "0.12", optional = true }
+harfrust = { version = "0.15", optional = true }
 
 [features]
 default = ["pdf", "mermaid"]
