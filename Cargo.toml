@@ -22,7 +22,7 @@ egui_extras = { version = "0.38.0", features = ["datepicker", "file", "image", "
 image = { version = "0.25", features = ["jpeg", "png", "ico", "gif", "webp", "bmp"] }
 chrono = "0.4.45"
 serde_json = "1"
-jiff = "1.0"
+jiff = "1.1"
 egui_ltreeview = "0.10.0"
 egui_tiles = "0.19.0"
 egui_plot = "0.39.0"
