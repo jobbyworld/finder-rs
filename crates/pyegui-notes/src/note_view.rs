@@ -50,8 +50,9 @@ pub struct NoteBodyOutput {
     pub urls: Vec<String>,
 }
 
-/// Draws a `.vues` in the box of its embed. Given the box's ui, the file and the view asked (`![[x.vues#View]]`)
-pub type VuesRenderer = Box<dyn Fn(&mut Ui, &Path, Option<&str>)>;
+/// Draws a `.vues` in the box of its embed. Given the box's ui, the file, the view asked (`![[x.vues#View]]`) and the height
+/// asked (`![[x.vues|400]]`: 400 points, `![[x.vues|auto]]`: 0, as tall as the content; None: the app decides)
+pub type VuesRenderer = Box<dyn Fn(&mut Ui, &Path, Option<&str>, Option<u32>)>;
 
 /// What [`note_body`] takes
 pub struct NoteBodyOptions {
@@ -309,7 +310,7 @@ fn draw_chunks(ui: &mut Ui, cx: &mut Ctx, chunks: &[Chunk], from: &Path, index: 
                     cx.out.opens.push(open_file(path));
                 }
             }
-            Chunk::Vues { path, name, section } => {
+            Chunk::Vues { path, name, section, height } => {
                 let title = match section {
                     Some(s) => format!("{}: {} › {}", cx.o.vues_label, name, s),
                     None => format!("{}: {}", cx.o.vues_label, name),
@@ -317,7 +318,7 @@ fn draw_chunks(ui: &mut Ui, cx: &mut Ctx, chunks: &[Chunk], from: &Path, index: 
                 in_column(ui, cx, |ui, cx| {
                     framed(ui, cx, &title, open_file(path), |ui, cx| {
                         if let Some(render) = &cx.o.vues_renderer {
-                            render(ui, path, section.as_deref());
+                            render(ui, path, section.as_deref(), *height);
                         }
                     });
                 });

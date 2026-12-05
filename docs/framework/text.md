@@ -136,6 +136,7 @@ A click on a link follows it; the source of a link or of a block shows where the
 - `heading_numbers` (bool): number the headings (1, 1.1, 1.2, 2...) in the margin. The text is not changed. Default is False
 - `fold_sections` (bool): a chevron in the margin folds the section of a heading. Default is False
 - `floating_toc` (bool): a round button appears while the text is scrolled and opens the table of contents. Default is False
+- `max_width` (float): width of the column of the text, in points; a wider area leaves the rest empty. Default is the whole width
 - `fold_key` (str): where the folded sections are kept, by ``markdown_folds`` (default: ``path``)
 
 **Returns**

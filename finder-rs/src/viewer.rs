@@ -424,7 +424,7 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
                     body_options.max_depth = crate::sheets::try_number("note_embed_depth", dark).unwrap_or(5.0) as usize;
                     body_options.refresh = std::time::Duration::from_secs_f32(crate::sheets::try_number("note_embed_refresh", dark).unwrap_or(1.0));
                     body_options.vues_label = "Vues".into();
-                    body_options.vues_renderer = Some(Box::new(|ui, path, section| crate::vuesbody::show_embedded(ui, path, section)));
+                    body_options.vues_renderer = Some(Box::new(|ui, path, section, height| crate::vuesbody::show_embedded(ui, path, section, height)));
                     body_options.missing_text = "Introuvable".into();
                     body_options.circular_text = "Intégration circulaire".into();
                     body_options.too_deep_text = "Intégration trop profonde".into();

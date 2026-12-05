@@ -777,7 +777,7 @@ pub enum Chunk {
     /// a PDF (`pdf` is true) or another file: drawn as a link to the file
     File { path: PathBuf, name: String, pdf: bool },
     /// a `.vues`: the frame "Vues: name", to be drawn by the app (the rendering of the views is not here)
-    Vues { path: PathBuf, name: String, section: Option<String> },
+    Vues { path: PathBuf, name: String, section: Option<String>, height: Option<u32> },
     /// the note is already being embedded above this one
     Circular { name: String },
     /// no such file, heading or block
@@ -896,7 +896,9 @@ fn resolve_in(
         } else if ext == "pdf" {
             out.push(Chunk::File { path, name, pdf: true });
         } else if ext == "vues" {
-            out.push(Chunk::Vues { path, name: stem_of(&path_name(&name)), section: embed.target.heading.clone() });
+            // `![[x.vues|400]]`: the height in points; `![[x.vues|auto]]`: as tall as the content (0); nothing: the app decides
+            let height = if embed.alt.as_deref().is_some_and(|a| a.eq_ignore_ascii_case("auto")) { Some(0) } else { embed.height.or(embed.width) };
+            out.push(Chunk::Vues { path, name: stem_of(&path_name(&name)), section: embed.target.heading.clone(), height });
         } else if ext != "md" && !ext.is_empty() {
             out.push(Chunk::File { path, name, pdf: false });
         } else {
@@ -1285,6 +1287,13 @@ mod tests {
     }
 
     #[test]
+    fn the_height_of_a_vues_comes_from_its_link() {
+        let c = run(&[("a.md", "![[v.vues]]\n![[v.vues|400]]\n![[v.vues|auto]]\n![[v.vues#Kanban|300]]"), ("v.vues", "")], "a.md", MAX_DEPTH);
+        let heights: Vec<Option<u32>> = c.iter().filter_map(|c| if let Chunk::Vues { height, .. } = c { Some(*height) } else { None }).collect();
+        assert_eq!(heights, vec![None, Some(400), Some(0), Some(300)]);
+    }
+
+    #[test]
     fn pdf_is_a_link_images_and_bases_are_chunks() {
         let c = run(
             &[("a.md", "![[x.pdf]]\n![[p.png|300]]\n![[Sans titre.vues]]\n![[f.zip]]"), ("x.pdf", ""), ("p.png", ""), ("Sans titre.vues", ""), ("f.zip", "")],
@@ -1294,7 +1303,7 @@ mod tests {
         let kinds: Vec<&Chunk> = c.iter().filter(|c| !matches!(c, Chunk::Markdown(_))).collect();
         assert_eq!(kinds[0], &Chunk::File { path: "/v/x.pdf".into(), name: "x.pdf".into(), pdf: true });
         assert_eq!(kinds[1], &Chunk::Image { path: "/v/p.png".into(), width: Some(300), height: None, alt: None });
-        assert_eq!(kinds[2], &Chunk::Vues { path: "/v/Sans titre.vues".into(), name: "Sans titre".into(), section: None });
+        assert_eq!(kinds[2], &Chunk::Vues { path: "/v/Sans titre.vues".into(), name: "Sans titre".into(), section: None, height: None });
         assert_eq!(kinds[3], &Chunk::File { path: "/v/f.zip".into(), name: "f.zip".into(), pdf: false });
     }
 

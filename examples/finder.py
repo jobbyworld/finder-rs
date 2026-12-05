@@ -5976,7 +5976,7 @@ def note_edit_body(text):
         body_edit, id=f"note edit {path}", path=path, **{k: v for k, v in note_options().items() if k != "align"},
         exists_func=lambda name: note_link_exists(name, path),
         include_func=note_include_text,
-        vues_func=lambda file, section: vues_draw(file, section, app("note_vues_height")),
+        vues_func=lambda file, section, height=None: vues_draw(file, section, vues_height(height)),
     )
     for kind, target in events:
         if kind == "wikilink":
@@ -6469,6 +6469,13 @@ def vues_reader():
     vues_draw(path)
 
 
+def vues_height(asked):
+    """the height of a .vues embedded in a note: the one of the link (``![[x.vues|400]]``, ``|auto`` gives 0) or the one of
+    the style sheet; 0 is "auto", as tall as the content"""
+    height = app("note_vues_height") if asked is None else asked
+    return "auto" if height == 0 else height
+
+
 def vues_draw(path, section=None, height=None):
     """the views of a .vues file drawn by the core, its edits applied. ``section``: the view an embed asks for (it is
     chosen when the file is first read); ``height``: the room of an embed (None: all that is left)"""
@@ -6651,7 +6658,7 @@ def reader():
         note_clicks(note_body(
             index, shown, reading.value, id=f"reader {reading.value}",
             max_depth=app("note_embed_depth"), refresh=app("note_embed_refresh"), open_links=True,
-            vues_func=lambda path, section: vues_draw(path, section, app("note_vues_height")), **NOTE_BODY_TEXTS,
+            vues_func=lambda path, section, height=None: vues_draw(path, section, vues_height(height)), **NOTE_BODY_TEXTS,
             **note_options(),
         ))
 

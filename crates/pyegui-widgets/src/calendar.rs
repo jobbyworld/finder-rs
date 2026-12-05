@@ -316,7 +316,12 @@ pub fn calendar(ui: &mut Ui, state: &mut CalendarState, events: &[CalEvent], o: 
     c.out.mode_changed = out_header.mode_changed;
     let mode = state.mode.unwrap_or(o.mode);
     let shown = state.shown.unwrap_or(o.today);
-    let height = o.max_height.unwrap_or_else(|| ui.available_height()).max(200.0);
+    let mut height = o.max_height.unwrap_or_else(|| ui.available_height()).max(200.0);
+    // an infinite height is automatic: a month is as tall as its weeks, a week and the agenda have a usual height
+    let auto = height.is_infinite();
+    if auto {
+        height = 46.0 + 340.0;
+    }
     let width = ui.available_width().max(280.0);
     let v = ui.visuals().clone();
     let row_h = TextStyle::Small.resolve(ui.style()).size + 6.0;
@@ -324,7 +329,9 @@ pub fn calendar(ui: &mut Ui, state: &mut CalendarState, events: &[CalEvent], o: 
         CalendarMode::Month => {
             let days = month_days(shown, o.sunday_first);
             let weeks = days.len() / 7;
-            let (rect, _) = ui.allocate_exact_size(vec2(width, height - 46.0), Sense::hover());
+            // a week is at least 60 high: the room asked is never less than the weeks need, or the grid
+            // would be drawn out of its box over what follows
+            let (rect, _) = ui.allocate_exact_size(vec2(width, (height - 46.0).max(18.0 + 60.0 * weeks as f32)), Sense::hover());
             let w = rect.width() / 7.0;
             weekday_names(ui, rect.left(), rect.top(), w, o.sunday_first);
             let top = rect.top() + 18.0;
@@ -387,7 +394,7 @@ pub fn calendar(ui: &mut Ui, state: &mut CalendarState, events: &[CalEvent], o: 
         }
         CalendarMode::Agenda => {
             let last = shown + Duration::days(o.agenda_days - 1);
-            ScrollArea::vertical().id_salt(("pyegui-cal-agenda", &o.id)).max_height(height - 46.0).auto_shrink([false, false]).show(ui, |ui| {
+            ScrollArea::vertical().id_salt(("pyegui-cal-agenda", &o.id)).max_height(height - 46.0).auto_shrink([false, auto]).show(ui, |ui| {
                 let mut any = false;
                 let mut day = shown;
                 while day <= last {

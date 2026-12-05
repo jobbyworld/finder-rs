@@ -323,7 +323,8 @@ const CALENDAR_TEXT_KEYS: &[&str] = &["today", "month", "week", "agenda", "week_
 ///     changes are returned as ``("config", ...)``; ``"read"``: for a view inside a note, the tabs of the views and the
 ///     cells only, no toolbar and no configuration
 ///
-///     max_height (float): the height of the view (default: all the room)
+///     max_height (float or str): the height of the view in points (default: all the room), or ``"auto"``: as tall as its
+///     content (a table is as long as its rows, a month as its weeks, the lanes of a kanban as their cards)
 ///
 ///     id (str): tells two views of one ui apart
 ///
@@ -347,6 +348,7 @@ const CALENDAR_TEXT_KEYS: &[&str] = &["today", "month", "week", "agenda", "week_
 ///
 /// Example::
 ///
+///     # a fixed height, 600 points
 ///     for event in vues_view(vf, text, max_height=600):
 ///         if event[0] == "cell":
 ///             _, path, def_id, name, value, new_def = event
@@ -354,6 +356,9 @@ const CALENDAR_TEXT_KEYS: &[&str] = &["today", "month", "week", "agenda", "week_
 ///             vf.invalidate()
 ///         elif event[0] == "config":
 ///             write(path, vues_apply(text, [event[1]]))
+///
+///     # an automatic height: the view takes what its content needs
+///     events = vues_view(vf, text, max_height="auto")
 #[pyfunction]
 #[pyo3(signature = (vf, text, **kwargs))]
 pub(crate) unsafe fn vues_view(py: Python<'_>, vf: &Bound<'_, VuesFile>, text: &str, kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<Py<PyList>> {
@@ -397,7 +402,12 @@ pub(crate) unsafe fn vues_view(py: Python<'_>, vf: &Bound<'_, VuesFile>, text: &
         }
     }
     let editable = kwarg::<bool>(kwargs, "editable")?.unwrap_or(true);
-    let max_height = kwarg::<f32>(kwargs, "max_height")?.filter(|h| *h > 0.0);
+    // a number of points, or "auto": as tall as the content (an infinite height for the core)
+    let max_height = match kwarg::<String>(kwargs, "max_height") {
+        Ok(Some(word)) if word == "auto" => Some(f32::INFINITY),
+        Ok(Some(word)) => return Err(PyValueError::new_err(format!("max_height: a number or \"auto\", not {word:?}"))),
+        _ => kwarg::<f32>(kwargs, "max_height")?.filter(|h| *h > 0.0),
+    };
     let mode = match kwarg::<String>(kwargs, "mode")?.as_deref() {
         None | Some("edit") => pyegui_core::vues_view::VuesMode::Edit,
         Some("read") => pyegui_core::vues_view::VuesMode::Read,
