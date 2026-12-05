@@ -114,12 +114,9 @@ from pyegui import (
     FileWatcher,
     Float,
     Int,
-    PdfDocument,
-    PdfView,
     Str,
     TagTreeView,
     Tags,
-    Terminal,
     add_enabled,
     add_space,
     available_height,
@@ -161,15 +158,12 @@ from pyegui import (
     left_panel,
     macshell,
     markdown,
-    markdown_to_pdf,
     menu_button,
     menu_image_button,
     modal,
     path_breadcrumb,
     path_breadcrumb_edit,
     path_combo,
-    pdf_thumbnail,
-    pdf_view,
     pointer_pos,
     pointer_pressed,
     mouse_button_pressed,
@@ -206,7 +200,6 @@ from pyegui import (
     strong,
     tag_tree_view,
     tags_edit,
-    terminal,
     text_edit_multiline,
     text_edit_singleline,
     date_picker_at,
@@ -221,6 +214,41 @@ from pyegui import (
     window,
     slider_float,
 )
+
+# a build of pyegui without the `pdf` Cargo feature (smaller) has no PDF reader: the Finder then opens the PDF with
+# the system, shows no preview and no page count, and cannot export a markdown file to PDF
+HAS_PDF = hasattr(pyegui, "PdfView")
+if HAS_PDF:
+    from pyegui import PdfDocument, PdfView, markdown_to_pdf, pdf_thumbnail, pdf_view
+
+# a build without the `terminal` Cargo feature has no `Terminal` nor `terminal`: the Finder then has no Terminal and
+# Python panes, no button to show them and no setting of their opacity (the stand-ins below do nothing)
+HAS_TERMINAL = hasattr(pyegui, "Terminal")
+if HAS_TERMINAL:
+    from pyegui import Terminal, terminal
+else:
+
+    class Terminal:
+        """stands in for the terminal state of a build of pyegui without the terminals"""
+
+        has_focus = False
+        font = None
+        font_size = 13.0
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def run(self, *args, **kwargs):
+            pass
+
+        def restart(self, *args, **kwargs):
+            pass
+
+        def set_colors(self, *args, **kwargs):
+            pass
+
+    def terminal(*args, **kwargs):
+        pass
 
 # ==================================================================================================
 # the tags database (a SQLite file shared with finder-rs)
@@ -1132,6 +1160,8 @@ class TagStore:
         table pdf_info. Without a new walk: it also reads the PDF indexed before pdf_info existed.
         Returns (read, with an error, up to date), or None if cancelled. Run index_folder first.
         Safe to call from a thread, like index_folder. `progress(done, total)` after each file, `on_file(path)` before reading one."""
+        if not HAS_PDF:  # no reader in this build of pyegui: nothing is read
+            return (0, 0, 0)
         db = self.db if self.path == ":memory:" else sqlite3.connect(str(self.path), timeout=30)
         inside = "%" if root is None else like_inside(tag_key(root))
         try:
@@ -2357,6 +2387,19 @@ font_overrides = {which: Bool(False) for which in ("files", "tabs", "section", "
 accent_custom = Bool(False)  # the accent is the color of the picker, not one of ACCENTS
 accent_rgb = RGB(*unit((0x3B, 0x82, 0xF6)))
 term_opacity = Float(0.2)  # how opaque the background of the terminals is, 1 is opaque
+# the notes (markdown), set in the Apparence window and kept between two runs: the same options as finder-rs
+note_numbers = Bool(False)  # the headings are numbered (1, 1.1, 1.2...) in the margin
+note_fold = Bool(False)  # a chevron in the margin folds the section of a heading
+note_narrow = Bool(False)  # the text is in a column of NOTE_COLUMN points, centered
+NOTE_COLUMN = 640
+
+
+def note_options():
+    """what the options of the Apparence window give to the drawing of a note (Vue and Édition)"""
+    options = {"heading_numbers": note_numbers.value, "fold_sections": note_fold.value}
+    if note_narrow.value:
+        options.update(max_width=NOTE_COLUMN, align="center")
+    return options
 bg_open = Bool(False)  # the panel of the look
 look_applied = {"style": None}  # what was given to pyegui last
 
@@ -3457,7 +3500,12 @@ def look_properties():
     add("save.go", "Enregistrer", saving, "action", "", "Écrit les valeurs montrées comme jetons de la feuille", label="Enregistrer dans la feuille")
     if save_status.value:
         add("save.status", "", saving, "text", save_status.value, "", readonly=True)
-    add("terminal.opacity", "Opacité du terminal", "Terminal", "range", str(round(term_opacity.value * 100)), min=0, max=100, integer=True, unit=" %")
+    notes_group = "Notes"
+    add("notes.numbers", "Numéroter les titres", notes_group, "bool", note_numbers.value, "Les numéros (1, 1.1, 1.2...) sont dans la marge, le texte de la note n'est pas modifié")
+    add("notes.fold", "Sections repliables", notes_group, "bool", note_fold.value, "Un chevron dans la marge replie la section d'un titre")
+    add("notes.narrow", "Colonne 640 px", notes_group, "bool", note_narrow.value, "Le texte des notes est dans une colonne de 640 points, centrée")
+    if HAS_TERMINAL:
+        add("terminal.opacity", "Opacité du terminal", "Terminal", "range", str(round(term_opacity.value * 100)), min=0, max=100, integer=True, unit=" %")
     return rows
 
 
@@ -3569,6 +3617,8 @@ def apply_look_change(change):
         look_applied["style"] = None
     elif id == "terminal.opacity":
         term_opacity.value = float(value) / 100
+    elif id in ("notes.numbers", "notes.fold", "notes.narrow"):
+        {"notes.numbers": note_numbers, "notes.fold": note_fold, "notes.narrow": note_narrow}[id].value = value == "1"
 
 
 def background_window():
@@ -3646,6 +3696,7 @@ def snapshot():
         },
         "accent_custom": "#%02x%02x%02x" % rgb_of(accent_rgb) if accent_custom.value else None,
         "terminal_opacity": term_opacity.value,
+        "notes": {"numbers": note_numbers.value, "fold": note_fold.value, "narrow": note_narrow.value},
         "tag_tree_folded": tag_tree.folded,
         "folder": str(current()),
         "tree_open": tree.open_folders,
@@ -3732,6 +3783,9 @@ def restore(saved):
             pass
     if isinstance(saved.get("terminal_opacity"), (int, float)):
         term_opacity.value = float(saved["terminal_opacity"])
+    if isinstance(saved.get("notes"), dict):
+        for key, holder in (("numbers", note_numbers), ("fold", note_fold), ("narrow", note_narrow)):
+            holder.value = bool(saved["notes"].get(key, holder.value))
     tag_tree.folded = [p for p in saved.get("tag_tree_folded", []) if isinstance(p, str)]
     tree.open_folders = [p for p in saved.get("tree_open", []) if isinstance(p, str)]
     for name, v in (("tree", tree), ("list", files_list)):
@@ -5218,7 +5272,7 @@ def toolbar():
         # right click opens the menu of the panes
         toggled = segmented_buttons(
             [
-                {"icon": svg("terminal"), "tooltip": "Afficher le terminal"},
+                *([{"icon": svg("terminal"), "tooltip": "Afficher le terminal"}] if HAS_TERMINAL else []),
                 {
                     "icon": svg("dock-open" if show_dock.value else "dock-closed"),
                     "tooltip": "Afficher / masquer les volets (clic droit : gérer)",
@@ -5228,10 +5282,10 @@ def toolbar():
             id="panes",
             size=18,
         )
-        if toggled == 0:
+        if HAS_TERMINAL and toggled == 0:
             show_dock.value = True
             show_pane("Terminal")
-        elif toggled == 1:
+        elif toggled == (1 if HAS_TERMINAL else 0):
             show_dock.value = not show_dock.value
 
     bar(left=left, center=middle, right=right, center_align="left", height=available_height())
@@ -5453,7 +5507,8 @@ def is_markdown(path):
 
 
 def is_pdf(path):
-    return Path(path).suffix.lower() == ".pdf"
+    """a PDF that this build of pyegui can show (False without the `pdf` feature: the system opens it)"""
+    return HAS_PDF and Path(path).suffix.lower() == ".pdf"
 
 
 def is_vues(path):
@@ -5918,7 +5973,7 @@ def note_edit_body(text):
     path = reading.value
     # egui-md edits the body as it is drawn: the links of the vault, the notes and the .vues it embeds
     events = markdown_edit(
-        body_edit, id=f"note edit {path}", path=path,
+        body_edit, id=f"note edit {path}", path=path, **{k: v for k, v in note_options().items() if k != "align"},
         exists_func=lambda name: note_link_exists(name, path),
         include_func=note_include_text,
         vues_func=lambda file, section: vues_draw(file, section, app("note_vues_height")),
@@ -6597,6 +6652,7 @@ def reader():
             index, shown, reading.value, id=f"reader {reading.value}",
             max_depth=app("note_embed_depth"), refresh=app("note_embed_refresh"), open_links=True,
             vues_func=lambda path, section: vues_draw(path, section, app("note_vues_height")), **NOTE_BODY_TEXTS,
+            **note_options(),
         ))
 
     scroll_area_vertical(body, persist_id=f"note scroll {reading.value}")
@@ -6845,7 +6901,7 @@ def preview():
     grid("info", rows, num_columns=2, spacing=(12, 6))
 
     suffix = item["path"].suffix.lower()
-    if suffix == ".pdf":
+    if suffix == ".pdf" and HAS_PDF:
         first = pdf_first_page(item["path"])
         if first is not None and not first.error and not first.needs_password:
             if pdf_thumbnail(first, 1, size=220, label=False):  # a click opens it in the central view
@@ -7992,7 +8048,7 @@ ACTIONS = [
         "Exporter en PDF",
         "open",
         None,
-        lambda: markdown_target() is not None,
+        lambda: HAS_PDF and markdown_target() is not None,
         export_markdown_pdf,
     ),
     (
@@ -8193,8 +8249,7 @@ ACTIONS = [
             "Recherche",
             *WATCH_PANES,
             *JOB_PANES,
-            "Terminal",
-            "Python",
+            *(("Terminal", "Python") if HAS_TERMINAL else ()),
         )  # ALL_PANES is defined further down
     ],
     *(
@@ -9527,7 +9582,7 @@ PANES = {
 BOTTOM_PANES = {
     "Terminal": zone_pane("dock", shell_pane),
     "Python": zone_pane("dock", python_pane),
-}
+} if HAS_TERMINAL else {}
 ALL_PANES = {**PANES, **BOTTOM_PANES}
 central_ui = zone_pane("content", content, margin=8)
 
@@ -9554,9 +9609,10 @@ def make_dock():
                     "vertical",
                     [
                         DockPane(CENTRAL, lambda: draw_tab(CENTRAL), hide_tab=True, central=True, label=lambda: tab_name(CENTRAL)),  # no tab while the files are alone
-                        DockContainer(
-                            "tabs",
-                            [dock_pane(title, ui) for title, ui in BOTTOM_PANES.items()],
+                        *(
+                            [DockContainer("tabs", [dock_pane(title, ui) for title, ui in BOTTOM_PANES.items()])]
+                            if BOTTOM_PANES
+                            else []
                         ),
                     ],
                 ),
@@ -9601,7 +9657,8 @@ default_layout = None
 dock = make_dock()
 default_layout = dock.save()
 default_layout["shares"] = [4.0, 1.0]  # the files take most of the width
-default_layout["children"][0]["shares"] = [3.0, 1.0]  # and most of the height, over the terminals
+if BOTTOM_PANES:
+    default_layout["children"][0]["shares"] = [3.0, 1.0]  # and most of the height, over the terminals
 dock.load(default_layout)
 
 

@@ -101,10 +101,16 @@ fn matches(entry: &Entry, filters: &Filters, needle: &str, now: SystemTime) -> b
         if !is_pdf {
             return false;
         }
-        let info = pyegui_core::pdf::info_of_path(&entry.path.to_string_lossy());
-        if info.pages.unwrap_or(0) < filters.min_pages as usize {
-            return false;
+        // the page count needs the PDF reader: a build without it cannot keep the files by pages
+        #[cfg(feature = "pdf")]
+        {
+            let info = pyegui_core::pdf::info_of_path(&entry.path.to_string_lossy());
+            if info.pages.unwrap_or(0) < filters.min_pages as usize {
+                return false;
+            }
         }
+        #[cfg(not(feature = "pdf"))]
+        return false;
     }
     true
 }

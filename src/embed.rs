@@ -295,7 +295,10 @@ fn body_with_front(original: &str, new_body: &str) -> String {
 ///
 ///     open_links (bool): default True: a link ``https://`` (a bare url too) is opened in the browser by the core and is NOT returned; False: it is returned once as ``("url", url, None)`` and the app opens it
 ///
-///     max_image_width (int), max_width (float), mermaid_theme (str): as for `markdown`
+///     max_image_width (int), max_width (float), align (str), mermaid_theme (str): as for `markdown`
+///
+///     heading_numbers (bool), fold_sections (bool): the headings numbered in the margin, their sections folded by a chevron; the
+///     folded ones are kept under ``fold_key`` (default: ``path``). Default is False
 ///
 ///     vues_func (callable): draws a ``![[x.vues]]`` in its box: called as ``vues_func(path, section)`` (``section`` is the
 ///     view named after ``#``, or None) inside the box, like any nested function; without it the box is empty
@@ -334,6 +337,15 @@ unsafe fn note_body(py: Python<'_>, index: &Bound<'_, LinkIndex>, text: &str, pa
     o.markdown = MarkdownOptions {
         max_image_width: kwarg::<usize>(kwargs, "max_image_width")?,
         max_width: kwarg::<f32>(kwargs, "max_width")?.filter(|w| *w > 0.0),
+        align: match kwarg::<String>(kwargs, "align")?.as_deref() {
+            None | Some("left") => 0.0,
+            Some("center") => 0.5,
+            Some("right") => 1.0,
+            Some(other) => return Err(PyValueError::new_err(format!("Unknown align '{other}', expected left, center or right"))),
+        },
+        heading_numbers: kwarg::<bool>(kwargs, "heading_numbers")?.unwrap_or(false),
+        fold_sections: kwarg::<bool>(kwargs, "fold_sections")?.unwrap_or(false),
+        fold_key: Some(kwarg::<String>(kwargs, "fold_key")?.unwrap_or_else(|| path.to_owned())),
         mermaid_theme: kwarg::<String>(kwargs, "mermaid_theme")?,
         open_links: kwarg::<bool>(kwargs, "open_links")?.unwrap_or(true),
         id: format!("body-{id}"),

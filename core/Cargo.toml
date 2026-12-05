@@ -14,11 +14,13 @@ pyegui-style = { path = "../crates/pyegui-style" }
 pyegui-widgets = { path = "../crates/pyegui-widgets" }
 pyegui-files = { path = "../crates/pyegui-files" }
 pyegui-shell = { path = "../crates/pyegui-shell" }
-pyegui-terminal = { path = "../crates/pyegui-terminal" }
+pyegui-terminal = { path = "../crates/pyegui-terminal", optional = true }
 pyegui-text = { path = "../crates/pyegui-text", default-features = false }
 pyegui-notes = { path = "../crates/pyegui-notes" }
 pyegui-pdf = { path = "../crates/pyegui-pdf", optional = true }
 
 [features]
-default = ["pdf"]
+default = ["pdf", "mermaid", "terminal"]
+terminal = ["dep:pyegui-terminal"]
 pdf = ["dep:pyegui-pdf", "pyegui-text/pdf"]
+mermaid = ["pyegui-text/mermaid"]

@@ -1164,7 +1164,11 @@ fn parse_shortcut(shortcut: &str) -> PyResult<(egui::Modifiers, egui::Key)> {
 unsafe fn key_pressed(shortcut: &str, when_typing: bool) -> PyResult<bool> {
     let (modifiers, key) = parse_shortcut(shortcut)?;
     let ctx = panel_parent_ui(&UI)?.ctx().clone(); // no widget: the central panel is not opened
-    if !when_typing && (ctx.text_edit_focused() || crate::terminal::terminal_focused(&ctx)) {
+    #[cfg(feature = "terminal")]
+    let terminal_focus = crate::terminal::terminal_focused(&ctx);
+    #[cfg(not(feature = "terminal"))]
+    let terminal_focus = false;
+    if !when_typing && (ctx.text_edit_focused() || terminal_focus) {
         return Ok(false);
     }
     // copy, cut and paste reach egui as events, not as keys

@@ -454,6 +454,7 @@ pub struct FinderApp {
     tab_focus: std::collections::HashMap<u64, egui::Id>,
     /// the tabs drawn in the last frame and in this one: a tab that was not shown gets its focus back
     tabs_drawn: (std::collections::HashSet<u64>, std::collections::HashSet<u64>),
+#[cfg(feature = "pdf")]
     preview_pdf: Option<(PathBuf, pyegui_core::pdf_view::PdfDocument)>,
 }
 
@@ -911,6 +912,7 @@ impl FinderApp {
             active_tab: 0,
             tab_focus: Default::default(),
             tabs_drawn: Default::default(),
+            #[cfg(feature = "pdf")]
             preview_pdf: None,
         };
         app.apply_theme(ctx);
@@ -1022,6 +1024,7 @@ impl FinderApp {
     }
 
     /// The markdown file to export: the one selected, else the one open in the central view
+    #[cfg(feature = "pdf")]
     pub fn markdown_target(&self) -> Option<PathBuf> {
         let is_md = |p: &Path| p.extension().is_some_and(|e| matches!(e.to_string_lossy().to_lowercase().as_str(), "md" | "markdown"));
         if self.selected.len() == 1 {
@@ -1502,25 +1505,30 @@ impl FinderApp {
     }
 
     /// Terminal actions: the shell follows the folder shown (toggle)
+    #[cfg(feature = "terminal")]
     pub fn toggle_follow_terminal(&mut self) {
         self.terminals.follow = !self.terminals.follow;
     }
 
     /// Terminal actions: `cd` to the folder shown
+    #[cfg(feature = "terminal")]
     pub fn terminal_cd_here(&mut self) {
         let folder = self.folder().to_path_buf();
         self.terminals.cd_here(&folder);
     }
 
+    #[cfg(feature = "terminal")]
     pub fn restart_shell(&mut self) {
         let folder = self.folder().to_path_buf();
         self.terminals.restart_shell(&folder);
     }
 
+    #[cfg(feature = "terminal")]
     pub fn restart_python(&mut self) {
         self.terminals.python.restart(None);
     }
 
+    #[cfg(feature = "terminal")]
     pub fn toggle_terminal(&mut self) {
         self.show_terminal = !self.show_terminal;
     }
@@ -2360,7 +2368,7 @@ impl FinderApp {
             self.palette = Some((String::new(), 0));
             return;
         }
-        if ctx.text_edit_focused() || pyegui_core::terminal::terminal_focused(ctx) || self.rename.is_some() || self.confirm_delete.is_some() || self.palette.is_some() {
+        if ctx.text_edit_focused() || terminals::focused(ctx) || self.rename.is_some() || self.confirm_delete.is_some() || self.palette.is_some() {
             return;
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Space)) {
@@ -2410,7 +2418,7 @@ impl FinderApp {
     }
 
     pub fn terminals_shown(&self) -> bool {
-        self.show_terminal
+        cfg!(feature = "terminal") && self.show_terminal
     }
 
     /// A terminal pane of the dock
@@ -2544,16 +2552,19 @@ impl FinderApp {
             // the right part, from the edge: the terminal and the panes, the search, the view
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(4.0);
-                let toggles = glyphs::segmented(ui, "panes", 18.0, &[
-                    glyphs::cell(glyphs::TERMINAL, self.show_terminal, "Terminal (⌘T)"),
-                    glyphs::cell(glyphs::by_name(if self.show_dock { "dock-open" } else { "dock-closed" }), false, "Afficher / masquer les volets (⌘J, clic droit : gérer)"),
-                ]);
+                // the terminal toggle only exists with the feature `terminal`
+                let dock_cell = usize::from(cfg!(feature = "terminal"));
+                let mut cells = Vec::new();
+                #[cfg(feature = "terminal")]
+                cells.push(glyphs::cell(glyphs::TERMINAL, self.show_terminal, "Terminal (⌘T)"));
+                cells.push(glyphs::cell(glyphs::by_name(if self.show_dock { "dock-open" } else { "dock-closed" }), false, "Afficher / masquer les volets (⌘J, clic droit : gérer)"));
+                let toggles = glyphs::segmented(ui, "panes", 18.0, &cells);
                 match toggles.clicked {
-                    Some(0) => self.show_terminal = !self.show_terminal,
-                    Some(1) => self.show_dock = !self.show_dock,
+                    Some(i) if i == dock_cell => self.show_dock = !self.show_dock,
+                    Some(_) => self.show_terminal = !self.show_terminal,
                     _ => {}
                 }
-                egui::Popup::context_menu(&toggles.responses[1])
+                egui::Popup::context_menu(&toggles.responses[dock_cell])
                     .style(pyegui_core::style::menu_style())
                     .show(|ui| {
                         if ui.checkbox(&mut self.show_dock, "Afficher / Masquer").clicked() {
@@ -2755,6 +2766,7 @@ impl FinderApp {
         if cfg!(windows) {
             add("blue", "Dossiers bleus", "Général", Kind::Bool, if self.blue_folders { "1" } else { "0" }.to_owned(), "Les dossiers de Windows dans le bleu du Finder, pas dans le jaune de l'Explorateur");
         }
+        #[cfg(feature = "terminal")]
         add("terminal.show", "Afficher le terminal", "Général", Kind::Bool, if self.show_terminal { "1" } else { "0" }.to_owned(), "");
         // the notes (markdown): kept between two runs
         let on = |b: bool| if b { "1" } else { "0" }.to_owned();
@@ -2787,6 +2799,7 @@ impl FinderApp {
             rows.push(p);
         };
         font_row("font.ui", "Police", &self.font_ui);
+        #[cfg(feature = "terminal")]
         font_row("font.terminal", "Terminal", &self.font_terminal);
         {
             let current = self.looks[dark as usize].text.clone().unwrap_or_else(|| pyegui_core::property_set::to_hex(style.visuals.text_color(), false));
@@ -2804,6 +2817,7 @@ impl FinderApp {
             rows.push(p);
         };
         size_row("font.ui_size", "Taille générale", self.font_size, 9.0, 24.0);
+        #[cfg(feature = "terminal")]
         size_row("font.terminal_size", "Taille du terminal", self.terminal_font_size, 8.0, 30.0);
         let body_size = egui::TextStyle::Body.resolve(style).size;
         let file_name_size = self.file_name_font_size.or(pyegui_core::files::name_size(dark)).unwrap_or(body_size);
@@ -3782,6 +3796,36 @@ impl FinderApp {
         true
     }
 
+#[cfg(feature = "pdf")]
+    /// The pages, title and author of a PDF, and its first page
+    fn pdf_preview(&mut self, ui: &mut egui::Ui, path: &Path) {
+        if self.preview_pdf.as_ref().map(|(p, _)| p.as_path()) != Some(path) {
+            let doc = pyegui_core::pdf_view::PdfDocument::open(path.to_string_lossy().into_owned(), None, false);
+            self.preview_pdf = Some((path.to_path_buf(), doc));
+        }
+        if let Some((_, doc)) = self.preview_pdf.as_mut() {
+            let info = doc.info();
+            egui::Grid::new("pdf-infos").num_columns(2).show(ui, |ui| {
+                ui.weak("Pages");
+                ui.label(info.pages.map(|p| p.to_string()).unwrap_or_default());
+                ui.end_row();
+                for (label, value) in [("Titre", &info.title), ("Auteur", &info.author)] {
+                    if let Some(v) = value {
+                        ui.weak(label);
+                        ui.label(v);
+                        ui.end_row();
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            let options = pyegui_core::pdf_view::ThumbnailOptions { size: (ui.available_width() - 12.0).min(260.0), label: false, ..Default::default() };
+            let _ = pyegui_core::pdf_view::pdf_thumbnail(ui, doc, 1, &options);
+        }
+    }
+
+    #[cfg(not(feature = "pdf"))]
+    fn pdf_preview(&mut self, _ui: &mut egui::Ui, _path: &Path) {}
+
     pub fn preview(&mut self, ui: &mut egui::Ui) {
         ui.add_space(6.0);
         let selection: Vec<&Entry> = self.items.iter().filter(|e| self.selected.contains(&e.path)).collect();
@@ -3808,29 +3852,8 @@ impl FinderApp {
                     ui.end_row();
                 });
                 ui.separator();
-                if e.path.extension().is_some_and(|x| x.eq_ignore_ascii_case("pdf")) {
-                    if self.preview_pdf.as_ref().map(|(p, _)| p) != Some(&e.path) {
-                        let doc = pyegui_core::pdf_view::PdfDocument::open(e.path.to_string_lossy().into_owned(), None, false);
-                        self.preview_pdf = Some((e.path.clone(), doc));
-                    }
-                    if let Some((_, doc)) = self.preview_pdf.as_mut() {
-                        let info = doc.info();
-                        egui::Grid::new("pdf-infos").num_columns(2).show(ui, |ui| {
-                            ui.weak("Pages");
-                            ui.label(info.pages.map(|p| p.to_string()).unwrap_or_default());
-                            ui.end_row();
-                            for (label, value) in [("Titre", &info.title), ("Auteur", &info.author)] {
-                                if let Some(v) = value {
-                                    ui.weak(label);
-                                    ui.label(v);
-                                    ui.end_row();
-                                }
-                            }
-                        });
-                        ui.add_space(6.0);
-                        let options = pyegui_core::pdf_view::ThumbnailOptions { size: (ui.available_width() - 12.0).min(260.0), label: false, ..Default::default() };
-                        let _ = pyegui_core::pdf_view::pdf_thumbnail(ui, doc, 1, &options);
-                    }
+                if e.path.extension().is_some_and(|x| x.eq_ignore_ascii_case("pdf")) && cfg!(feature = "pdf") {
+                    self.pdf_preview(ui, &e.path);
                 } else if model::is_image(&e.path) {
                     let uri = file_uri(&e.path);
                     ui.add(egui::Image::new(uri).max_width(ui.available_width()).corner_radius(6.0));
@@ -4219,7 +4242,7 @@ impl FinderApp {
         if sidebar_shown != before {
             self.show_sidebar = sidebar_shown;
         }
-        if self.show_terminal {
+        if self.terminals_shown() {
             let folder = self.folder().to_path_buf();
             self.terminals.follow(&folder);
         }

@@ -48,6 +48,7 @@ mod base;
 mod vues;
 mod settings;
 mod shell;
+#[cfg(feature = "terminal")]
 mod terminal;
 mod titlebar;
 mod viewport;
@@ -3779,6 +3780,7 @@ fn pyegui(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "pdf")]
     markdown_pdf::register(m)?;
     style::register(m)?;
+    #[cfg(feature = "terminal")]
     terminal::register(m)?;
     watcher::register(m)?;
     files::register(m)?;

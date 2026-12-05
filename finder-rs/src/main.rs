@@ -22,6 +22,7 @@ mod tagstore;
 mod search;
 mod sheets;
 mod sqlpane;
+#[cfg_attr(not(feature = "terminal"), path = "terminals_off.rs")]
 mod terminals;
 mod viewer;
 mod views;

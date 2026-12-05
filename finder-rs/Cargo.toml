@@ -11,13 +11,13 @@ path = "src/main.rs"
 
 [dependencies]
 pyegui-core = { path = "../core", default-features = false }
-eframe = { version = "0.38.0", features = ["glow", "persistence"] }
-egui_extras = { version = "0.38.0", features = ["all_loaders"] }
+eframe = { version = "0.38.0", default-features = false, features = ["glow", "persistence", "accesskit", "clipboard", "default_fonts", "links", "system_fonts", "wayland", "web_screen_reader", "x11"] }
+egui_extras = { version = "0.38.0", features = ["file", "image", "svg", "gif"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "ico"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 egui_tiles = "0.19.0"
-egui-md = { git = "https://github.com/jobbyworld/egui-md", rev = "45a1fcd06ea8eddf4a2455a42a424ba1097e8ea9" }
+egui-md = { git = "https://github.com/jobbyworld/egui-md", rev = "45a1fcd06ea8eddf4a2455a42a424ba1097e8ea9", default-features = false, features = ["syntect", "emoji", "svg-text"] }
 chrono = "0.4.45"
 rusqlite = { version = "0.32", features = ["bundled", "functions"] }
 fs4 = { version = "1.1.0", features = ["sync"] }
@@ -29,5 +29,9 @@ trash = "5"
 winresource = "0.1"
 
 [features]
-default = ["pdf"]
+default = ["pdf", "mermaid", "terminal", "wgpu", "http-images"]
+mermaid = ["pyegui-core/mermaid", "egui-md/mermaid"]
 pdf = ["pyegui-core/pdf"]
+terminal = ["pyegui-core/terminal"]
+wgpu = ["eframe/wgpu"]
+http-images = ["egui_extras/http"]

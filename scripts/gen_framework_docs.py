@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pyegui
 
+ALLOW_MISSING = "--allow-missing" in sys.argv  # a build with fewer Cargo features: skip the names it does not have
+
 OUT = Path(__file__).resolve().parent.parent / "docs" / "framework"
 
 # file name, title, introduction, names. "Class.member" puts one member of a class in a theme
@@ -272,11 +274,16 @@ def main():
         for name in names:
             if "." in name:
                 cls_name, member = name.split(".")
+                if ALLOW_MISSING and not hasattr(getattr(pyegui, cls_name, None), member):
+                    continue
                 parts.append(describe_member(cls_name, member))
                 placed.add(name)
                 continue
             if name not in public:
-                sys.exit(f"{name} of theme {file_name} is not in pyegui")
+                if ALLOW_MISSING:  # a build with fewer Cargo features: the docs are then partial, write them elsewhere
+                    print(f"skipped: {name} of theme {file_name} is not in this build of pyegui", file=sys.stderr)
+                    continue
+                sys.exit(f"{name} of theme {file_name} is not in pyegui (a build without a Cargo feature? --allow-missing)")
             obj = getattr(pyegui, name)
             placed.add(name)
             if inspect.isclass(obj):

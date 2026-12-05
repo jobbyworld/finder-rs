@@ -92,6 +92,80 @@ Install from source:
    git clone git@github.com:jobbyworld/pyegui.git
    pip install <path to pyegui>
 
+Build with all or some of the features
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Parts of the framework are Cargo features, so that a smaller executable can leave out what it does not
+use. The same five features exist for the Python extension (``pyegui``) and for the Rust Finder (``finder-rs``);
+all of them are on by default.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Feature
+     - What it brings
+     - Without it
+   * - ``pdf``
+     - PDF reader, viewer, thumbnails, ``pdf_info`` and ``markdown_to_pdf`` (the biggest: about 12 MiB)
+     - the Python names ``PdfDocument``, ``PdfView``, ``pdf_view``, ``pdf_thumbnail``, ``pdf_info`` and
+       ``markdown_to_pdf`` do not exist; ``finder-rs`` opens a PDF with the system
+   * - ``mermaid``
+     - the ``mermaid`` diagrams of the markdown (about 3 MiB)
+     - a ```mermaid`` block stays a code block
+   * - ``terminal``
+     - ``Terminal`` and ``terminal``: a shell in a pseudo terminal (about 0.3 MiB)
+     - no Terminal and Python panes in the Finders
+   * - ``wgpu``
+     - the GPU renderer (Metal, Vulkan, DirectX 12; about 3 MiB)
+     - the window is drawn with OpenGL
+   * - ``http-images``
+     - images shown from an ``http(s)`` url (about 1 MiB)
+     - only local images
+
+The Python extension, all features (what ``pip install`` does):
+
+.. code:: bash
+
+   maturin develop --release                                      # into the current virtual environment
+   maturin build --release                                        # a wheel, in target/wheels
+
+Only some of them (``--no-default-features`` drops all, ``--features`` puts back the ones listed, comma separated):
+
+.. code:: bash
+
+   maturin develop --release --no-default-features                # the smallest
+   maturin develop --release --no-default-features --features pdf # only the PDF
+   maturin develop --release --features terminal                  # the default ones (the whole list is in Cargo.toml)
+
+The Rust Finder (a native binary, no Python), with the profile ``dist`` (fat LTO, one codegen unit, stripped):
+
+.. code:: bash
+
+   cargo build --profile dist -p finder-rs                                   # all the features
+   cargo build --profile dist -p finder-rs --no-default-features             # the smallest
+   cargo build --profile dist -p finder-rs --no-default-features --features pdf,terminal
+   cargo build --profile small -p finder-rs                                  # opt-level "s": smaller, a little slower
+
+The binary is ``target/dist/finder`` (``target/small/finder``). Measured on macOS, stripped:
+
+====================================  =========
+Build of ``finder-rs``                Size
+====================================  =========
+all the features, ``dist``            35.7 MiB
+all the features, ``small``           27.3 MiB
+``--no-default-features``, ``dist``   20.6 MiB
+====================================  =========
+
+``examples/finder.py`` adapts itself to an extension built without ``pdf`` or ``terminal`` (it tests
+``HAS_PDF`` and ``HAS_TERMINAL``). Check what a build has with:
+
+.. code:: bash
+
+   python -c "import pyegui; print(hasattr(pyegui, 'PdfView'), hasattr(pyegui, 'Terminal'))"
+
+A build without ``--release`` is much slower to run and is meant for development only. The full
+reference of the features is in ``CLAUDE.md`` ("Cargo features").
+
 Usage
 -----
 

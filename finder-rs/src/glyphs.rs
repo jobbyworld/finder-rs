@@ -1,5 +1,7 @@
 //! The icons of the bars: the SVG files of `examples/icons` (the ones of `finder.py`), drawn in
 //! the color of the text, or in white on the accent color when selected.
+// the icons of the PDF bar are not drawn in a build without the `pdf` feature
+#![cfg_attr(not(feature = "pdf"), allow(dead_code))]
 
 use eframe::egui::{self, Color32, Response};
 

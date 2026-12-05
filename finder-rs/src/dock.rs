@@ -35,7 +35,11 @@ pub enum Pane {
 pub const PANES: [Pane; 11] = [Pane::Preview, Pane::Actions, Pane::Tags, Pane::Properties, Pane::Recent, Pane::Search, Pane::Index, Pane::Activity, Pane::Sql, Pane::Shell, Pane::Python];
 /// the panes of the first dock at the right of the folder, and those of the terminals below
 const SIDE: [Pane; 8] = [Pane::Preview, Pane::Actions, Pane::Tags, Pane::Properties, Pane::Recent, Pane::Search, Pane::Index, Pane::Activity];
+#[cfg(feature = "terminal")]
 const TERMINALS: [Pane; 2] = [Pane::Shell, Pane::Python];
+/// without the feature `terminal` there is no shell pane
+#[cfg(not(feature = "terminal"))]
+const TERMINALS: [Pane; 0] = [];
 
 
 impl Pane {
@@ -88,6 +92,9 @@ fn default_tree() -> Tree<Pane> {
         linear.shares.set_share(central, 3.0);
         linear.shares.set_share(side, 1.0);
     }
+    if TERMINALS.is_empty() {
+        return Tree::new(egui::Id::unique("finder-dock"), top, tiles);
+    }
     let terminals: Vec<TileId> = TERMINALS.iter().map(|p| tiles.insert_pane(*p)).collect();
     let terminals = tiles.insert_tab_tile(terminals);
     let root = tiles.insert_vertical_tile(vec![top, terminals]);
@@ -100,9 +107,10 @@ fn default_tree() -> Tree<Pane> {
 
 /// The layout saved, or the default one when there is none or it does not read
 pub fn restore(saved: Option<&str>) -> Tree<Pane> {
-    let mut tree = saved.and_then(|s| serde_json::from_str::<Tree<Pane>>(s).ok()).filter(|t| t.root().is_some() && t.tiles.find_pane(&Pane::Central(0)).is_some() && (t.tiles.find_pane(&Pane::Shell).is_some() || t.tiles.find_pane(&Pane::Python).is_some())).unwrap_or_else(default_tree);
+    let mut tree = saved.and_then(|s| serde_json::from_str::<Tree<Pane>>(s).ok()).filter(|t| t.root().is_some() && t.tiles.find_pane(&Pane::Central(0)).is_some() && (TERMINALS.is_empty() || t.tiles.find_pane(&Pane::Shell).is_some() || t.tiles.find_pane(&Pane::Python).is_some())).unwrap_or_else(default_tree);
     // the other tabs of folders are not kept between runs: their state is not
-    let others: Vec<TileId> = tree.tiles.iter().filter_map(|(id, t)| (matches!(t, Tile::Pane(Pane::Central(n)) if *n != 0) || matches!(t, Tile::Pane(Pane::Appearance))).then_some(*id)).collect();
+    // (a layout saved by a build with the terminals has panes of them: without the feature they are dropped)
+    let others: Vec<TileId> = tree.tiles.iter().filter_map(|(id, t)| (matches!(t, Tile::Pane(Pane::Central(n)) if *n != 0) || matches!(t, Tile::Pane(Pane::Appearance)) || (TERMINALS.is_empty() && matches!(t, Tile::Pane(Pane::Shell | Pane::Python)))).then_some(*id)).collect();
     for id in others {
         tree.remove_recursively(id);
     }

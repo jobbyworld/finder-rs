@@ -152,6 +152,7 @@ pub fn dialog_fill(dark: bool) -> Option<Color32> {
 }
 
 /// The colors of the terminals (light, dark) that the sheet gives under "terminal", None for the default ones
+#[cfg(feature = "terminal")]
 pub fn terminal(dark: bool) -> Option<Value> {
     value("terminal", dark).filter(Value::is_object)
 }

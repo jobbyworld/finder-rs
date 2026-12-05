@@ -222,6 +222,8 @@ fn preload_markdown_fonts() {
 ///
 ///     floating_toc (bool): a round button appears while the text is scrolled and opens the table of contents. Default is False
 ///
+///     max_width (float): width of the column of the text, in points; a wider area leaves the rest empty. Default is the whole width
+///
 ///     fold_key (str): where the folded sections are kept, by ``markdown_folds`` (default: ``path``)
 ///
 /// Returns:
@@ -262,6 +264,7 @@ unsafe fn markdown_edit(py: Python<'_>, text: &mut Str, kwargs: Option<&Bound<'_
     hooks.fold_sections = kwarg::<bool>(kwargs, "fold_sections")?.unwrap_or(false);
     hooks.floating_toc = kwarg::<bool>(kwargs, "floating_toc")?.unwrap_or(false);
     hooks.fold_key = kwarg::<String>(kwargs, "fold_key")?.or_else(|| path.clone());
+    hooks.max_width = kwarg::<f32>(kwargs, "max_width")?;
     let out = core::edit(ui, &id, &mut text.value, path.as_deref().map(Path::new), hooks);
     let mut events = Vec::new();
     if let Some(l) = out.wikilink {

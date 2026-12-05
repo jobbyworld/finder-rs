@@ -30,6 +30,11 @@ fn scheme(background: &str, foreground: &str, cursor: &str, selection: &str, pal
     s
 }
 
+/// A terminal has the focus: the keys go to its shell, not to the shortcuts of the app
+pub fn focused(ctx: &egui::Context) -> bool {
+    terminal::terminal_focused(ctx)
+}
+
 /// The colors of a terminal given by a style sheet: {"background", "foreground", "cursor", "selection", "palette"}.
 /// What the sheet does not give is the color of the theme of egui, like `Terminal.set_colors` of finder.py.
 fn scheme_of(value: &serde_json::Value) -> Scheme {

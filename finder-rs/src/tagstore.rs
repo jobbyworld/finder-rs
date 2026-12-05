@@ -11,7 +11,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::{params, Connection, OptionalExtension};
+#[cfg(feature = "pdf")]
+use rusqlite::OptionalExtension;
+use rusqlite::{params, Connection};
 
 pub(crate) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS tags (

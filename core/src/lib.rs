@@ -49,6 +49,7 @@ pub use pyegui_pdf::pdf_nav;
 pub use pyegui_pdf::pdf_text;
 #[cfg(feature = "pdf")]
 pub use pyegui_pdf::pdf_view;
+#[cfg(feature = "terminal")]
 pub use pyegui_terminal::terminal;
 pub use pyegui_text::gherkin;
 pub use pyegui_text::markdown;

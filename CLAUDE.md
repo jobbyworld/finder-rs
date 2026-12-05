@@ -29,6 +29,28 @@ terminal open and logs the events to it and to `~/.local/share/finder-{py,rs}/de
 removed in the SQL base, PDF metadata read, mermaid diagrams pre-rendered. The sink is `crates/pyegui-style/src/debuglog.rs`
 (`dlog!` in Rust, `pyegui.debug_log_enable` / `debug_log` / `debug_enabled` in Python).
 
+**Cargo features (smaller builds).** `pyegui` and `finder-rs` have the features `pdf` (the PDF reader, viewer and `markdown_to_pdf`,
+about 7 MiB of code), `wgpu` (the GPU renderer; without it the window uses OpenGL) and `http-images` (images shown from an
+http(s) url); all three are in `default`. A small build:
+
+```bash
+cargo build --profile dist -p finder-rs --no-default-features            # no PDF, no wgpu, no http
+.venv/bin/maturin develop --release --no-default-features --features pdf # keep only the PDF
+```
+
+Without `pdf` the Python names `PdfDocument`, `PdfView`, `pdf_view`, `pdf_thumbnail`, `pdf_info` and `markdown_to_pdf` do not
+exist (`finder.py` tests `HAS_PDF`; the docs script takes `--allow-missing`), and finder-rs opens a PDF with the system.
+Also `mermaid` (the diagrams: `mermaid-svg`, `usvg`, and `egui-md/mermaid`; without it a ```` ```mermaid ```` block stays a code block).
+Also `terminal` (measured: only 0.3 MiB, 20.6 against 20.9 MiB with `--no-default-features`, with the `dist` profile; the shell and Python panes of the dock, `Terminal` / `terminal` in Python; `alacritty_terminal`). Without it finder-rs has
+no Shell / Python panes, no terminal toggle, actions or settings (`terminals_off.rs` has the same names doing nothing; a dock layout saved with the
+panes drops them), and the Python names `Terminal` and `terminal` do not exist (`finder.py` tests `HAS_TERMINAL`: no Terminal and Python panes, no toggle button, no opacity setting; stand-ins of `Terminal` and `terminal` do nothing).
+`notes` and `files` are not features: the tags, the properties, the `.vues` and the file views are woven through the whole of finder-rs
+(`app.rs`, `viewer.rs`, `tagsui.rs`, `metaui.rs`...), and the notes are about 1.3 MiB of code.
+Measured on finder-rs (stripped): 46.9 MiB at the start; 44.1 with the duplicate `mermaid-svg` / `usvg` versions removed; with
+`--no-default-features` (no pdf, mermaid, wgpu, http) 24.9 MiB. The profile counts too: `dist` is now fat LTO with one codegen
+unit (35.7 MiB with every feature, instead of 44.1), and `--profile small` adds `opt-level = "s"` (27.3 MiB).
+Sizes: `cargo bloat --profile dist -p finder-rs --crates` (set `CARGO_PROFILE_DIST_STRIP=false`, it needs the symbols).
+
 `make develop` is the same without `--release`. Wheels are built by CI (Windows x64 and ARM64, macOS)
 and attached to the GitHub Release of a `v*` tag.
 
@@ -254,5 +276,5 @@ module. The themes and their introductions are in its `THEMES` list. A public na
 theme makes the script fail, so add a new function to a theme there. Never edit the generated
 files by hand: fix the docstring in `src/` instead.
 
-Other documentation: `README.rst` (install and usage), `docs/` (Sphinx site), [docs/finder-database.md](docs/finder-database.md) (the SQLite schema shared by `finder.py` and `finder-rs`: tags, items, files, pdf_info, favorites, meta properties), [docs/vues-format.md](docs/vues-format.md) (the `.vues` files: a target compiled to an SQL query on `tags.db` and table / calendar / kanban views; in the core, in Python and in both Finders; examples in `examples/vues/`), `CHANGELOG.md`,
+Other documentation: `README.rst` (install and usage), `docs/` (Sphinx site), [docs/finder-database.md](docs/finder-database.md) (the SQLite schema shared by `finder.py` and `finder-rs`: tags, items, files, pdf_info, favorites, meta properties), [docs/stores/](docs/stores/README.md) (specification, not implemented: the interface of the stores, SQLite, Tantivy, MariaDB, PostgreSQL, and the extraction pipelines), [docs/vues-format.md](docs/vues-format.md) (the `.vues` files: a target compiled to an SQL query on `tags.db` and table / calendar / kanban views; in the core, in Python and in both Finders; examples in `examples/vues/`), `CHANGELOG.md`,
 `TODO.md` (egui features not bound yet), `guides/` (small how-to scripts).
