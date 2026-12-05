@@ -134,8 +134,40 @@ struct Ctx<'a> {
     /// where the numbering of the headings is: the pieces of text of the note itself (not the embedded notes) go on
     /// with one numbering, whatever is embedded between them
     numbering: markdown::NumberingState,
-    /// the chunks drawn are those of an embedded note: no numbers, no chevrons (they belong to the note itself)
+    /// the chunks drawn are those of an embedded note: numbers go on, no chevrons (they belong to the note itself)
     nested: bool,
+    /// the level of the last heading drawn: an embedded note hangs under it, its own levels are shifted by it
+    level: usize,
+    /// how much the levels of the chunks drawn are shifted (the level of the heading above the embed)
+    shift: usize,
+}
+
+/// Shifts the ATX headings of `text` down by `shift` levels (at most 6) outside fenced code, and gives the level
+/// of the last heading met (`last` when there is none)
+fn shift_headings(text: &str, shift: usize, last: usize) -> (String, usize) {
+    let mut out = String::with_capacity(text.len() + 16);
+    let (mut fence, mut level) = (None::<char>, last);
+    for line in text.split_inclusive('\n') {
+        let t = line.trim_start_matches(' ');
+        let indent = line.len() - t.len();
+        if let Some(c) = t.chars().next().filter(|c| matches!(c, '`' | '~')) {
+            if t.starts_with(&c.to_string().repeat(3)) && indent < 4 {
+                fence = match fence { Some(f) if f == c => None, None => Some(c), f => f };
+            }
+        }
+        let hashes = t.chars().take_while(|c| *c == '#').count();
+        let is_heading = fence.is_none() && indent < 4 && (1..=6).contains(&hashes) && t[hashes..].chars().next().is_none_or(|c| c.is_whitespace());
+        if is_heading {
+            let n = (hashes + shift).min(6);
+            level = n;
+            out.push_str(&line[..indent]);
+            out.push_str(&"#".repeat(n));
+            out.push_str(&t[hashes..]);
+        } else {
+            out.push_str(line);
+        }
+    }
+    (out, level)
 }
 
 fn open_note(path: &Path, anchor: &Target) -> OpenRequest {
@@ -179,21 +211,20 @@ fn draw_markdown(ui: &mut Ui, cx: &mut Ctx, text: &str, from: &Path, index: &dyn
     if text.trim().is_empty() {
         return;
     }
-    let linked = embed::linkify(text);
+    let (shifted, level) = shift_headings(text, cx.shift, cx.level);
+    cx.level = level;
+    let linked = embed::linkify(&shifted);
     let mut options = cx.o.markdown.clone();
     // a link `[[...]]` is not a url for the system: the click is read here
     options.open_links = false;
     if cx.nested {
-        options.heading_numbers = false;
+        // the numbers go on inside the embedded notes; the chevrons and the table of contents stay with the note itself
         options.fold_sections = false;
         options.floating_toc = false;
-    } else {
-        options.numbering_start = cx.numbering.clone();
     }
+    options.numbering_start = cx.numbering.clone();
     let shown = markdown::show(ui, &linked, &options);
-    if !cx.nested {
-        cx.numbering = markdown::numbering_end();
-    }
+    cx.numbering = markdown::numbering_end();
     let Some(url) = shown else { return };
     match embed::wiki_target(&url) {
         Some(t) => {
@@ -226,7 +257,11 @@ fn draw_chunks(ui: &mut Ui, cx: &mut Ctx, chunks: &[Chunk], from: &Path, index: 
             Chunk::Note { target, path, title, chunks } => {
                 framed(ui, cx, title, open_note(path, target), |ui, cx| {
                     let outer = std::mem::replace(&mut cx.nested, true);
+                    // the embedded note hangs under the heading above it
+                    let (shift, level) = (cx.shift, cx.level);
+                    cx.shift = level;
                     draw_chunks(ui, cx, chunks, path, index);
+                    (cx.shift, cx.level) = (shift, level);
                     cx.nested = outer;
                 });
             }
@@ -308,7 +343,7 @@ pub fn note_body(ui: &mut Ui, state: &mut NoteBodyState, text: &str, path: &Path
         state.at = Some(Instant::now());
     }
     ui.ctx().request_repaint_after(o.refresh);
-    let mut cx = Ctx { o, out: NoteBodyOutput::default(), double: None, numbering: Default::default(), nested: false };
+    let mut cx = Ctx { o, out: NoteBodyOutput::default(), double: None, numbering: Default::default(), nested: false, level: 0, shift: 0 };
     ui.push_id(("pyegui-note-body", &o.id), |ui| draw_chunks(ui, &mut cx, &state.chunks, path, index));
     if let Some(open) = cx.double.take() {
         if !cx.out.opens.contains(&open) {
@@ -332,6 +367,14 @@ mod tests {
         });
         output.textures_delta.clear();
         out
+    }
+
+    #[test]
+    fn embedded_headings_hang_under_the_heading_above() {
+        let (t, last) = shift_headings("# A\n```\n# no\n```\n## B\n#tag\n", 2, 0);
+        assert_eq!(t, "### A\n```\n# no\n```\n#### B\n#tag\n");
+        assert_eq!(last, 4);
+        assert_eq!(shift_headings("# A\n", 9, 0).0, "###### A\n");
     }
 
     #[test]
