@@ -352,6 +352,16 @@ fn show_in(b: &mut VuesBody, ui: &mut egui::Ui, opens: &mut Vec<OpenRequest>, he
     }
     let Some(built) = &b.built else { return };
     let id = format!("vues {}", b.path.display());
+    // in a note the editor gives a short room to its embeds: the height asked is the one of the view, the note scrolls
+    if embedded {
+        if let Some(h) = height {
+            ui.set_max_height(if h.is_finite() { h + 120.0 } else { 100_000.0 });
+            // a fixed height is the height of the box, whatever the rows: only `auto` follows the content
+            if h.is_finite() {
+                ui.set_min_height(h);
+            }
+        }
+    }
     let input = VuesViewInput {
         text: &b.text,
         rows: &built.rows,
@@ -505,8 +515,8 @@ mod tests {
     }
 }
 
-/// How tall the view of a `.vues` embedded in a note is
-const EMBED_HEIGHT: f32 = 380.0;
+/// The height of a `.vues` embedded in a note whose link gives none, in points
+const EMBED_HEIGHT_POINTS: u32 = 380;
 
 thread_local! {
     /// the `.vues` drawn inside notes, one per (file, view asked): their state lives as long as the app
@@ -517,7 +527,8 @@ thread_local! {
 
 /// Draws the `.vues` `path` inside a note (`![[x.vues]]`, `![[x.vues#View]]`: `section` is the name of the view to start
 /// on). The same views as in the viewer, edits included
-pub fn show_embedded(ui: &mut egui::Ui, path: &Path, section: Option<&str>) {
+/// `height`: the one of the link (`![[x.vues|400]]`, `|auto` is 0), else `EMBED_HEIGHT_POINTS` (the value of `note_vues_height` of finder.py)
+pub fn show_embedded(ui: &mut egui::Ui, path: &Path, section: Option<&str>, height: Option<u32>) {
     let key = (path.to_path_buf(), section.unwrap_or_default().to_owned());
     // taken out of the map while it draws: a view may ask for another one
     let mut body = EMBEDS.with(|m| m.borrow_mut().remove(&key)).unwrap_or_else(|| {
@@ -534,7 +545,8 @@ pub fn show_embedded(ui: &mut egui::Ui, path: &Path, section: Option<&str>) {
     });
     body.reload_if_changed();
     let mut opens = Vec::new();
-    show_in(&mut body, ui, &mut opens, Some(EMBED_HEIGHT), true);
+    // in a child ui: the room asked for the view must not change the one of the box (its title is drawn above)
+    ui.scope(|ui| show_in(&mut body, ui, &mut opens, Some(match height.unwrap_or(EMBED_HEIGHT_POINTS) { 0 => f32::INFINITY, h => h as f32 }), true));
     let written = std::mem::take(&mut body.written);
     PENDING.with(|p| {
         let mut p = p.borrow_mut();

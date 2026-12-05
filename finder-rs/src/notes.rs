@@ -109,7 +109,13 @@ impl egui_md::EmbedHost for VuesEmbeds {
             ui.label("Introuvable");
             return;
         };
-        crate::vuesbody::show_embedded(ui, path, cx.section);
+        // the height of the link: `|400` in points, `|auto` is 0
+        let height = match cx.height {
+            egui_md::EmbedHeight::Default => None,
+            egui_md::EmbedHeight::Auto => Some(0),
+            egui_md::EmbedHeight::Points(h) => Some(h.round().max(1.0) as u32),
+        };
+        crate::vuesbody::show_embedded(ui, path, cx.section, height);
     }
 }
 

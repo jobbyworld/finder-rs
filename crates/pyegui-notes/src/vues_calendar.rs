@@ -37,6 +37,8 @@ pub struct CalendarInput<'a> {
     pub now: NaiveDateTime,
     /// the events can be moved (false for a file of a newer version)
     pub editable: bool,
+    /// the mode chosen is written to the file (false in a note: the calendar keeps the mode chosen by itself)
+    pub configurable: bool,
     pub id: &'a str,
     pub max_height: Option<f32>,
     pub texts: &'a VuesTexts,
@@ -292,7 +294,7 @@ pub fn calendar_view(ui: &mut Ui, state: &mut CalendarViewState, input: &Calenda
     if let Some(m) = c.mode_changed {
         out.config.push(VuesEdit::SetCalendarMode { view: input.view, mode: mode_from(m) });
     }
-    if input.editable {
+    if input.configurable {
         // the file is the truth: the mode chosen is written (and shown at once by the model of the view), so the
         // calendar does not keep one of its own that the file would not have
         state.cal.mode = None;
@@ -346,7 +348,7 @@ mod tests {
         let row = |path: &str, v: V| RowData { path: path.into(), name: path.rsplit('/').next().unwrap().into(), metas: vec![("Période".into(), v)], ..Default::default() };
         let rows = vec![row("/r/a.pdf", range), row("/r/b.pdf", V::Date(at(2025, 12, 9, 8), true)), row("/r/c.pdf", V::Null)];
         let texts = VuesTexts::default();
-        let input = CalendarInput { vues: &v, view: 0, rows: &rows, ev: &ev, defs: &d, version: 1, now, editable: true, id: "p", max_height: None, texts: &texts };
+        let input = CalendarInput { vues: &v, view: 0, rows: &rows, ev: &ev, defs: &d, version: 1, now, editable: true, configurable: true, id: "p", max_height: None, texts: &texts };
         let layout = match &v.views[0].layout {
             Layout::Calendar(c) => c.clone(),
             _ => unreachable!(),
@@ -383,7 +385,7 @@ mod tests {
             row("/r/c.pdf", vec![]),
         ];
         let texts = VuesTexts::default();
-        let input = CalendarInput { vues: &v, view: 0, rows: &rows, ev: &ev, defs: &d, version: 1, now, editable: true, id: "c", max_height: None, texts: &texts };
+        let input = CalendarInput { vues: &v, view: 0, rows: &rows, ev: &ev, defs: &d, version: 1, now, editable: true, configurable: true, id: "c", max_height: None, texts: &texts };
         let layout = |i: usize| match &v.views[i].layout {
             Layout::Calendar(c) => c.clone(),
             _ => unreachable!(),

@@ -599,7 +599,15 @@ fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize
     }
     // what is left under the toolbar (and under `max_height`); a table keeps a line for its summaries and its count
     let left = ui.available_height();
-    let height = Some(input.max_height.map_or(left, |h| h.min(left)).max(120.0));
+    // `max_height` infinite: automatic height, each view takes what its content needs
+    // in a note (read mode) the height asked is the height of the view: the note scrolls, what is left of the ui under the
+    // text being what the editor gives, not a room to keep to
+    let height = Some(match input.max_height {
+        Some(h) if h.is_infinite() => f32::INFINITY,
+        Some(h) if input.mode == VuesMode::Read => h.max(120.0),
+        Some(h) => h.min(left).max(120.0),
+        None => left.max(120.0),
+    });
     match &w.layout {
         Layout::Table(_) if input.empty_page && input.rows.is_empty() && input.total == 0 => {
             ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), height.unwrap_or(120.0).min(160.0)), egui::Layout::centered_and_justified(egui::Direction::TopDown), |ui| {
@@ -619,7 +627,7 @@ fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize
             config.extend(o.config);
         }
         Layout::Calendar(_) => {
-            let ci = CalendarInput { vues: model, view, rows: input.rows, ev: input.ev, defs: input.defs, version: input.version, now: input.now, editable, id: input.id, max_height: height, texts: t };
+            let ci = CalendarInput { vues: model, view, rows: input.rows, ev: input.ev, defs: input.defs, version: input.version, now: input.now, editable, configurable, id: input.id, max_height: height, texts: t };
             let o = vues_calendar::calendar_view(ui, &mut state.calendar, &ci);
             out.edits.extend(o.edits);
             out.opened.extend(o.opened);
@@ -785,5 +793,37 @@ views:
         let edit = height(VuesMode::Edit, 0.0);
         let read = height(VuesMode::Read, 1.0);
         assert!(read < edit, "read {read} edit {edit}");
+    }
+
+    #[test]
+    fn the_height_asked_bounds_every_view_and_auto_follows_the_content() {
+        let d = defs();
+        let tags: Vec<TagNode> = vec![];
+        let now = chrono::NaiveDate::from_ymd_opt(2025, 12, 1).unwrap().and_hms_opt(10, 0, 0).unwrap();
+        let v = Vues::parse(TEXT).unwrap();
+        let q = Ctx { file: std::path::Path::new("/r/v.vues"), roots: vec!["/r".into()], sep: '/', fold_paths: false, defs: &d, tags: &tags, now, force_residual: false };
+        let ev = Evaluator::new(&v, &q);
+        let rows: Vec<RowData> = (0..90).map(|i| RowData { path: format!("/r/{i}.pdf"), name: format!("{i}.pdf"), ..Default::default() }).collect();
+        let texts = VuesTexts::default();
+        let ctx = egui::Context::default();
+        for (view, kind) in ["table", "calendar", "kanban"].iter().enumerate() {
+            for (max, limit) in [(Some(400.0), 520.0), (Some(f32::INFINITY), 4000.0)] {
+                let input = VuesViewInput { text: TEXT, rows: &rows, total: 90, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "h", max_height: max, texts: &texts, errors: &[], mode: VuesMode::Read, empty_page: false };
+                let mut state = VuesViewState::new();
+                state.view = view;
+                let mut used = 0.0;
+                for n in 0..3 {
+                    let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 700.0))), time: Some(n as f64 * 0.1), ..Default::default() };
+                    let mut o = ctx.run_ui(raw, |ui| {
+                        egui::ScrollArea::vertical().show(ui, |ui| {
+                            vues_view(ui, &mut state, &input);
+                            used = ui.min_rect().height();
+                        });
+                    });
+                    o.textures_delta.clear();
+                }
+                assert!(used < limit, "{kind} with {max:?}: {used}");
+            }
+        }
     }
 }

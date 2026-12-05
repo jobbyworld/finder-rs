@@ -165,15 +165,19 @@ pub fn kanban(ui: &mut Ui, state: &mut KanbanState, columns: &[KanbanColumn], ca
     let mut out = KanbanOutput::default();
     let dragged = egui::DragAndDrop::payload::<Dragged>(ui.ctx()).filter(|d| d.board == o.id);
     let height = o.max_height.unwrap_or_else(|| ui.available_height()).max(120.0);
+    // an infinite height is automatic: the lanes are as tall as their cards
+    let auto = height.is_infinite();
+    // what a column is given to start with (the lanes of an automatic height grow with their cards)
+    let start = if auto { 120.0 } else { height };
     let v = ui.visuals().clone();
     ScrollArea::horizontal().id_salt(("pyegui-kanban", &o.id)).auto_shrink([false, true]).show(ui, |ui| {
         ui.horizontal_top(|ui| {
             for col in columns {
                 let in_col: Vec<&KanbanCard> = cards.iter().filter(|c| c.column == col.key).collect();
-                let resp = ui.allocate_ui_with_layout(vec2(o.column_width, height), Layout::top_down(Align::Min), |ui| {
+                let resp = ui.allocate_ui_with_layout(vec2(o.column_width, start), Layout::top_down(Align::Min), |ui| {
                     Frame::new().fill(v.faint_bg_color).corner_radius(v.widgets.noninteractive.corner_radius).inner_margin(egui::Margin::same(6)).show(ui, |ui| {
                         ui.set_width(o.column_width - 12.0);
-                        ui.set_min_height(height - 12.0);
+                        ui.set_min_height(start - 12.0);
                         // the title: a dot, the name, the count (and the limit)
                         ui.horizontal(|ui| {
                             if let Some(c) = col.color {
@@ -189,7 +193,7 @@ pub fn kanban(ui: &mut Ui, state: &mut KanbanState, columns: &[KanbanColumn], ca
                             ui.label(if over { RichText::new(count).color(v.error_fg_color) } else { RichText::new(count).weak() });
                         });
                         ui.add_space(4.0);
-                        ScrollArea::vertical().id_salt(("pyegui-kanban-col", &o.id, &col.key)).auto_shrink([false, false]).max_height(height - 48.0).show(ui, |ui| {
+                        ScrollArea::vertical().id_salt(("pyegui-kanban-col", &o.id, &col.key)).auto_shrink([false, auto]).max_height(height - 48.0).show(ui, |ui| {
                             if in_col.is_empty() && !o.empty_text.is_empty() {
                                 ui.weak(&o.empty_text);
                             }

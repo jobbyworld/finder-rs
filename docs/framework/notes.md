@@ -371,9 +371,13 @@ It edits and writes nothing. Edit the body with a multiline field and write it w
 - `max_depth` (int): how many notes can be embedded in one another (default 5)
 - `refresh` (float): seconds between two reads of the embedded files (default 1.0)
 - `open_links` (bool): default True: a link ``https://`` (a bare url too) is opened in the browser by the core and is NOT returned; False: it is returned once as ``("url", url, None)`` and the app opens it
-- max_image_width (int), max_width (float), mermaid_theme (str): as for `markdown`
-- `vues_func` (callable): draws a ``![[x.vues]]`` in its box: called as ``vues_func(path, section)`` (``section`` is the
-- view named after ``#``, or None) inside the box, like any nested function; without it the box is empty
+- max_image_width (int), max_width (float), align (str), mermaid_theme (str): as for `markdown`
+- heading_numbers (bool), fold_sections (bool): the headings numbered in the margin, their sections folded by a chevron; the
+- folded ones are kept under ``fold_key`` (default: ``path``). Default is False
+- `vues_func` (callable): draws a ``![[x.vues]]`` in its box: called as ``vues_func(path, section, height)`` (``section`` is the
+- view named after ``#``, or None; ``height`` is the one of the link, ``![[x.vues|400]]`` gives 400 points and
+- ``![[x.vues|auto]]`` gives 0, as tall as the content, None when the link says nothing) inside the box, like any
+- nested function; without it the box is empty
 - vues_label (str), missing_text (str), circular_text (str), too_deep_text (str): the texts, to translate
 
 **Returns**
