@@ -33,7 +33,7 @@ log = { version = "0.4.35", features = ["release_max_level_info"] }
 pyo3-log = "0.13.5"
 usvg = { version = "0.50", default-features = false, features = ["text", "system-fonts"] }
 resvg = { version = "0.50", default-features = false }  # draws the SVG cursors (Windows)
-notify = "8.2"
+notify = "9.0"
 # PDF: reader, interpreter and raster of craft-libs (the reader of findcraft). `kurbo` is the geometry of the
 # `Device` trait of the interpreter, which reads the text of the pages.
 craft-pdf = { workspace = true, optional = true }
