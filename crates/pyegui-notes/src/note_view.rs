@@ -134,7 +134,7 @@ struct Ctx<'a> {
     /// where the numbering of the headings is: the pieces of text of the note itself (not the embedded notes) go on
     /// with one numbering, whatever is embedded between them
     numbering: markdown::NumberingState,
-    /// the chunks drawn are those of an embedded note: no numbers, no chevrons (they belong to the note itself)
+    /// the chunks drawn are those of an embedded note: numbers go on, no chevrons (they belong to the note itself)
     nested: bool,
 }
 
@@ -184,16 +184,13 @@ fn draw_markdown(ui: &mut Ui, cx: &mut Ctx, text: &str, from: &Path, index: &dyn
     // a link `[[...]]` is not a url for the system: the click is read here
     options.open_links = false;
     if cx.nested {
-        options.heading_numbers = false;
+        // the numbers go on inside the embedded notes; the chevrons and the table of contents stay with the note itself
         options.fold_sections = false;
         options.floating_toc = false;
-    } else {
-        options.numbering_start = cx.numbering.clone();
     }
+    options.numbering_start = cx.numbering.clone();
     let shown = markdown::show(ui, &linked, &options);
-    if !cx.nested {
-        cx.numbering = markdown::numbering_end();
-    }
+    cx.numbering = markdown::numbering_end();
     let Some(url) = shown else { return };
     match embed::wiki_target(&url) {
         Some(t) => {
