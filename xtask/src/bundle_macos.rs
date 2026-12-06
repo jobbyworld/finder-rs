@@ -83,7 +83,17 @@ pub fn run(args: &[String]) -> Result<(), String> {
     if !args.iter().any(|a| a == "--no-dmg") {
         let dmg = out.join(format!("{name}.dmg"));
         let _ = std::fs::remove_file(&dmg);
-        run_tool("hdiutil", &["create", "-volname", &name, "-srcfolder", &app.to_string_lossy(), "-ov", "-format", "UDZO", &dmg.to_string_lossy()])?;
+        // `diskutil image create from` takes a folder whose content becomes the volume: stage the app in one.
+        let stage = out.join(format!("{name}.dmg-stage"));
+        let _ = std::fs::remove_dir_all(&stage);
+        std::fs::create_dir_all(&stage).map_err(|e| format!("{}: {e}", stage.display()))?;
+        run_tool("cp", &["-R", &app.to_string_lossy(), &stage.to_string_lossy()])?;
+        let (stage_s, dmg_s) = (stage.to_string_lossy(), dmg.to_string_lossy());
+        let made = run_tool("diskutil", &["image", "create", "from", "--format", "UDZO", "--volumeName", &name, &stage_s, &dmg_s]);
+        // `diskutil image` exists from macOS 15; before that, the deprecated `hdiutil` is all there is
+        let made = made.or_else(|_| run_tool("hdiutil", &["create", "-volname", &name, "-srcfolder", &stage_s, "-ov", "-format", "UDZO", &dmg_s]));
+        let _ = std::fs::remove_dir_all(&stage);
+        made?;
         println!("-> {}", dmg.display());
     }
     Ok(())
