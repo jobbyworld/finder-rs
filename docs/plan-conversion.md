@@ -83,7 +83,7 @@ Chaque étape laisse `cargo build --workspace` et `cargo test --workspace` verts
    colonnes « de Python » de `files.rs` (garder les `Hooks` en closures Rust, renommer), options lues des kwargs,
    fonctions publiques qui n'avaient d'appelant que dans `src/` (les trouver une fois `src/` supprimé :
    `pub` → `pub(crate)` puis les avertissements `dead_code`), dépendances inutiles (`cargo machete`).
-6. **Découper l'application.**
+6. **Découper l'application. FAIT EN PARTIE.** Fait : crate `finder-store` (`tagstore`, `metastore`, `indexignore`, sans egui, feature `pdf`), `app.rs` (4 454 lignes) devenu `app/` (`mod.rs` 1 289 lignes + 10 modules de méthodes de `FinderApp`). Reste : sortir de `finder-rs` la part SQL de `indexsearch.rs`, `notelinks.rs` (`SqlIndex`) et `vuesbody.rs`, qui mêlent encore requêtes et interface ; `basewrite.rs` dépend de `notes.rs`. Pour mémoire :
    - Extraire `finder-store` : `tagstore.rs`, `metastore.rs`, la requête de `indexsearch.rs`, le `SqlIndex`
      de `notelinks.rs`, la lecture de `vuesbody.rs`, `basewrite.rs`. Sans egui, testable seul.
    - Découper `app.rs` (4 454 lignes) en modules : état et persistance, barre du haut, barre latérale,

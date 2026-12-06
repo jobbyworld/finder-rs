@@ -23,7 +23,7 @@ use finder_notes::vues_view::{vues_view, VuesMode, VuesViewInput, VuesViewState}
 use rusqlite::types::Value;
 
 use crate::model::NoteMode;
-use crate::tagstore::{key, TagStore};
+use finder_store::tagstore::{key, TagStore};
 use crate::viewer::{leave_source, source_ui, Source};
 
 const MESSAGE_SECONDS: f32 = 8.0;

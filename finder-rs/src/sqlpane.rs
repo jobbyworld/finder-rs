@@ -9,7 +9,7 @@ use finder_widgets::columns::{ColumnsState, DataType};
 use finder_widgets::table::{self, TableOptions};
 use rusqlite::{types::ValueRef, Connection, OpenFlags};
 
-use crate::tagstore::default_path;
+use finder_store::tagstore::default_path;
 
 const LIMIT: usize = 200;
 /// the columns of the base that hold a date (seconds since the epoch): shown as YYYY-MM-DD HH:MM:SS

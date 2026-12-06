@@ -104,7 +104,7 @@ impl FinderApp {
         }
         let Some(store) = &self.tags else { return Rc::new(Resolved::None) };
         let values = cache.values.entry(def.id).or_insert_with(|| Rc::new(store.meta_all(def.id))).clone();
-        let key = crate::tagstore::key(path);
+        let key = finder_store::tagstore::key(path);
         let (rules, today) = (cache.rules.clone(), chrono::Local::now().date_naive());
         let virt = |folder: &str, is_self: bool| if is_self && !path.is_dir() { None } else { rule_value(&rules, def, folder, std::path::MAIN_SEPARATOR, today) };
         let resolved = Rc::new(resolve_with(&values, &key, std::path::MAIN_SEPARATOR, || path.is_dir(), &virt));
@@ -865,7 +865,7 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
 
 
 /// The panel of a new property: its name, type, group and description, then "Créer"
-fn new_property_form(ui: &mut egui::Ui, manager: &mut Manager, store: &mut crate::tagstore::TagStore, created: &mut Option<i64>) {
+fn new_property_form(ui: &mut egui::Ui, manager: &mut Manager, store: &mut finder_store::tagstore::TagStore, created: &mut Option<i64>) {
     ui.label(RichText::new("Nouvelle propriété").strong().size(15.0));
     ui.add_space(6.0);
     let field_w = (ui.available_width() - 110.0).max(180.0);
@@ -973,7 +973,7 @@ pub fn rules_modal(app: &mut FinderApp, ctx: &egui::Context) {
         ui_state.selected = rules.first().map(|r| r.id);
     }
     let (mut close, mut apply) = (false, false);
-    let mut change: Option<crate::metastore::Rule> = None;
+    let mut change: Option<finder_store::metastore::Rule> = None;
     let mut delete: Option<i64> = None;
     let mut add = false;
     let items: Vec<SettingsItem> = rules

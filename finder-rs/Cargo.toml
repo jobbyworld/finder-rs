@@ -15,6 +15,7 @@ finder-widgets = { path = "../crates/finder-widgets" }
 finder-files = { path = "../crates/finder-files" }
 finder-shell = { path = "../crates/finder-shell" }
 finder-notes = { path = "../crates/finder-notes" }
+finder-store = { path = "../crates/finder-store" }
 finder-text = { path = "../crates/finder-text", default-features = false }
 finder-pdf = { path = "../crates/finder-pdf", optional = true }
 finder-terminal = { path = "../crates/finder-terminal", optional = true }
@@ -38,7 +39,7 @@ winresource = "0.1"
 [features]
 default = ["pdf", "mermaid", "terminal", "python", "wgpu", "http-images"]
 mermaid = ["finder-text/mermaid", "egui-md/mermaid"]
-pdf = ["dep:finder-pdf", "finder-text/pdf"]
+pdf = ["dep:finder-pdf", "finder-text/pdf", "finder-store/pdf"]
 terminal = ["dep:finder-terminal"]
 python = ["terminal"]   # the Python prompt pane of the dock (it looks for the interpreter of the system when it opens)
 wgpu = ["eframe/wgpu"]

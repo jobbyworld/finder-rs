@@ -119,7 +119,7 @@ pub fn with_index<R>(path: &Path, core: &Arc<Mutex<Core>>, dark: bool, f: impl F
     {
         let mut guard = MEMO.lock().unwrap_or_else(|e| e.into_inner());
         let memo = guard.get_or_insert_with(|| Memo {
-            conn: crate::tagstore::open_links(),
+            conn: finder_store::tagstore::open_links(),
             answers: HashMap::new(),
             versions: HashMap::new(),
         });
@@ -142,7 +142,7 @@ pub fn with_index<R>(path: &Path, core: &Arc<Mutex<Core>>, dark: bool, f: impl F
 /// Records the folder of the note in the database again and forgets the answers (a note was created)
 pub fn refresh(path: &Path, _core: &Arc<Mutex<Core>>) {
     if let Some(folder) = path.parent() {
-        crate::tagstore::index_children(None, folder);
+        finder_store::tagstore::index_children(None, folder);
     }
     if let Some(memo) = MEMO.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         memo.answers.clear();

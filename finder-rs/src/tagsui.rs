@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use eframe::egui::{self, Color32};
 
 use crate::app::FinderApp;
-use crate::tagstore::{How, Tag, TagStore};
+use finder_store::tagstore::{How, Tag, TagStore};
 
 pub fn parse_color(hex: &str) -> Color32 {
     let t = hex.trim_start_matches('#');

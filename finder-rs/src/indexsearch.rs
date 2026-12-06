@@ -14,7 +14,7 @@ use rusqlite::{functions::FunctionFlags, types::Value, Connection, OpenFlags};
 use crate::app::FinderApp;
 use crate::model;
 use crate::search::{fold, Kind};
-use crate::tagstore::{default_path, key};
+use finder_store::tagstore::{default_path, key};
 use finder_notes::meta::MetaType;
 
 /// The most rows shown; the query asks for one more to know that there are others
@@ -780,8 +780,8 @@ mod tests {
     /// An index in memory: three PDF files read, a text file and a folder
     fn index() -> Connection {
         let db = Connection::open_in_memory().unwrap();
-        db.execute_batch(crate::tagstore::SCHEMA).unwrap();
-        crate::tagstore::add_index_columns(&db);
+        db.execute_batch(finder_store::tagstore::SCHEMA).unwrap();
+        finder_store::tagstore::add_index_columns(&db);
         let file = |path: &str, name: &str, parent: &str, is_dir: i64, size: i64, modified: f64| {
             db.execute("INSERT INTO files (path, name, parent, is_dir, size, modified) VALUES (?, ?, ?, ?, ?, ?)", rusqlite::params![path, name, parent, is_dir, size, modified]).unwrap();
         };

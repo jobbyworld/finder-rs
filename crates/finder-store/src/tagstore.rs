@@ -15,7 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::OptionalExtension;
 use rusqlite::{params, Connection};
 
-pub(crate) const SCHEMA: &str = "
+pub const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS tags (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -152,7 +152,7 @@ fn default_favorites() -> Vec<(String, String, String)> {
 }
 
 pub struct TagStore {
-    pub(crate) db: Connection,
+    pub db: Connection,
     /// grows at every change, so a view can tell its cache is stale
     pub version: u64,
 }
@@ -191,7 +191,7 @@ const INDEX_COLUMNS: [(&str, &str); 7] = [
     ("last_full_scan", "REAL"),
 ];
 
-pub(crate) fn add_index_columns(db: &Connection) {
+pub fn add_index_columns(db: &Connection) {
     // bases made before the rules had a name
     let rule_columns: HashSet<String> = db
         .prepare("PRAGMA table_info(meta_rules)")
@@ -265,7 +265,7 @@ fn read_pdfs(db: &mut Connection, rows: &[(String, String, bool, i64, f64)]) {
 
 /// A connection of its own for the links of the notes: the names are looked up without the case, so an index on
 /// them is made once
-pub(crate) fn open_links() -> Option<Connection> {
+pub fn open_links() -> Option<Connection> {
     let db = open_index(None)?;
     let _ = db.execute_batch("CREATE INDEX IF NOT EXISTS files_name_nocase ON files(name COLLATE NOCASE)");
     Some(db)
@@ -524,7 +524,7 @@ impl TagStore {
         self.changed();
     }
 
-    pub(crate) fn changed(&mut self) {
+    pub fn changed(&mut self) {
         self.version += 1;
     }
 
