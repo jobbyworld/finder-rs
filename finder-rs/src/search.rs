@@ -11,27 +11,9 @@ use finder_files::watcher::Entry;
 
 use crate::app::FinderApp;
 use crate::model;
+pub use finder_store::indexquery::Kind;
+pub use finder_store::text::fold;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    All,
-    Files,
-    Folders,
-    Pdf,
-    Image,
-}
-
-impl Kind {
-    pub fn label(self) -> &'static str {
-        match self {
-            Kind::All => "Tout",
-            Kind::Files => "Fichiers",
-            Kind::Folders => "Dossiers",
-            Kind::Pdf => "PDF",
-            Kind::Image => "Images",
-        }
-    }
-}
 
 #[derive(Clone)]
 pub struct Filters {
@@ -52,23 +34,6 @@ impl Default for Filters {
     }
 }
 
-/// Lower case without the accents of the Latin letters, to compare names
-pub fn fold(text: &str) -> String {
-    text.chars()
-        .flat_map(|c| c.to_lowercase())
-        .map(|c| match c {
-            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
-            'ç' => 'c',
-            'è' | 'é' | 'ê' | 'ë' => 'e',
-            'ì' | 'í' | 'î' | 'ï' => 'i',
-            'ñ' => 'n',
-            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
-            'ù' | 'ú' | 'û' | 'ü' => 'u',
-            'ý' | 'ÿ' => 'y',
-            other => other,
-        })
-        .collect()
-}
 
 fn matches(entry: &Entry, filters: &Filters, needle: &str, now: SystemTime) -> bool {
     if !filters.hidden && entry.hidden {

@@ -14,36 +14,18 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, RichText};
-use finder_notes::meta::{MetaDef, MetaType};
 use finder_notes::note_view::OpenRequest;
 use finder_notes::vues::{self, Vues};
-use finder_notes::vues_query::{self, compile, Ctx, Evaluator, Param, RowData, TagNode};
 use finder_notes::vues_table::VuesTexts;
 use finder_notes::vues_view::{vues_view, VuesMode, VuesViewInput, VuesViewState};
-use rusqlite::types::Value;
 
 use crate::model::NoteMode;
-use finder_store::tagstore::{key, TagStore};
+use finder_store::tagstore::TagStore;
 use crate::viewer::{leave_source, source_ui, Source};
 
 const MESSAGE_SECONDS: f32 = 8.0;
 /// the rows are read again at most this often when another program writes the database
 const REQUERY_EVERY: Duration = Duration::from_millis(600);
-
-/// What the query gave
-struct Built {
-    rows: Vec<RowData>,
-    total: usize,
-    ev: Evaluator,
-    errors: Vec<String>,
-    defs: Vec<MetaDef>,
-    tags: Vec<TagNode>,
-    /// the key it was built for: (hash of the text, view, version of the store, data_version of the database)
-    key: (u64, usize, u64, i64),
-    at: Instant,
-    /// grows at each build: the views redraw their caches when it changes
-    version: u64,
-}
 
 pub struct VuesBody {
     pub(crate) state: VuesViewState,
@@ -55,7 +37,7 @@ pub struct VuesBody {
     /// the text of the Source mode: kept while it holds typing that is not saved
     pub(crate) source: Option<Source>,
     store: Option<TagStore>,
-    built: Option<Built>,
+    built: Option<finder_store::vuesquery::Built>,
     builds: u64,
     texts: VuesTexts,
     /// the database was written by a change of the views: the app's own caches are stale
@@ -150,13 +132,9 @@ impl VuesBody {
         }
     }
 
-    fn data_version(&self) -> i64 {
-        self.store.as_ref().and_then(|s| s.db.query_row("PRAGMA data_version", [], |r| r.get(0)).ok()).unwrap_or(0)
-    }
-
     /// Builds the query again when what it depends on changed
     fn refresh(&mut self, ctx: &egui::Context) {
-        let wanted = (hash_text(&self.text), self.state.view, self.store.as_ref().map_or(0, |s| s.version), self.data_version());
+        let wanted = (hash_text(&self.text), self.state.view, self.store.as_ref().map_or(0, |s| s.version), finder_store::vuesquery::data_version(self.store.as_ref()));
         if let Some(b) = &self.built {
             if b.key == wanted {
                 return;
@@ -168,159 +146,9 @@ impl VuesBody {
             }
         }
         self.builds += 1;
-        self.built = Some(self.build(wanted));
+        self.built = Some(finder_store::vuesquery::build(self.store.as_ref(), &self.text, &self.path, self.state.view, wanted, self.builds));
     }
 
-    fn build(&self, key_of: (u64, usize, u64, i64)) -> Built {
-        let mut built = Built {
-            rows: vec![],
-            total: 0,
-            ev: Evaluator::new(&Vues::default(), &empty_ctx(&[], &[], &self.path)),
-            errors: vec![],
-            defs: vec![],
-            tags: vec![],
-            key: key_of,
-            at: Instant::now(),
-            version: self.builds,
-        };
-        let Some(store) = &self.store else {
-            built.errors.push("Base des étiquettes introuvable".into());
-            return built;
-        };
-        let vues = match Vues::parse(&self.text) {
-            Ok(v) => v,
-            Err(_) => return built, // the view shows the error of the file
-        };
-        built.defs = store.meta_defs();
-        built.tags = store.all().into_iter().map(|t| TagNode { id: t.id, name: t.name, parent: t.parent }).collect();
-        let dir = self.path.parent().map(Path::to_path_buf).unwrap_or_default();
-        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
-        let roots: Vec<String> = vues.resolve_roots(&dir, home.as_deref()).iter().map(|r| key(r)).collect();
-        let ctx = Ctx {
-            file: &self.path,
-            roots,
-            sep: std::path::MAIN_SEPARATOR,
-            fold_paths: cfg!(windows),
-            defs: &built.defs,
-            tags: &built.tags,
-            now: chrono::Local::now().naive_local(),
-            force_residual: false,
-        };
-        let query = compile(&vues, self.state.view, &ctx);
-        built.errors = query.errors.clone();
-        let rows = match run(store, &query, &ctx) {
-            Ok(rows) => rows,
-            Err(e) => {
-                built.errors.push(format!("Requête refusée : {e}"));
-                vec![]
-            }
-        };
-        let ev = Evaluator::new(&vues, &ctx);
-        let done = query.finish(rows, &ev);
-        built.errors.extend(done.errors);
-        built.total = done.total;
-        built.rows = done.rows;
-        built.ev = ev;
-        built
-    }
-}
-
-fn empty_ctx<'a>(defs: &'a [MetaDef], tags: &'a [TagNode], file: &'a Path) -> Ctx<'a> {
-    Ctx { file, roots: vec![], sep: std::path::MAIN_SEPARATOR, fold_paths: false, defs, tags, now: chrono::Local::now().naive_local(), force_residual: false }
-}
-
-fn to_value(p: &Param) -> Value {
-    match p {
-        Param::Null => Value::Null,
-        Param::Int(i) => Value::Integer(*i),
-        Param::Real(r) => Value::Real(*r),
-        Param::Text(t) => Value::Text(t.clone()),
-    }
-}
-
-fn to_param(v: Value) -> Param {
-    match v {
-        Value::Integer(i) => Param::Int(i),
-        Value::Real(r) => Param::Real(r),
-        Value::Text(t) => Param::Text(t),
-        _ => Param::Null,
-    }
-}
-
-/// The folder and then every folder above a stored path, the path first
-fn ancestors(path: &str, sep: char) -> Vec<&str> {
-    let mut out = vec![path];
-    let mut p = path;
-    while let Some((up, _)) = p.rsplit_once(sep) {
-        if up.is_empty() {
-            break;
-        }
-        out.push(up);
-        p = up;
-    }
-    out
-}
-
-/// Runs the query and fills the metas and the tags of the rows (the two tables are read once)
-fn run(store: &TagStore, q: &vues_query::Query, ctx: &Ctx) -> Result<Vec<RowData>, String> {
-    let mut statement = store.db.prepare(&q.sql).map_err(|e| e.to_string())?;
-    let columns = vues_query::SELECT_COLUMNS.len();
-    let raw: Vec<Vec<Param>> = statement
-        .query_map(rusqlite::params_from_iter(q.params.iter().map(to_value)), |r| (0..columns).map(|i| r.get::<_, Value>(i).map(to_param)).collect())
-        .map_err(|e| e.to_string())?
-        .collect::<Result<_, _>>()
-        .map_err(|e| e.to_string())?;
-    let mut values: HashMap<String, Vec<(i64, String)>> = HashMap::new();
-    if let Ok(mut s) = store.db.prepare("SELECT path, def_id, value FROM meta_values") {
-        if let Ok(rows) = s.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?))) {
-            for (path, def, value) in rows.flatten() {
-                values.entry(path).or_default().push((def, value));
-            }
-        }
-    }
-    let mut items: HashMap<String, Vec<i64>> = HashMap::new();
-    if let Ok(mut s) = store.db.prepare("SELECT path, tag_id FROM items") {
-        if let Ok(rows) = s.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))) {
-            for (path, tag) in rows.flatten() {
-                items.entry(path).or_default().push(tag);
-            }
-        }
-    }
-    let tag_paths: HashMap<i64, String> = ctx.tags.iter().filter_map(|t| Some((t.id, ctx.tag_path(t.id)?))).collect();
-    let parent_of: HashMap<i64, Option<i64>> = ctx.tags.iter().map(|t| (t.id, t.parent)).collect();
-    let mut out = Vec::with_capacity(raw.len());
-    for cols in raw {
-        let Some(mut row) = RowData::from_columns(&cols) else { continue };
-        let above = ancestors(&row.path, ctx.sep);
-        for d in ctx.defs {
-            if d.ty == MetaType::Formula {
-                row.metas.push((d.name.clone(), finder_notes::base_expr::V::Str(row.name.clone())));
-                continue;
-            }
-            let found = above.iter().find_map(|a| values.get(*a).and_then(|v| v.iter().find(|(id, _)| *id == d.id)).map(|(_, t)| t));
-            row.metas.push((d.name.clone(), found.map_or(finder_notes::base_expr::V::Null, |t| vues_query::meta_value(d, t))));
-        }
-        row.own_tags = items.get(&row.path).into_iter().flatten().filter_map(|i| tag_paths.get(i).cloned()).collect();
-        let mut all: Vec<String> = vec![];
-        for a in &above {
-            for id in items.get(*a).into_iter().flatten() {
-                let mut at = Some(*id);
-                let mut guard = 0;
-                while let Some(i) = at {
-                    if let Some(p) = tag_paths.get(&i) {
-                        if !all.contains(p) {
-                            all.push(p.clone());
-                        }
-                    }
-                    guard += 1;
-                    at = if guard > 64 { None } else { parent_of.get(&i).copied().flatten() };
-                }
-            }
-        }
-        row.tags = all;
-        out.push(row);
-    }
-    Ok(out)
 }
 
 /// Draws the `.vues` and applies what the person changed. The opened paths go to `opens`
@@ -429,7 +257,7 @@ fn show_in(b: &mut VuesBody, ui: &mut egui::Ui, opens: &mut Vec<OpenRequest>, he
         lines.push("Base des étiquettes introuvable : rien n'est écrit".into());
     }
     if !out.config.is_empty() {
-        let result = crate::basewrite::write_guarded(&b.path, |disk| match vues::apply(&disk.replace("\r\n", "\n"), &out.config) {
+        let result = finder_store::guarded_write::write_guarded(&b.path, |disk| match vues::apply(&disk.replace("\r\n", "\n"), &out.config) {
             Ok(new) if new == disk.replace("\r\n", "\n") => Ok(None),
             Ok(new) => Ok(Some(if disk.contains("\r\n") { new.replace('\n', "\r\n") } else { new })),
             Err(e) => Err(e.to_string()),
@@ -450,6 +278,8 @@ fn show_in(b: &mut VuesBody, ui: &mut egui::Ui, opens: &mut Vec<OpenRequest>, he
 #[cfg(test)]
 mod tests {
     use super::*;
+    use finder_notes::meta::MetaType;
+    use finder_store::tagstore::key;
 
     fn setup(name: &str) -> (PathBuf, PathBuf) {
         let dir = std::env::temp_dir().join(format!("finder-vues-{name}-{}", std::process::id()));

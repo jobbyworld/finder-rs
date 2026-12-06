@@ -22,6 +22,7 @@ use finder_notes::frontmatter::{self, PropType, Value};
 use finder_notes::note_view::{NoteBodyState, OpenRequest};
 use finder_files::watcher::Core;
 use finder_notes::note_properties::{self, NoteChange, NotePropertiesOptions, NotePropertiesState};
+use finder_store::guarded_write::{read_twice, write_atomic};
 
 use crate::sheets;
 
@@ -247,15 +248,6 @@ fn suggestions(root: &Path, limit: usize) -> HashMap<String, Vec<String>> {
     found
 }
 
-/// The whole file as it is (line endings kept), read twice: None when the two reads differ (a program is
-/// writing it)
-pub(crate) fn read_twice(path: &Path) -> std::io::Result<Option<String>> {
-    let first = std::fs::read_to_string(path)?;
-    std::thread::sleep(Duration::from_millis(20));
-    let second = std::fs::read_to_string(path)?;
-    Ok((first == second).then_some(first))
-}
-
 /// The text with the changes written one by one (the ones that cannot be were refused when they were queued), then
 /// the body typed under the properties as they are now
 fn apply(text: &str, changes: &[NoteChange], body: Option<&str>) -> String {
@@ -269,24 +261,6 @@ fn apply(text: &str, changes: &[NoteChange], body: Option<&str>) -> String {
         Some(body) => body_with_front(&text, body),
         None => text,
     }
-}
-
-/// Writes the text to the file (a link is followed: it stays a link) through a temporary file next to it, with the
-/// rights of the file; the temporary file is removed when anything fails
-pub(crate) fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
-    let target = std::fs::canonicalize(path)?;
-    let mut name = target.file_name().map(|n| n.to_os_string()).unwrap_or_default();
-    name.push(".tmp-finder");
-    let temp = target.with_file_name(name);
-    let result = (|| {
-        std::fs::write(&temp, text)?;
-        std::fs::set_permissions(&temp, std::fs::metadata(&target)?.permissions())?;
-        std::fs::rename(&temp, &target)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temp);
-    }
-    result
 }
 
 impl NoteEditor {

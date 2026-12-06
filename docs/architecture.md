@@ -11,8 +11,11 @@ finder-files     file views (list, icons, tree), watcher, transfers, path bar
    ^
 finder-shell     window, shell, layout rules, style sheets, native backdrops, drag and drop
 
+finder-dates     dates typed and said in French (no egui); re-exported by finder-widgets
 finder-notes     frontmatter, embeds, meta properties, tags, property set, bases, .vues   (on style, widgets, files, text)
-finder-store     the SQLite store: tags, favorites, files index, PDF metadata, meta values (no egui)   (on style, notes)
+finder-store     the SQLite store and what runs on it, nothing drawn (on style, dates, notes): tags, favorites, files index,
+                 PDF metadata, meta values, the query of the Index pane, the links of the notes, the rows of a .vues,
+                 the guarded write of a file
 finder-text      markdown, Gherkin, markdown to PDF                                       leaf, feature pdf / mermaid
 finder-pdf       PDF reader and viewer                                                   leaf, feature pdf
 finder-terminal  terminal (alacritty_terminal)                                           leaf, feature terminal
@@ -32,8 +35,8 @@ A new module goes in the crate of its theme and must not import a crate above it
 | `actions.rs` | one registry of actions, read by the pane, the context menu, the palette and the shortcuts |
 | `dock.rs` | the dock (`egui_tiles`): panes, tabs, layout saved |
 | `views.rs`, `viewer.rs` | the file views fed with the folder, selection and sort; the viewer (markdown, code, image, PDF) |
-| `notes.rs`, `notelinks.rs`, `basewrite.rs` | the notes: properties, body edited through a guarded queue, links asked of the database |
-| `tagsui.rs`, `metaui.rs`, `search.rs`, `indexsearch.rs`, `sqlpane.rs`, `vuesbody.rs` | the panes of tags, properties, search, index, SQL, and a `.vues` in the viewer |
+| `notes.rs`, `notelinks.rs` | the notes: properties, body edited through a guarded queue, links asked of the database (the watcher and the sheet around `finder_store::notelinks`) |
+| `tagsui.rs`, `metaui.rs`, `search.rs`, `indexsearch.rs`, `sqlpane.rs`, `vuesbody.rs` | the panes of tags, properties, search, index, SQL, and a `.vues` in the viewer (the criteria and queries are in `finder-store`) |
 | `terminals.rs`, `terminals_off.rs` | the shell and Python panes; the same names doing nothing without the feature |
 | `sheets.rs`, `cards.rs`, `glyphs.rs` | style sheets, the cards of the look, the icons of the bars |
 | `model.rs`, `openapps.rs` | folder, history and note modes; opening a file with another app |

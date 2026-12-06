@@ -109,7 +109,7 @@ impl Source {
         let out = if self.crlf { self.text.replace('\n', "\r\n") } else { self.text.clone() };
         let disk = self.disk.clone();
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let result = crate::basewrite::write_guarded(path, |now| {
+        let result = finder_store::guarded_write::write_guarded(path, |now| {
             if !overwrite && now.replace("\r\n", "\n") != disk {
                 return Err(format!("!« {name} » non modifiée : {CONFLICT}"));
             }

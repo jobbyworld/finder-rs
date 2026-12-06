@@ -1,0 +1,9 @@
+[package]
+name = "finder-dates"
+version = "0.7.0"
+edition = "2021"
+description = "finder: dates typed and said in French (parse_date, parse_range, human_day...), without egui"
+
+[dependencies]
+chrono = "0.4.45"
+rosetta-date = { version = "0.3", default-features = false, features = ["chrono-backend", "lang-en", "lang-fr"] }

@@ -11,7 +11,7 @@ doctest = false
 finder-style = { path = "../finder-style" }
 egui = "0.38.0"
 chrono = "0.4.45"
-rosetta-date = { version = "0.3", default-features = false, features = ["chrono-backend", "lang-en", "lang-fr"] }
+finder-dates = { path = "../finder-dates" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"

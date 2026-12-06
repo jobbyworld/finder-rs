@@ -5,7 +5,6 @@
 
 mod actions;
 mod app;
-mod basewrite;
 mod cards;
 mod dock;
 mod glyphs;

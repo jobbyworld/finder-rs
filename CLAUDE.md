@@ -38,7 +38,7 @@ No `panic = "abort"`: egui-md catches the panic of a diagram that mermaid-svg ca
 ## The crates
 
 `crates/finder-style` ← `finder-widgets` ← `finder-files` ← `finder-shell`; `finder-notes` on style, widgets, files and
-text; `finder-store` on style and notes (SQLite, no egui); `finder-text`, `finder-pdf`, `finder-terminal` are leaves.
+text; `finder-store` on style, dates and notes (SQLite: tags, index, the query of the Index pane, the links of notes, the rows of a `.vues`, the guarded write of a file; nothing is drawn); `finder-dates` (dates in French, no egui); `finder-text`, `finder-pdf`, `finder-terminal` are leaves.
 **A new module goes in the crate of its theme and must not import a crate above it.** `finder-rs/` depends on all of them.
 The root `Cargo.toml` is a virtual workspace (profiles `dist` and `small`, the `craft-pdf` git dependency and its
 `[patch.crates-io]`, and `vendor/egui_ltreeview`). The markdown is drawn by `egui-md` (git dependency of
