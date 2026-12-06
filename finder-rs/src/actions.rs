@@ -36,7 +36,7 @@ fn terminal_shown(app: &FinderApp) -> bool {
     app.terminals_shown()
 }
 fn can_paste(app: &FinderApp) -> bool {
-    app.clipboard.as_ref().is_some_and(|(paths, _)| !paths.is_empty()) || pyegui_widgets::clipboard::has_files()
+    app.clipboard.as_ref().is_some_and(|(paths, _)| !paths.is_empty()) || finder_widgets::clipboard::has_files()
 }
 
 /// Ctrl+Cmd+N on macOS, Cmd+Alt+N elsewhere
@@ -146,7 +146,7 @@ pub static ACTIONS: &[Action] = &[
         app.index_folder(folder);
     }},
     // the target folder is in no vault yet (neither it nor a folder above holds a `.obsidian`)
-    Action { category: "Outils", label: "Créer un coffre Obsidian", icon: "folder-plus", shortcut: None, enabled: |a| pyegui_notes::frontmatter::find_vault(&target_directory(a).join("x")).is_none(), run: |app, _| {
+    Action { category: "Outils", label: "Créer un coffre Obsidian", icon: "folder-plus", shortcut: None, enabled: |a| finder_notes::frontmatter::find_vault(&target_directory(a).join("x")).is_none(), run: |app, _| {
         let folder = target_directory(app);
         app.make_vault(&folder);
     }},
@@ -196,7 +196,7 @@ pub fn enabled_flags(app: &FinderApp) -> Vec<bool> {
 /// key of the 8 types "!", so ⌘8 only has the physical key of the 8)
 fn consume(input: &mut egui::InputState, shortcut: &KeyboardShortcut) -> bool {
     // copy, cut and paste reach egui as events, not as keys
-    if shortcut.modifiers == Modifiers::COMMAND && matches!(shortcut.logical_key, Key::C | Key::X | Key::V) && pyegui_widgets::clipboard::take_shortcut(input, shortcut.logical_key) {
+    if shortcut.modifiers == Modifiers::COMMAND && matches!(shortcut.logical_key, Key::C | Key::X | Key::V) && finder_widgets::clipboard::take_shortcut(input, shortcut.logical_key) {
         return true;
     }
     if input.consume_shortcut(shortcut) {
@@ -292,7 +292,7 @@ fn unique_pdf(source: &Path) -> PathBuf {
 /// Writes the PDF of a markdown file next to it, in a thread (the window never waits). The watcher of the
 /// folder shows the new file.
 fn export_markdown_pdf(source: PathBuf) {
-    use pyegui_text::markdown_pdf::{build, Bar, Cover, Geo, Options, Theme};
+    use finder_text::markdown_pdf::{build, Bar, Cover, Geo, Options, Theme};
     let out = unique_pdf(&source);
     std::thread::spawn(move || {
         let run = || -> Result<(), String> {

@@ -9,9 +9,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use pyegui_notes::embed::{self, sanitize_note_name, LinkIndex};
-use pyegui_notes::frontmatter;
-use pyegui_files::watcher::{lock, Core};
+use finder_notes::embed::{self, sanitize_note_name, LinkIndex};
+use finder_notes::frontmatter;
+use finder_files::watcher::{lock, Core};
 use rusqlite::Connection;
 
 use crate::sheets;

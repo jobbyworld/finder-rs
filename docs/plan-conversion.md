@@ -77,7 +77,7 @@ Chaque étape laisse `cargo build --workspace` et `cargo test --workspace` verts
    `xtask` ; `finder_debug.sh` → `cargo xtask debug`. Supprimer les autres scripts (`gen_framework_docs`,
    `make_*_sheet`, `make_app_macos`, `make_shortcut_windows`, `*markdown_to_pdf`). CI : retirer les jobs
    `windows` et `macos` (wheels), garder `finder-*`, appeler `cargo xtask bundle-macos`.
-4. **Renommer les crates** `pyegui-*` → `finder-*` (dossiers, `Cargo.toml`, `use pyegui_core::…` dans l'app),
+4. **Renommer les crates. FAIT** (dossiers, `use`, identifiants d'ids et d'URI, métadonnées PDF, identifiant du bundle macOS `org.finder-rs.Finder` ; décision : noms `finder-*`). Pour mémoire : `pyegui-*` → `finder-*` (dossiers, `Cargo.toml`, `use pyegui_core::…` dans l'app),
    `pyegui_shellext` → `finder-shellext`, les URI `bytes://pyegui-…`, le `creator`/`producer` des PDF.
 5. **Nettoyer les crates de ce qui servait Python.** Commentaires « Python extension » (≈90 lignes),
    colonnes « de Python » de `files.rs` (garder les `Hooks` en closures Rust, renommer), options lues des kwargs,

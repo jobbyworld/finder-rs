@@ -1,7 +1,7 @@
 // no console window behind the app on Windows
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-//! The Finder of pyegui in pure Rust. `finder [folder]`
+//! The Finder in pure Rust. `finder [folder]`
 
 mod actions;
 mod app;
@@ -42,10 +42,10 @@ fn main() -> eframe::Result {
     let debug = args.iter().any(|a| a == "--debug") || std::env::var_os("FINDER_DEBUG").is_some_and(|v| v != "0");
     let log_file = args.iter().position(|a| a == "--log").and_then(|i| args.get(i + 1)).map(std::path::PathBuf::from);
     if debug || log_file.is_some() {
-        let file = log_file.unwrap_or_else(|| pyegui_style::debuglog::default_path("finder-rs"));
-        if let Err(e) = pyegui_style::debuglog::enable(Some(&file)) {
+        let file = log_file.unwrap_or_else(|| finder_style::debuglog::default_path("finder-rs"));
+        if let Err(e) = finder_style::debuglog::enable(Some(&file)) {
             eprintln!("debug log: cannot write {}: {e}", file.display());
-            let _ = pyegui_style::debuglog::enable(None);
+            let _ = finder_style::debuglog::enable(None);
         } else {
             eprintln!("debug log: {}", file.display());
         }
@@ -70,8 +70,8 @@ fn main() -> eframe::Result {
     }
     // the views take part in the drag and drop of the system (out to the Finder, onto a folder)
     // the fonts of the mermaid diagrams are loaded on a thread while the window opens
-    pyegui_text::markdown::preload_fonts();
-    pyegui_shell::native_dnd::register();
+    finder_text::markdown::preload_fonts();
+    finder_shell::native_dnd::register();
     let options = eframe::NativeOptions {
         viewport,
         persist_window: true,

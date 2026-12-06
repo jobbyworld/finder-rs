@@ -1451,6 +1451,50 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
 
 [[package]]
+name = "finder-files"
+version = "0.7.0"
+dependencies = [
+ "chrono",
+ "egui",
+ "egui_ltreeview",
+ "finder-style",
+ "finder-widgets",
+ "notify",
+ "windows",
+]
+
+[[package]]
+name = "finder-notes"
+version = "0.7.0"
+dependencies = [
+ "chrono",
+ "egui",
+ "egui_extras",
+ "fancy-regex",
+ "finder-files",
+ "finder-style",
+ "finder-text",
+ "finder-widgets",
+ "jiff",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "finder-pdf"
+version = "0.7.0"
+dependencies = [
+ "chrono",
+ "craft-pdf",
+ "egui",
+ "finder-style",
+ "image",
+ "kurbo",
+]
+
+[[package]]
 name = "finder-rs"
 version = "0.1.0"
 dependencies = [
@@ -1459,21 +1503,94 @@ dependencies = [
  "egui-md",
  "egui_extras",
  "egui_tiles",
+ "finder-files",
+ "finder-notes",
+ "finder-pdf",
+ "finder-shell",
+ "finder-style",
+ "finder-terminal",
+ "finder-text",
+ "finder-widgets",
  "fs4",
  "image",
- "pyegui-files",
- "pyegui-notes",
- "pyegui-pdf",
- "pyegui-shell",
- "pyegui-style",
- "pyegui-terminal",
- "pyegui-text",
- "pyegui-widgets",
  "rusqlite",
  "serde",
  "serde_json",
  "trash",
  "winresource",
+]
+
+[[package]]
+name = "finder-shell"
+version = "0.7.0"
+dependencies = [
+ "egui",
+ "finder-files",
+ "finder-style",
+ "finder-widgets",
+ "image",
+ "log",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "raw-window-handle",
+ "serde_json",
+ "window-vibrancy",
+ "windows",
+ "windows-core",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "finder-style"
+version = "0.7.0"
+dependencies = [
+ "chrono",
+ "egui",
+ "objc2-app-kit 0.3.2",
+]
+
+[[package]]
+name = "finder-terminal"
+version = "0.7.0"
+dependencies = [
+ "alacritty_terminal",
+ "egui",
+ "finder-widgets",
+]
+
+[[package]]
+name = "finder-text"
+version = "0.7.0"
+dependencies = [
+ "craft-pdf",
+ "egui",
+ "egui-md",
+ "egui_commonmark",
+ "egui_extras",
+ "finder-style",
+ "harfrust 0.12.0",
+ "image",
+ "mermaid-svg",
+ "pulldown-cmark",
+ "serde",
+ "ttf-parser",
+ "usvg",
+]
+
+[[package]]
+name = "finder-widgets"
+version = "0.7.0"
+dependencies = [
+ "chrono",
+ "egui",
+ "finder-style",
+ "image",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "rosetta-date",
+ "windows",
 ]
 
 [[package]]
@@ -3669,123 +3786,6 @@ name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
-
-[[package]]
-name = "pyegui-files"
-version = "0.7.0"
-dependencies = [
- "chrono",
- "egui",
- "egui_ltreeview",
- "notify",
- "pyegui-style",
- "pyegui-widgets",
- "windows",
-]
-
-[[package]]
-name = "pyegui-notes"
-version = "0.7.0"
-dependencies = [
- "chrono",
- "egui",
- "egui_extras",
- "fancy-regex",
- "jiff",
- "pyegui-files",
- "pyegui-style",
- "pyegui-text",
- "pyegui-widgets",
- "rusqlite",
- "serde",
- "serde_json",
- "yaml-rust2",
-]
-
-[[package]]
-name = "pyegui-pdf"
-version = "0.7.0"
-dependencies = [
- "chrono",
- "craft-pdf",
- "egui",
- "image",
- "kurbo",
- "pyegui-style",
-]
-
-[[package]]
-name = "pyegui-shell"
-version = "0.7.0"
-dependencies = [
- "egui",
- "image",
- "log",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "pyegui-files",
- "pyegui-style",
- "pyegui-widgets",
- "raw-window-handle",
- "serde_json",
- "window-vibrancy",
- "windows",
- "windows-core",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "pyegui-style"
-version = "0.7.0"
-dependencies = [
- "chrono",
- "egui",
- "objc2-app-kit 0.3.2",
-]
-
-[[package]]
-name = "pyegui-terminal"
-version = "0.7.0"
-dependencies = [
- "alacritty_terminal",
- "egui",
- "pyegui-widgets",
-]
-
-[[package]]
-name = "pyegui-text"
-version = "0.7.0"
-dependencies = [
- "craft-pdf",
- "egui",
- "egui-md",
- "egui_commonmark",
- "egui_extras",
- "harfrust 0.12.0",
- "image",
- "mermaid-svg",
- "pulldown-cmark",
- "pyegui-style",
- "serde",
- "ttf-parser",
- "usvg",
-]
-
-[[package]]
-name = "pyegui-widgets"
-version = "0.7.0"
-dependencies = [
- "chrono",
- "egui",
- "image",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "pyegui-style",
- "rosetta-date",
- "windows",
-]
 
 [[package]]
 name = "quick-error"

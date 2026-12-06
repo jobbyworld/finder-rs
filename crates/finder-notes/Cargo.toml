@@ -1,0 +1,25 @@
+[package]
+name = "finder-notes"
+version = "0.7.0"
+edition = "2021"
+description = "finder: notes"
+
+[lib]
+doctest = false
+
+[dependencies]
+finder-style = { path = "../finder-style" }
+finder-widgets = { path = "../finder-widgets" }
+finder-files = { path = "../finder-files" }
+finder-text = { path = "../finder-text", default-features = false }
+egui = "0.38.0"
+egui_extras = { version = "0.38.0", features = ["file", "image", "svg", "gif", "datepicker", "serde"] }
+chrono = "0.4.45"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+yaml-rust2 = "0.11"
+fancy-regex = "0.16"
+jiff = "1.0"
+
+[dev-dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }

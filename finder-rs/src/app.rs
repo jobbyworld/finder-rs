@@ -5,21 +5,21 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use eframe::egui::{self, Color32, Key, Modifiers, RichText};
-use pyegui_widgets::icons;
-use pyegui_style::style;
-use pyegui_files::transfer::Transfer;
-use pyegui_files::watcher::{default_core, expand, lock, Core, Entry};
+use finder_widgets::icons;
+use finder_style::style;
+use finder_files::transfer::Transfer;
+use finder_files::watcher::{default_core, expand, lock, Core, Entry};
 use serde::{Deserialize, Serialize};
 
 use crate::actions;
 use crate::dock::{self, Pane};
 use crate::glyphs;
-use pyegui_files::path::{breadcrumb, combo, BreadcrumbOptions, ComboOptions};
+use finder_files::path::{breadcrumb, combo, BreadcrumbOptions, ComboOptions};
 use crate::model::{self, History, SortKey, ViewState};
 use crate::tagstore::{How, TagStore};
 use crate::tagsui;
 use crate::terminals::{self, Terminals};
-use pyegui_notes::note_view::OpenRequest;
+use finder_notes::note_view::OpenRequest;
 use crate::viewer::{self, Viewer};
 use crate::views::{self, Views};
 
@@ -63,7 +63,7 @@ pub enum ThemeChoice {
 
 /// The look of one theme (light or dark), as the user chose it in the panel: the values of the shell (`shell.*`: the
 /// background, the tint, the effects, the window shadow, the buttons of the window) by the name of the keyword of
-/// `pyegui_shell::shell::FIELDS`, and the rules of the boxes by region (`layout.<region>.*`: margin, outline_shown,
+/// `finder_shell::shell::FIELDS`, and the rules of the boxes by region (`layout.<region>.*`: margin, outline_shown,
 /// outline_width, outline_color, rounding, sheet, gap, inner_margin). What is not chosen comes from the style sheet.
 #[derive(Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -79,10 +79,10 @@ pub struct Look {
 
 impl Look {
     /// The shell values the user chose, as tokens
-    fn shell_tokens(&self) -> pyegui_shell::shell::ShellTokens {
-        let mut tokens = pyegui_shell::shell::ShellTokens::default();
+    fn shell_tokens(&self) -> finder_shell::shell::ShellTokens {
+        let mut tokens = finder_shell::shell::ShellTokens::default();
         for (key, value) in &self.shell {
-            if let Some(path) = pyegui_shell::shell::field_of_kwarg(key) {
+            if let Some(path) = finder_shell::shell::field_of_kwarg(key) {
                 let _ = tokens.set(path, value);
             }
         }
@@ -90,14 +90,14 @@ impl Look {
     }
 
     /// The rules of a region the user chose, as layout tokens
-    fn region_tokens(values: &std::collections::BTreeMap<String, serde_json::Value>) -> pyegui_shell::layout::Tokens {
+    fn region_tokens(values: &std::collections::BTreeMap<String, serde_json::Value>) -> finder_shell::layout::Tokens {
         let number = |key: &str| values.get(key).and_then(|v| v.as_f64()).map(|v| v as f32);
-        let color = |key: &str| values.get(key).and_then(|v| v.as_str()).and_then(pyegui_notes::property_set::parse_hex_loose).map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a));
-        pyegui_shell::layout::Tokens {
+        let color = |key: &str| values.get(key).and_then(|v| v.as_str()).and_then(finder_notes::property_set::parse_hex_loose).map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a));
+        finder_shell::layout::Tokens {
             gap: number("gap"),
             margin: number("margin").map(|m| egui::Margin::same(m.round().clamp(0.0, 127.0) as i8)),
             rounding: number("rounding"),
-            outline: pyegui_shell::sheet::OutlineParts { width: number("outline_width"), color: color("outline_color"), shown: values.get("outline_shown").and_then(|v| v.as_bool()) },
+            outline: finder_shell::sheet::OutlineParts { width: number("outline_width"), color: color("outline_color"), shown: values.get("outline_shown").and_then(|v| v.as_bool()) },
             opacity: None,
             inner_margin: number("inner_margin"),
             sheet: color("sheet"),
@@ -321,7 +321,7 @@ pub struct FinderApp {
     pub meta_seen: Vec<i64>,
     pub looks: [Look; 2],
     /// the look of the panel of the appearance: the groups folded, the filter
-    appearance_set: pyegui_notes::property_set::PropertySetState,
+    appearance_set: finder_notes::property_set::PropertySetState,
     /// the name of the style sheet the Appearance panel writes, and what happened at the last write
     save_name: String,
     save_status: String,
@@ -342,7 +342,7 @@ pub struct FinderApp {
     pub new_window: Option<PathBuf>,
     window_serial: u64,
     #[cfg(target_os = "macos")]
-    native: Option<pyegui_shell::window::NativeWindow>,
+    native: Option<finder_shell::window::NativeWindow>,
     /// the blur, contrast and saturation given to the native backdrop of a second window
     #[cfg(target_os = "macos")]
     native_filter: Option<(u32, f32, f32)>,
@@ -357,7 +357,7 @@ pub struct FinderApp {
     pub search: String,
     /// the items shown at the last frame, in their order (what the views show: filters and sort included)
     pub items: Vec<Entry>,
-    /// the views of the folder (list, icons, tree): the file views of the pyegui crates
+    /// the views of the folder (list, icons, tree): the file views of the finder crates
     pub views: Views,
     pub open_folders: std::collections::BTreeSet<PathBuf>,
     pub selected: HashSet<PathBuf>,
@@ -404,7 +404,7 @@ pub struct FinderApp {
     /// the search or creation field of the tags pane
     pub tags_query: String,
     /// the tags folded in the tree of the sidebar
-    tag_state: pyegui_notes::tag_tree::TagTreeState<i64>,
+    tag_state: finder_notes::tag_tree::TagTreeState<i64>,
     pub meta: crate::metaui::MetaUi,
     /// the properties, their values and what they resolve to for the rows shown, until the store changes
     pub meta_cache: std::cell::RefCell<crate::metaui::MetaCache>,
@@ -455,7 +455,7 @@ pub struct FinderApp {
     /// the tabs drawn in the last frame and in this one: a tab that was not shown gets its focus back
     tabs_drawn: (std::collections::HashSet<u64>, std::collections::HashSet<u64>),
 #[cfg(feature = "pdf")]
-    preview_pdf: Option<(PathBuf, pyegui_pdf::pdf_view::PdfDocument)>,
+    preview_pdf: Option<(PathBuf, finder_pdf::pdf_view::PdfDocument)>,
 }
 
 /// What the path bar shows (`path_bar_path` of finder.py): the file open in the viewer if it still exists, else the
@@ -477,8 +477,8 @@ mod path_bar_tests {
 
     #[test]
     fn the_new_vues_template_reads_and_has_its_three_views() {
-        assert!(pyegui_notes::vues::validate(NEW_VUES).is_empty());
-        let v = pyegui_notes::vues::Vues::parse(NEW_VUES).unwrap();
+        assert!(finder_notes::vues::validate(NEW_VUES).is_empty());
+        let v = finder_notes::vues::Vues::parse(NEW_VUES).unwrap();
         assert_eq!(v.views.len(), 3);
         assert!(NEW_VUES.ends_with("Propriétés\n") && !NEW_VUES.contains('\r'));
     }
@@ -697,7 +697,7 @@ impl FinderApp {
 
     pub fn new(cc: &eframe::CreationContext<'_>, start: Option<PathBuf>, custom_titlebar: bool) -> Self {
         // the system fonts of the diagrams are loaded on a thread now, not on the first note that has one
-        pyegui_text::markdown::preload_fonts();
+        finder_text::markdown::preload_fonts();
         egui_extras::install_image_loaders(&cc.egui_ctx);
         let mut saved: Saved = cc
             .storage
@@ -710,7 +710,7 @@ impl FinderApp {
         crate::notes::set_narrow_column(saved.narrow_column);
         crate::notes::set_scroll_overflow(saved.scroll_overflow);
         dock::set_always_show_tabs(saved.always_show_tabs);
-        pyegui_text::markdown::folds_restore(std::mem::take(&mut saved.note_folds));
+        finder_text::markdown::folds_restore(std::mem::take(&mut saved.note_folds));
         // FINDER_SHEET tries a sheet without choosing it in the panel
         if let Ok(name) = std::env::var("FINDER_SHEET") {
             saved.sheet_name = Some(name);
@@ -776,8 +776,8 @@ impl FinderApp {
     fn build(ctx: &egui::Context, saved: Saved, start: Option<PathBuf>, custom_titlebar: bool) -> Self {
         // without a `shell.background` of the user or of the sheet, the native glass of the system (if there is one)
         if let Some(name) = backdrop_name() {
-            pyegui_shell::shell::update_rules(|rules| {
-                rules.background.get_or_insert_with(|| pyegui_shell::shell::Background::Backdrop(name.to_owned()));
+            finder_shell::shell::update_rules(|rules| {
+                rules.background.get_or_insert_with(|| finder_shell::shell::Background::Backdrop(name.to_owned()));
             });
         }
         let font_path = terminals::nerd_font();
@@ -788,9 +788,9 @@ impl FinderApp {
             .or(saved.folder.filter(|p| is_dir_within(p, 1.5)))
             .unwrap_or(home);
         let folder_for_terminal = folder.clone();
-        pyegui_widgets::icons::set_blue(saved.blue_folders);
+        finder_widgets::icons::set_blue(saved.blue_folders);
         // the icon of the .vues files, instead of the generic one
-        pyegui_widgets::icons::set_extension_icon("vues", Some(include_bytes!("../../assets/app_icon/vues.svg").to_vec()));
+        finder_widgets::icons::set_extension_icon("vues", Some(include_bytes!("../../assets/app_icon/vues.svg").to_vec()));
         let sheet = saved.sheet_name.clone().unwrap_or_else(|| "finder".to_owned());
         crate::sheets::set_current(&sheet);
         let core = default_core();
@@ -1078,7 +1078,7 @@ impl FinderApp {
         let color = chosen
             .and_then(|r| r.get(&format!("tab_{kind}_color")))
             .and_then(|v| v.as_str())
-            .and_then(pyegui_notes::property_set::parse_hex_loose)
+            .and_then(finder_notes::property_set::parse_hex_loose)
             .map(|[r, g, b, a]| egui::Color32::from_rgba_unmultiplied(r, g, b, a));
         let (base_width, base_color) = self.base_outline(visuals, active);
         (width.unwrap_or(base_width), color.unwrap_or(base_color))
@@ -1087,7 +1087,7 @@ impl FinderApp {
     /// The outline without the choice of the user: `tabs.active_stroke` / `tabs.inactive_stroke` of the style sheet, else
     /// the "edge" of the sheet (the one outline of every box), the stroke of the framework without a sheet
     fn base_outline(&self, visuals: &egui::Visuals, active: bool) -> (f32, egui::Color32) {
-        let tokens = pyegui_widgets::tabs::tokens(visuals.dark_mode, false);
+        let tokens = finder_widgets::tabs::tokens(visuals.dark_mode, false);
         if let Some(stroke) = if active { tokens.active_stroke } else { tokens.inactive_stroke } {
             return (stroke.width, stroke.color);
         }
@@ -1159,7 +1159,7 @@ impl FinderApp {
                     font.size *= scale;
                 }
             }
-            if let Some([r, g, b, _]) = self.looks[(theme == egui::Theme::Dark) as usize].text.as_deref().and_then(pyegui_notes::property_set::parse_hex_loose) {
+            if let Some([r, g, b, _]) = self.looks[(theme == egui::Theme::Dark) as usize].text.as_deref().and_then(finder_notes::property_set::parse_hex_loose) {
                 s.visuals.override_text_color = Some(Color32::from_rgb(r, g, b));
             }
             ctx.set_style_of(theme, s);
@@ -1169,23 +1169,23 @@ impl FinderApp {
         self.apply_user_look(shown);
         for dark in [false, true] {
             if let Some(size) = self.file_name_font_size {
-                pyegui_files::files::update_name_size(dark, Some(size));
+                finder_files::files::update_name_size(dark, Some(size));
             }
             if let Some(size) = self.tab_title_font_size {
-                pyegui_widgets::tabs::update_tokens(dark, false, |t| t.font_size = Some(size));
-                pyegui_widgets::tabs::update_tokens(dark, true, |t| t.font_size = Some(size));
+                finder_widgets::tabs::update_tokens(dark, false, |t| t.font_size = Some(size));
+                finder_widgets::tabs::update_tokens(dark, true, |t| t.font_size = Some(size));
             }
             if let Some(size) = self.section_font_size {
-                pyegui_widgets::section::update_tokens(dark, |t| t.font_size = Some(size));
+                finder_widgets::section::update_tokens(dark, |t| t.font_size = Some(size));
             }
             if let Some(size) = self.breadcrumb_font_size {
-                pyegui_files::path::update_breadcrumb_size(dark, Some(size));
+                finder_files::path::update_breadcrumb_size(dark, Some(size));
             }
             if let Some(size) = self.list_icon_size {
-                pyegui_files::files::update_list_icon_size(dark, Some(size));
+                finder_files::files::update_list_icon_size(dark, Some(size));
             }
             if let Some(size) = self.tree_icon_size {
-                pyegui_files::files::update_tree_icon_size(dark, Some(size));
+                finder_files::files::update_tree_icon_size(dark, Some(size));
             }
         }
     }
@@ -1193,15 +1193,15 @@ impl FinderApp {
     /// What the user chose for the shell and for the boxes in this theme goes to the core (the style sheet gives the rest)
     fn apply_user_look(&self, dark: bool) {
         let look = &self.looks[dark as usize];
-        pyegui_shell::shell::set_user(look.shell_tokens());
-        pyegui_shell::layout::with_rules(|rules| {
+        finder_shell::shell::set_user(look.shell_tokens());
+        finder_shell::layout::with_rules(|rules| {
             rules.active = true;
             rules.regions = look.regions.iter().map(|(name, values)| (name.clone(), Look::region_tokens(values))).collect();
         });
         if let Some(dock) = look.regions.get("dock") {
             let radius = dock.get("tab_radius").and_then(|value| value.as_f64()).map(|value| value as f32);
-            let outline = dock.get("tab_outline").and_then(|value| value.as_str()).and_then(pyegui_widgets::tabs::TabOutline::parse);
-            pyegui_widgets::tabs::update_tokens(dark, false, |tokens| {
+            let outline = dock.get("tab_outline").and_then(|value| value.as_str()).and_then(finder_widgets::tabs::TabOutline::parse);
+            finder_widgets::tabs::update_tokens(dark, false, |tokens| {
                 if let Some(radius) = radius {
                     tokens.radius = Some(radius);
                 }
@@ -1684,14 +1684,14 @@ impl FinderApp {
     /// Finder or the Explorer), and kept here too, for the systems that have none for files
     pub fn copy_files(&mut self, cut: bool) {
         let paths = self.selected_paths();
-        pyegui_widgets::clipboard::write_files(&paths, cut);
+        finder_widgets::clipboard::write_files(&paths, cut);
         self.clipboard = Some((paths, cut));
     }
 
     /// Paste: the files of the clipboard of the system (copied here or by another program), else the
     /// list kept here. A cut moves them
     pub fn paste(&mut self) {
-        let (system, system_cut) = pyegui_widgets::clipboard::read_files();
+        let (system, system_cut) = finder_widgets::clipboard::read_files();
         let (paths, cut) = if system.is_empty() {
             let Some(held) = self.clipboard.clone() else { return };
             held
@@ -1712,7 +1712,7 @@ impl FinderApp {
             if self.pasted_cut && self.transfer.running() == 0 {
                 // the moved files are now at their new place: the clipboard keeps them as a copy
                 let moved: Vec<PathBuf> = done.iter().map(|(_, target)| target.clone()).collect();
-                pyegui_widgets::clipboard::write_files(&moved, false);
+                finder_widgets::clipboard::write_files(&moved, false);
             }
             self.select_after = done.into_iter().filter(|(folder, _)| folder == self.folder()).map(|(_, target)| target).collect();
             if self.pasted_cut && self.transfer.running() == 0 {
@@ -1728,10 +1728,10 @@ impl FinderApp {
     /// Files dropped on the window are copied or moved into the folder shown, by the rules of the file
     /// managers (same disk: move, Option/Ctrl copies; two disks: copy, Cmd/Shift moves)
     fn drops(&mut self, ctx: &egui::Context) {
-        let hovered = pyegui_shell::native_dnd::hovered_files(ctx);
-        let dropped = pyegui_shell::native_dnd::dropped_files(ctx);
+        let hovered = finder_shell::native_dnd::hovered_files(ctx);
+        let dropped = finder_shell::native_dnd::dropped_files(ctx);
         // the keys held now, from the system: the window gets no key event while files are dragged
-        let held = pyegui_shell::native_dnd::held_modifiers().unwrap_or_else(|| {
+        let held = finder_shell::native_dnd::held_modifiers().unwrap_or_else(|| {
             let m = ctx.input(|i| i.modifiers);
             (m.shift, m.ctrl, m.alt, m.command)
         });
@@ -1742,7 +1742,7 @@ impl FinderApp {
         // a folder of the view under the pointer takes the files, else the folder shown
         let folder = self.views.drop_target(self.view).unwrap_or_else(|| self.folder().to_path_buf());
         if !hovered.is_empty() {
-            let operation = pyegui_files::transfer::drop_operation_for(held, &hovered, &folder);
+            let operation = finder_files::transfer::drop_operation_for(held, &hovered, &folder);
             let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop-hint")));
             let screen = ctx.content_rect();
             painter.rect_filled(screen, 0.0, Color32::from_black_alpha(110));
@@ -1755,7 +1755,7 @@ impl FinderApp {
             );
         }
         if !dropped.is_empty() {
-            let operation = pyegui_files::transfer::drop_operation_for(held, &dropped, &folder);
+            let operation = finder_files::transfer::drop_operation_for(held, &dropped, &folder);
             // an item already in this folder is not moved onto itself
             let sources: Vec<PathBuf> = dropped.into_iter().filter(|p| !(operation == "move" && p.parent() == Some(folder.as_path()))).collect();
             self.transfer.start(sources, folder, operation == "move");
@@ -2114,7 +2114,7 @@ impl FinderApp {
         let select_fill = crate::sheets::select_fill(accent, dark);
         let palette_frame = {
             let mut style = (*ctx.global_style()).clone();
-            pyegui_style::popup_style::apply(&mut style, pyegui_style::popup_style::Kind::Window);
+            finder_style::popup_style::apply(&mut style, finder_style::popup_style::Kind::Window);
             let frame = egui::Frame::popup(&style);
             crate::sheets::try_number("dialog_rounding", dark).map_or(frame, |r| frame.corner_radius(r))
         };
@@ -2565,7 +2565,7 @@ impl FinderApp {
                     _ => {}
                 }
                 egui::Popup::context_menu(&toggles.responses[dock_cell])
-                    .style(pyegui_style::style::menu_style())
+                    .style(finder_style::style::menu_style())
                     .show(|ui| {
                         if ui.checkbox(&mut self.show_dock, "Afficher / Masquer").clicked() {
                             ui.close();
@@ -2623,7 +2623,7 @@ impl FinderApp {
         let out = combo(ui, &folder, &options);
         for (path, response) in out.hits {
             egui::Popup::context_menu(&response)
-                .style(pyegui_style::style::menu_style())
+                .style(finder_style::style::menu_style())
                 .show(|ui| self.path_menu(ui, &path));
         }
         if let Some(path) = out.clicked {
@@ -2722,11 +2722,11 @@ impl FinderApp {
     /// the theme shown the background; light and dark are kept apart; the rest is the style sheet). A
     /// property is added to the panel by adding a row to `appearance_rows` and its change to `apply_appearance`
     pub fn appearance_menu(&mut self, ui: &mut egui::Ui) {
-        use pyegui_notes::property_set::{property_set, PropertySetOptions};
+        use finder_notes::property_set::{property_set, PropertySetOptions};
         // wider and in a smaller text, like the panel of finder.py (set_text_scale(0.85))
         ui.set_width(460.0);
         let appearance_style = ui.style().clone();
-        pyegui_style::style::scale_text(ui, 0.85);
+        finder_style::style::scale_text(ui, 0.85);
         let dark = ui.visuals().dark_mode;
         let rows = self.appearance_rows(dark, &appearance_style);
         let mut options = PropertySetOptions::new(egui::Id::unique("appearance-set"));
@@ -2749,8 +2749,8 @@ impl FinderApp {
         }
     }
 
-    fn appearance_rows(&self, dark: bool, style: &egui::Style) -> Vec<pyegui_notes::property_set::Property> {
-        use pyegui_notes::property_set::{to_hex, Kind, PropOption, Property};
+    fn appearance_rows(&self, dark: bool, style: &egui::Style) -> Vec<finder_notes::property_set::Property> {
+        use finder_notes::property_set::{to_hex, Kind, PropOption, Property};
         let look = &self.looks[dark as usize];
         let theme = if dark { "thème sombre" } else { "thème clair" };
         let mut rows: Vec<Property> = Vec::new();
@@ -2802,7 +2802,7 @@ impl FinderApp {
         #[cfg(feature = "terminal")]
         font_row("font.terminal", "Terminal", &self.font_terminal);
         {
-            let current = self.looks[dark as usize].text.clone().unwrap_or_else(|| pyegui_notes::property_set::to_hex(style.visuals.text_color(), false));
+            let current = self.looks[dark as usize].text.clone().unwrap_or_else(|| finder_notes::property_set::to_hex(style.visuals.text_color(), false));
             let mut p = Property::new("font.text_color", &format!("Couleur du texte ({theme})"), Kind::Color { alpha: false });
             p.group = "Polices".to_owned();
             p.value = current;
@@ -2820,16 +2820,16 @@ impl FinderApp {
         #[cfg(feature = "terminal")]
         size_row("font.terminal_size", "Taille du terminal", self.terminal_font_size, 8.0, 30.0);
         let body_size = egui::TextStyle::Body.resolve(style).size;
-        let file_name_size = self.file_name_font_size.or(pyegui_files::files::name_size(dark)).unwrap_or(body_size);
+        let file_name_size = self.file_name_font_size.or(finder_files::files::name_size(dark)).unwrap_or(body_size);
         let tab_title_size = self
             .tab_title_font_size
-            .or(pyegui_widgets::tabs::tokens(dark, false).font_size)
+            .or(finder_widgets::tabs::tokens(dark, false).font_size)
             .unwrap_or_else(|| egui::TextStyle::Small.resolve(style).size);
         let section_size = self
             .section_font_size
-            .or(pyegui_widgets::section::tokens(dark).font_size)
-            .unwrap_or_else(|| pyegui_widgets::section::look(style).font_size);
-        let breadcrumb_size = self.breadcrumb_font_size.or(pyegui_files::path::breadcrumb_size(dark)).unwrap_or(body_size);
+            .or(finder_widgets::section::tokens(dark).font_size)
+            .unwrap_or_else(|| finder_widgets::section::look(style).font_size);
+        let breadcrumb_size = self.breadcrumb_font_size.or(finder_files::path::breadcrumb_size(dark)).unwrap_or(body_size);
         let info_size = self.info_font_size.unwrap_or(body_size);
         size_row("font.files_size", "Noms de fichiers et dossiers", file_name_size, 8.0, 24.0);
         size_row("font.tabs_size", "Titres des onglets", tab_title_size, 8.0, 24.0);
@@ -2843,16 +2843,16 @@ impl FinderApp {
             p.unit = " px".to_owned();
             rows.push(p);
         };
-        icon_rows("files.tree_icon_size", "Icônes de l’arbre", self.tree_icon_size.unwrap_or_else(|| pyegui_files::files::tree_icon_size(dark)), 12.0, 64.0);
-        icon_rows("files.list_icon_size", "Icônes de la liste", self.list_icon_size.unwrap_or_else(|| pyegui_files::files::list_icon_size(dark)), 12.0, 64.0);
+        icon_rows("files.tree_icon_size", "Icônes de l’arbre", self.tree_icon_size.unwrap_or_else(|| finder_files::files::tree_icon_size(dark)), 12.0, 64.0);
+        icon_rows("files.list_icon_size", "Icônes de la liste", self.list_icon_size.unwrap_or_else(|| finder_files::files::list_icon_size(dark)), 12.0, 64.0);
         icon_rows("files.icon_view_size", "Icônes de la vue en icônes", self.icon_view_size.unwrap_or(crate::views::ICON_SIZE), 16.0, 256.0);
         // the shell and the boxes of the theme shown, with the names of the tokens (the same rows as examples/finder.py)
-        let shell = pyegui_shell::shell::effective(dark);
+        let shell = finder_shell::shell::effective(dark);
         let back = format!("Fond ({theme})");
         let (kind, current) = match &shell.background {
-            pyegui_shell::shell::Background::Backdrop(name) => ("backdrop", name.clone()),
-            pyegui_shell::shell::Background::Image(_) => ("image", "image".to_owned()),
-            pyegui_shell::shell::Background::None => ("none", "none".to_owned()),
+            finder_shell::shell::Background::Backdrop(name) => ("backdrop", name.clone()),
+            finder_shell::shell::Background::Image(_) => ("image", "image".to_owned()),
+            finder_shell::shell::Background::None => ("none", "none".to_owned()),
         };
         let (kind, current) = if look.image_wanted && kind != "image" { ("image", "image".to_owned()) } else { (kind, current) };
         let backdrop_modes = if cfg!(target_os = "macos") {
@@ -2882,7 +2882,7 @@ impl FinderApp {
         };
         if kind == "image" {
             let path = match &shell.background {
-                pyegui_shell::shell::Background::Image(path) => path.clone(),
+                finder_shell::shell::Background::Image(path) => path.clone(),
                 _ => String::new(),
             };
             add(&mut rows, "shell.image", "Image", &back, Kind::Text, path, "Le chemin d'une image (shell.background)");
@@ -2909,35 +2909,35 @@ impl FinderApp {
         add(&mut rows, "shell.controls.offset.y", "Boutons de fenêtre: y", &back, range(-10.0, 20.0), format!("{:.0}", shell.controls_offset.y), "shell.controls.offset");
         // the boxes: one set of rows for the sidebar and the two bars, shown from the sidebar
         let boxes = format!("Boîtes ({theme})");
-        let side = pyegui_shell::layout::resolve_for("sidebar", Some(dark));
-        let margin_of = |r: &pyegui_shell::layout::Resolved| r.margin.map_or(r.gap, |m| f32::from(m.left.max(m.right).max(m.top).max(m.bottom)));
+        let side = finder_shell::layout::resolve_for("sidebar", Some(dark));
+        let margin_of = |r: &finder_shell::layout::Resolved| r.margin.map_or(r.gap, |m| f32::from(m.left.max(m.right).max(m.top).max(m.bottom)));
         let hex = |c: Color32| to_hex(c, true);
         add(&mut rows, "box.margin", "Marge", &boxes, range(0.0, 40.0), format!("{:.0}", margin_of(&side)), "layout.<région>.margin");
         add(&mut rows, "box.outline_shown", "Trait visible", &boxes, Kind::Bool, if side.outline_parts.shown != Some(false) { "1" } else { "0" }.to_owned(), "layout.<région>.outline_shown");
         add(&mut rows, "box.outline_width", "Épaisseur du trait", &boxes, float(0.0, 8.0), format!("{:.1}", side.outline.width), "layout.<région>.outline_width");
         add(&mut rows, "box.rounding", "Rayon", &boxes, range(0.0, 40.0), format!("{:.0}", side.rounding), "layout.<région>.rounding");
         add(&mut rows, "box.outline_color", "Couleur du trait", &boxes, Kind::Color { alpha: true }, hex(side.outline.color), "layout.<région>.outline_color");
-        let sheet_of = |region: &str| pyegui_shell::layout::resolve_for(region, Some(dark)).sheet_set(dark).unwrap_or(Color32::TRANSPARENT);
+        let sheet_of = |region: &str| finder_shell::layout::resolve_for(region, Some(dark)).sheet_set(dark).unwrap_or(Color32::TRANSPARENT);
         add(&mut rows, "sheet.sidebar", "Fond de la barre latérale", &boxes, Kind::Color { alpha: true }, hex(sheet_of("sidebar")), "layout.sidebar.sheet");
         add(&mut rows, "sheet.bars", "Fond des barres", &boxes, Kind::Color { alpha: true }, hex(sheet_of("topbar")), "layout.topbar.sheet, layout.bottombar.sheet");
         let dock_group = format!("Dock ({theme})");
-        let dock = pyegui_shell::layout::resolve_for("dock", Some(dark));
+        let dock = finder_shell::layout::resolve_for("dock", Some(dark));
         let dock_look = look.regions.get("dock");
         add(&mut rows, "dock.margin", "Marge autour du dock", &dock_group, range(0.0, 40.0), format!("{:.0}", margin_of(&dock)), "layout.dock.margin");
         add(&mut rows, "dock.gap", "Écart entre les panes", &dock_group, range(0.0, 20.0), format!("{:.0}", dock.gap), "layout.dock.gap");
         add(&mut rows, "dock.rounding", "Rayon des panes du dock", &dock_group, range(0.0, 40.0), format!("{:.0}", dock.rounding), "layout.dock.rounding : rayon commun des panes");
         add(&mut rows, "dock.inner_margin", "Marge intérieure du pane", &dock_group, range(0.0, 30.0), format!("{:.0}", dock.inner_margin), "layout.dock.inner_margin : espace entre le contour et le contenu (padding)");
-        let tab_tokens = pyegui_widgets::tabs::tokens(dark, false);
+        let tab_tokens = finder_widgets::tabs::tokens(dark, false);
         let tab_outline = dock_look
             .and_then(|values| values.get("tab_outline"))
             .and_then(|value| value.as_str())
-            .and_then(pyegui_widgets::tabs::TabOutline::parse)
+            .and_then(finder_widgets::tabs::TabOutline::parse)
             .or(tab_tokens.outline)
-            .unwrap_or(pyegui_widgets::tabs::TabOutline::Joined);
-        let tab_look = pyegui_widgets::tabs::look(
+            .unwrap_or(finder_widgets::tabs::TabOutline::Joined);
+        let tab_look = finder_widgets::tabs::look(
             &visuals_of(dark),
             false,
-            pyegui_widgets::tabs::TabSet { outline: Some(tab_outline), ..Default::default() },
+            finder_widgets::tabs::TabSet { outline: Some(tab_outline), ..Default::default() },
         );
         let tab_radius = dock_look
             .and_then(|values| values.get("tab_radius"))
@@ -3042,15 +3042,15 @@ impl FinderApp {
             },
             Err(_) => Map::from_iter([("name".to_owned(), json!(name))]),
         };
-        let shell = pyegui_shell::shell::effective(dark);
-        let hex = |c: Color32| pyegui_notes::property_set::to_hex(c, true);
+        let shell = finder_shell::shell::effective(dark);
+        let hex = |c: Color32| finder_notes::property_set::to_hex(c, true);
         let mut tokens = Map::new();
         tokens.insert(
             "shell.background".into(),
             json!(match &shell.background {
-                pyegui_shell::shell::Background::Backdrop(n) => n.clone(),
-                pyegui_shell::shell::Background::Image(path) => path.clone(),
-                pyegui_shell::shell::Background::None => "none".to_owned(),
+                finder_shell::shell::Background::Backdrop(n) => n.clone(),
+                finder_shell::shell::Background::Image(path) => path.clone(),
+                finder_shell::shell::Background::None => "none".to_owned(),
             }),
         );
         tokens.insert("shell.window_shadow".into(), json!(shell.window_shadow));
@@ -3067,7 +3067,7 @@ impl FinderApp {
         }
         tokens.insert("shell.controls.offset".into(), json!([shell.controls_offset.x, shell.controls_offset.y]));
         for region in ["sidebar", "topbar", "bottombar", "dock"] {
-            let r = pyegui_shell::layout::resolve_for(region, Some(dark));
+            let r = finder_shell::layout::resolve_for(region, Some(dark));
             let margin = r.margin.map_or(r.gap, |m| f32::from(m.left.max(m.right).max(m.top).max(m.bottom)));
             tokens.insert(format!("layout.{region}.margin"), json!(margin));
             tokens.insert(format!("layout.{region}.rounding"), json!(r.rounding));
@@ -3087,19 +3087,19 @@ impl FinderApp {
             let (w, c) = self.outline(&visuals_of(dark), kind == "active");
             tokens.insert(format!("tabs.{kind}_stroke"), json!([w, hex(c)]));
         }
-        let tab_tokens = pyegui_widgets::tabs::tokens(dark, false);
+        let tab_tokens = finder_widgets::tabs::tokens(dark, false);
         let tab_outline = self.looks[dark as usize]
             .regions
             .get("dock")
             .and_then(|dock| dock.get("tab_outline"))
             .and_then(|value| value.as_str())
-            .and_then(pyegui_widgets::tabs::TabOutline::parse)
+            .and_then(finder_widgets::tabs::TabOutline::parse)
             .or(tab_tokens.outline)
-            .unwrap_or(pyegui_widgets::tabs::TabOutline::Joined);
-        let tab_look = pyegui_widgets::tabs::look(
+            .unwrap_or(finder_widgets::tabs::TabOutline::Joined);
+        let tab_look = finder_widgets::tabs::look(
             &visuals_of(dark),
             false,
-            pyegui_widgets::tabs::TabSet { outline: Some(tab_outline), ..Default::default() },
+            finder_widgets::tabs::TabSet { outline: Some(tab_outline), ..Default::default() },
         );
         tokens.insert("tabs.radius".into(), json!(tab_tokens.radius.unwrap_or(tab_look.radius)));
         tokens.insert("tabs.outline".into(), json!(tab_outline.name()));
@@ -3156,8 +3156,8 @@ impl FinderApp {
         self.save_status = format!("Feuille enregistrée: {name}");
     }
 
-    fn apply_appearance(&mut self, ui: &egui::Ui, dark: bool, change: pyegui_notes::property_set::Change) {
-        use pyegui_notes::property_set::{parse_hex_loose, Change};
+    fn apply_appearance(&mut self, ui: &egui::Ui, dark: bool, change: finder_notes::property_set::Change) {
+        use finder_notes::property_set::{parse_hex_loose, Change};
         let d = dark as usize;
         let (id, value) = match &change {
             Change::Set { id, value } => (id.as_str(), value.clone()),
@@ -3181,7 +3181,7 @@ impl FinderApp {
             }
             "blue" => {
                 self.blue_folders = value == "1";
-                pyegui_widgets::icons::set_blue(self.blue_folders);
+                finder_widgets::icons::set_blue(self.blue_folders);
             }
             "sheet.watch" => {
                 self.watch_sheet = value == "1";
@@ -3241,7 +3241,7 @@ impl FinderApp {
                 look.image_wanted = value == "image";
                 if value == "image" {
                     let current = look.shell.get("background").and_then(|v| v.as_str()).unwrap_or("").to_owned();
-                    let is_backdrop = pyegui_shell::shell::BACKDROPS.contains(&current.as_str());
+                    let is_backdrop = finder_shell::shell::BACKDROPS.contains(&current.as_str());
                     let path = if is_backdrop || current == "none" || current.is_empty() {
                         self.selected.iter().next().filter(|p| is_image(p)).map(|p| p.display().to_string()).unwrap_or_default()
                     } else {
@@ -3266,7 +3266,7 @@ impl FinderApp {
                 look.shell.insert("window_shadow".into(), serde_json::json!(value == "1"));
             }
             "shell.controls.offset.x" | "shell.controls.offset.y" => {
-                let current = pyegui_shell::shell::effective(dark).controls_offset;
+                let current = finder_shell::shell::effective(dark).controls_offset;
                 let (x, y) = if id.ends_with(".x") { (number() as f32, current.y) } else { (current.x, number() as f32) };
                 look.shell.insert("controls_offset".into(), serde_json::json!([x, y]));
             }
@@ -3335,20 +3335,20 @@ impl FinderApp {
         }
     }
 
-    /// The path of the file open in the viewer (the folder shown when none is), with the breadcrumb of pyegui: a click
+    /// The path of the file open in the viewer (the folder shown when none is), with the breadcrumb of finder-files: a click
     /// on a folder goes there (the viewer closes), a click on the last element types a path (Enter on a folder goes
     /// there, on a file opens it like a link does)
     fn path_bar(&mut self, ui: &mut egui::Ui) {
         let here = path_bar_path(self.viewer_path(), &self.selected_paths(), self.folder(), |p| p.exists());
         if std::mem::take(&mut self.path_edit_request) {
-            pyegui_files::path::begin_edit(ui, "finder-path", &here.to_string_lossy());
+            finder_files::path::begin_edit(ui, "finder-path", &here.to_string_lossy());
         }
         let options = BreadcrumbOptions { max_width: ui.available_width().max(40.0), id: "finder-path".into(), ..Default::default() };
         let out = breadcrumb(ui, &here, &options);
         self.path_editing = out.editing;
         for (path, response) in out.hits {
             egui::Popup::context_menu(&response)
-                .style(pyegui_style::style::menu_style())
+                .style(finder_style::style::menu_style())
                 .show(|ui| self.path_menu(ui, &path));
         }
         if let Some(path) = out.clicked {
@@ -3415,7 +3415,7 @@ impl FinderApp {
                         }
                     }
                     None => {
-                        let label = pyegui_notes::tags::tag_badge(ui, &tag.name, tagsui::parse_color(&tag.color), true, false);
+                        let label = finder_notes::tags::tag_badge(ui, &tag.name, tagsui::parse_color(&tag.color), true, false);
                         if label.on_hover_text("Cliquer pour renommer").on_hover_cursor(egui::CursorIcon::Text).clicked() {
                             title = Some((id, tag.name.clone()));
                         }
@@ -3529,14 +3529,14 @@ impl FinderApp {
                 self.fav_rect = None;
                 self.fav_rows.clear();
             }
-            ui.add_space(pyegui_widgets::section::look(ui.style()).gap);
+            ui.add_space(finder_widgets::section::look(ui.style()).gap);
             let drives: Vec<(String, PathBuf)> = if cfg!(windows) {
                 ('A'..='Z').map(|c| (format!("{c}:"), PathBuf::from(format!("{c}:\\")))).filter(|(_, p)| is_dir_fast(p)).collect()
             } else {
                 vec![(root_name(), PathBuf::from("/"))]
             };
             let mut open = !self.closed_sections.contains("Emplacements");
-            pyegui_widgets::section::show(ui, &mut open, "Emplacements", |ui| {
+            finder_widgets::section::show(ui, &mut open, "Emplacements", |ui| {
                 for (name, path) in drives {
                     if self.place_row(ui, glyphs::DRIVE, &name, folder == path).clicked() {
                         self.go(path);
@@ -3545,7 +3545,7 @@ impl FinderApp {
             });
             self.keep_section("Emplacements", open);
             let mut open = !self.closed_sections.contains("Étiquettes");
-            pyegui_widgets::section::show(ui, &mut open, "Étiquettes", |ui| {
+            finder_widgets::section::show(ui, &mut open, "Étiquettes", |ui| {
                 let tags = self.tag_list();
                 if tags.is_empty() {
                     ui.weak("Aucune étiquette");
@@ -3559,7 +3559,7 @@ impl FinderApp {
     /// A section of the sidebar whose content the caller draws after the title (the open state is `closed_sections`)
     fn section(&mut self, ui: &mut egui::Ui, title: &str) -> (bool, egui::Rect) {
         let mut open = !self.closed_sections.contains(title);
-        let header = pyegui_widgets::section::header(ui, title, open);
+        let header = finder_widgets::section::header(ui, title, open);
         if header.clicked() {
             open = !open;
         }
@@ -3580,7 +3580,7 @@ impl FinderApp {
     /// (under another one, or before or after it). In the sidebar (`Filter`) a click shows the items of the tag; in
     /// the pane (`Pick`) a check box puts the tag on the selected items, or takes it off.
     pub fn tag_tree(&mut self, ui: &mut egui::Ui, mode: TagTreeMode, tags: &[crate::tagstore::Tag]) {
-        use pyegui_notes::tag_tree::{CheckState, TagRow, TagTreeEvent, TagTreeOptions};
+        use finder_notes::tag_tree::{CheckState, TagRow, TagTreeEvent, TagTreeOptions};
         let pick = matches!(mode, TagTreeMode::Pick);
         let selection = if pick { self.selected_paths() } else { Vec::new() };
         let own: Vec<std::collections::HashSet<i64>> = self.tags.as_ref().map(|s| selection.iter().map(|p| s.own(p)).collect()).unwrap_or_default();
@@ -3612,7 +3612,7 @@ impl FinderApp {
             ..Default::default()
         };
         let selected = if pick { None } else { self.tag_filter };
-        let output = pyegui_notes::tag_tree::show(ui, &rows, selected.as_ref(), &mut self.tag_state, &options);
+        let output = finder_notes::tag_tree::show(ui, &rows, selected.as_ref(), &mut self.tag_state, &options);
         for event in output.events {
             match event {
                 TagTreeEvent::Select(id) if pick => {
@@ -3680,7 +3680,7 @@ impl FinderApp {
                 self.fav_drag = Some(favorite.id);
             }
             egui::Popup::context_menu(&response)
-                .style(pyegui_style::style::menu_style())
+                .style(finder_style::style::menu_style())
                 .show(|ui| {
                     if ui.button("Ouvrir dans une nouvelle fenêtre").clicked() {
                         act = Some(Act::Window(path.clone()));
@@ -3764,7 +3764,7 @@ impl FinderApp {
     /// Folders and files dragged over the favorites are added there, at the place under the pointer; returns true
     /// when the files were for the favorites (the folder shown does not take them)
     fn favorites_drop(&mut self, ctx: &egui::Context, hovered: &[PathBuf], dropped: &[PathBuf]) -> bool {
-        let pointer = pyegui_shell::native_dnd::native_pointer().or_else(|| ctx.pointer_latest_pos());
+        let pointer = finder_shell::native_dnd::native_pointer().or_else(|| ctx.pointer_latest_pos());
         let over = pointer.zip(self.fav_rect).filter(|(p, r)| r.contains(*p));
         let Some((pointer, _)) = over else {
             if self.fav_drag.is_none() {
@@ -3800,7 +3800,7 @@ impl FinderApp {
     /// The pages, title and author of a PDF, and its first page
     fn pdf_preview(&mut self, ui: &mut egui::Ui, path: &Path) {
         if self.preview_pdf.as_ref().map(|(p, _)| p.as_path()) != Some(path) {
-            let doc = pyegui_pdf::pdf_view::PdfDocument::open(path.to_string_lossy().into_owned(), None, false);
+            let doc = finder_pdf::pdf_view::PdfDocument::open(path.to_string_lossy().into_owned(), None, false);
             self.preview_pdf = Some((path.to_path_buf(), doc));
         }
         if let Some((_, doc)) = self.preview_pdf.as_mut() {
@@ -3818,8 +3818,8 @@ impl FinderApp {
                 }
             });
             ui.add_space(6.0);
-            let options = pyegui_pdf::pdf_view::ThumbnailOptions { size: (ui.available_width() - 12.0).min(260.0), label: false, ..Default::default() };
-            let _ = pyegui_pdf::pdf_view::pdf_thumbnail(ui, doc, 1, &options);
+            let options = finder_pdf::pdf_view::ThumbnailOptions { size: (ui.available_width() - 12.0).min(260.0), label: false, ..Default::default() };
+            let _ = finder_pdf::pdf_view::pdf_thumbnail(ui, doc, 1, &options);
         }
     }
 
@@ -3882,7 +3882,7 @@ impl FinderApp {
         ui.scope(|ui| {
             if let Some(size) = self.info_font_size {
                 let body_size = egui::TextStyle::Body.resolve(ui.style()).size;
-                pyegui_style::style::scale_text(ui, size / body_size);
+                finder_style::style::scale_text(ui, size / body_size);
             }
             ui.weak(text);
         });
@@ -3956,7 +3956,7 @@ impl eframe::App for FinderApp {
             always_show_tabs: dock::always_show_tabs(),
             note_folds: {
                 // the most recent notes only would be better; the biggest lists of a long life are cut
-                let mut folds = pyegui_text::markdown::folds_snapshot();
+                let mut folds = finder_text::markdown::folds_snapshot();
                 while folds.len() > 300 {
                     folds.pop_first();
                 }
@@ -3977,7 +3977,7 @@ impl eframe::App for FinderApp {
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
-        pyegui_shell::native_dnd::pump_drop_input(ctx, raw_input);
+        finder_shell::native_dnd::pump_drop_input(ctx, raw_input);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -4005,37 +4005,37 @@ impl eframe::App for FinderApp {
                 self.pending_pane = pane;
             }
         }
-        pyegui_shell::native_dnd::set_window(&*frame);
+        finder_shell::native_dnd::set_window(&*frame);
         #[cfg(target_os = "macos")]
-        pyegui_shell::window::mark_window(&*frame);
+        finder_shell::window::mark_window(&*frame);
         // the buttons of the system as they are before the shell moves them (`shell.controls.*`)
         #[cfg(target_os = "macos")]
         if !BUTTONS_READ.load(std::sync::atomic::Ordering::Relaxed) {
-            let plausible = |b: &pyegui_shell::shell::Buttons| b.left > 0.0 && b.top > 0.0 && b.top < 80.0 && b.spacing > b.size * 0.5 && b.size > 4.0;
-            if let Some(buttons) = pyegui_shell::window::window_buttons(&*frame).filter(plausible) {
-                pyegui_shell::shell::set_system_buttons(buttons);
+            let plausible = |b: &finder_shell::shell::Buttons| b.left > 0.0 && b.top > 0.0 && b.top < 80.0 && b.spacing > b.size * 0.5 && b.size > 4.0;
+            if let Some(buttons) = finder_shell::window::window_buttons(&*frame).filter(plausible) {
+                finder_shell::shell::set_system_buttons(buttons);
                 BUTTONS_READ.store(true, std::sync::atomic::Ordering::Relaxed);
             }
         }
         if self.custom_titlebar && !self.corners_applied {
             self.corners_applied = true;
-            let _ = pyegui_shell::window::set_rounded_corners(&*frame);
+            let _ = finder_shell::window::set_rounded_corners(&*frame);
         }
         // the native backdrop, its blur and the shadow the shell asked for
-        pyegui_shell::shell::apply_pending(&*frame);
+        finder_shell::shell::apply_pending(&*frame);
         self.draw(ui);
         // the window buttons of the system where the shell wants them (AppKit puts them back when it lays the title
         // bar out: at every frame), and back where they were when it no longer asks
         #[cfg(target_os = "macos")]
         {
             use std::sync::atomic::Ordering;
-            let place = |b: pyegui_shell::shell::Buttons| pyegui_shell::window::place_window_buttons(&*frame, b.left as f64, b.top as f64, b.spacing as f64);
-            match pyegui_shell::shell::buttons_wanted() {
+            let place = |b: finder_shell::shell::Buttons| finder_shell::window::place_window_buttons(&*frame, b.left as f64, b.top as f64, b.spacing as f64);
+            match finder_shell::shell::buttons_wanted() {
                 Some(buttons) => {
                     place(buttons);
                     BUTTONS_MOVED.store(true, Ordering::Relaxed);
                 }
-                None if BUTTONS_MOVED.swap(false, Ordering::Relaxed) => place(pyegui_shell::shell::system_buttons()),
+                None if BUTTONS_MOVED.swap(false, Ordering::Relaxed) => place(finder_shell::shell::system_buttons()),
                 None => {}
             }
         }
@@ -4053,14 +4053,14 @@ impl FinderApp {
     /// The native glass of a second window: found among the windows of the app (its viewport gives no handle), given
     /// the backdrop of the shell and its blur like the first window
     #[cfg(target_os = "macos")]
-    fn native_backdrop(&mut self, ctx: &egui::Context, shell: &pyegui_shell::shell::Shell) {
+    fn native_backdrop(&mut self, ctx: &egui::Context, shell: &finder_shell::shell::Shell) {
         let backdrop = match &shell.background {
-            pyegui_shell::shell::Background::Backdrop(name) => Some(name.clone()),
+            finder_shell::shell::Background::Backdrop(name) => Some(name.clone()),
             _ => None,
         };
         if self.native.is_none() && backdrop.is_some() && ctx.cumulative_frame_nr() > 2 {
-            if let Some(native) = pyegui_shell::window::claim_new_window() {
-                let _ = pyegui_shell::window::apply_backdrop(&native, backdrop.as_deref().unwrap_or("none"));
+            if let Some(native) = finder_shell::window::claim_new_window() {
+                let _ = finder_shell::window::apply_backdrop(&native, backdrop.as_deref().unwrap_or("none"));
                 self.native = Some(native);
             }
         }
@@ -4068,7 +4068,7 @@ impl FinderApp {
             let filter = if backdrop.is_some() { (shell.blur.round() as u32, shell.contrast, shell.saturation) } else { (0, 1.0, 1.0) };
             if self.native_filter != Some(filter) {
                 self.native_filter = Some(filter);
-                let _ = pyegui_shell::window::set_window_filter(native, filter.0, filter.1, filter.2);
+                let _ = finder_shell::window::set_window_filter(native, filter.0, filter.1, filter.2);
             }
         }
     }
@@ -4099,8 +4099,8 @@ impl FinderApp {
                     // no native backdrop here (no handle of the window): the layers keep their own opacity over a
                     // light base, not over an opaque fill that hides them. A color or a picture is painted by `draw`
                     let dark = ui.visuals().dark_mode;
-                    let shell = pyegui_shell::shell::effective(dark);
-                    let glass = matches!(shell.background, pyegui_shell::shell::Background::Backdrop(_));
+                    let shell = finder_shell::shell::effective(dark);
+                    let glass = matches!(shell.background, finder_shell::shell::Background::Backdrop(_));
                     #[cfg(target_os = "macos")]
                     window.native_backdrop(ui.ctx(), &shell);
                     // the native backdrop exists on macOS only
@@ -4166,35 +4166,35 @@ impl FinderApp {
         }
 
         if self.custom_titlebar {
-            pyegui_shell::titlebar::edge_resize(&ctx);
+            finder_shell::titlebar::edge_resize(&ctx);
         }
         // the window: a sidebar as tall as the window with its bars, the body column with its bars and the dock, laid
         // out by the shell of the core (the same as macshell of examples/finder.py: `shell.*` and `layout.*` tokens)
         let dark = ui.visuals().dark_mode;
-        pyegui_shell::layout::begin_frame();
-        pyegui_shell::layout::set_region_theme(dark);
-        pyegui_shell::layout::set_fullsize_content(MAC_TITLEBAR || self.custom_titlebar);
+        finder_shell::layout::begin_frame();
+        finder_shell::layout::set_region_theme(dark);
+        finder_shell::layout::set_fullsize_content(MAC_TITLEBAR || self.custom_titlebar);
         // between the boxes the window is seen (its background), not the panel color of the theme
-        pyegui_shell::layout::with_rules(|rules| {
+        finder_shell::layout::with_rules(|rules| {
             rules.active = true;
             rules.background.get_or_insert(Color32::TRANSPARENT);
         });
-        pyegui_shell::shell::reset_buttons_wanted();
-        let call = pyegui_shell::shell::ShellTokens::default();
-        let (light, dark_shell) = (pyegui_shell::shell::resolve(&call, false), pyegui_shell::shell::resolve(&call, true));
+        finder_shell::shell::reset_buttons_wanted();
+        let call = finder_shell::shell::ShellTokens::default();
+        let (light, dark_shell) = (finder_shell::shell::resolve(&call, false), finder_shell::shell::resolve(&call, true));
         let shell = if dark { dark_shell.clone() } else { light.clone() };
         // the background (native glass or picture), its effects, the shadow and the tint
-        pyegui_shell::shell::prepare(ui, &light, &dark_shell);
-        pyegui_shell::backdrop_image::paint(&ctx, ui.max_rect());
+        finder_shell::shell::prepare(ui, &light, &dark_shell);
+        finder_shell::backdrop_image::paint(&ctx, ui.max_rect());
         let controls = if MAC_TITLEBAR {
             if shell.controls_moved {
-                pyegui_shell::shell::set_buttons_wanted(pyegui_shell::shell::system_buttons().moved(shell.controls_offset, shell.controls_gap_given));
+                finder_shell::shell::set_buttons_wanted(finder_shell::shell::system_buttons().moved(shell.controls_offset, shell.controls_gap_given));
             }
-            pyegui_shell::shell::Controls::System
+            finder_shell::shell::Controls::System
         } else if self.custom_titlebar {
-            pyegui_shell::shell::Controls::Drawn
+            finder_shell::shell::Controls::Drawn
         } else {
-            pyegui_shell::shell::Controls::None
+            finder_shell::shell::Controls::None
         };
         if let Some(folder) = self.new_tab.take() {
             self.make_new_tab(folder);
@@ -4222,22 +4222,22 @@ impl FinderApp {
             let mut status = |ui: &mut egui::Ui| this.borrow_mut().bottom_bar(ui);
             let mut body = |ui: &mut egui::Ui| {
                 // the dock lays the sheets of its panes itself: no fill under it
-                let frame = pyegui_shell::layout::central_frame(ui.style()).unwrap_or(egui::Frame::NONE).fill(Color32::TRANSPARENT);
+                let frame = finder_shell::layout::central_frame(ui.style()).unwrap_or(egui::Frame::NONE).fill(Color32::TRANSPARENT);
                 egui::CentralPanel::default().frame(frame).show(ui, |ui| this.borrow_mut().body(ui));
             };
-            let content = pyegui_shell::shell::ShellContent {
+            let content = finder_shell::shell::ShellContent {
                 sidebar_shown: Some(&mut sidebar_shown),
                 sidebar_width: 240.0,
                 sidebar_min: 200.0,
-                sidetopbar: Some(pyegui_shell::shell::BarContent::Function(&mut sidetop)),
+                sidetopbar: Some(finder_shell::shell::BarContent::Function(&mut sidetop)),
                 sidebody: Some(&mut sidebody),
-                sidebottombar: Some(pyegui_shell::shell::BarContent::Function(&mut sidebottom)),
-                bodytopbar: Some(pyegui_shell::shell::BarContent::Function(&mut toolbar)),
-                bodybottombar: Some(pyegui_shell::shell::BarContent::Function(&mut status)),
+                sidebottombar: Some(finder_shell::shell::BarContent::Function(&mut sidebottom)),
+                bodytopbar: Some(finder_shell::shell::BarContent::Function(&mut toolbar)),
+                bodybottombar: Some(finder_shell::shell::BarContent::Function(&mut status)),
                 body: Some(&mut body),
                 ..Default::default()
             };
-            pyegui_shell::shell::show(ui, &shell, controls, content);
+            finder_shell::shell::show(ui, &shell, controls, content);
         }
         if sidebar_shown != before {
             self.show_sidebar = sidebar_shown;
@@ -4396,7 +4396,7 @@ fn open_with_system(path: &Path) {
     let _ = std::process::Command::new("xdg-open").arg(path).spawn();
 }
 
-/// Inter for the texts, with a semibold family for the titles (the style of pyegui needs it)
+/// Inter for the texts, with a semibold family for the titles (the style of finder-style needs it)
 fn fonts(nerd: Option<&Path>, ui_font: Option<&Path>, terminal_font: Option<&Path>) -> egui::FontDefinitions {
     use egui::{FontData, FontFamily};
     let mut fonts = egui::FontDefinitions::default();

@@ -3,21 +3,21 @@
 name = "finder-rs"
 version = "0.1.0"
 edition = "2021"
-description = "A mini Finder in pure Rust, built on the pyegui-* crates and egui"
+description = "A mini Finder in pure Rust, built on the finder-* crates and egui"
 
 [[bin]]
 name = "finder"
 path = "src/main.rs"
 
 [dependencies]
-pyegui-style = { path = "../crates/pyegui-style" }
-pyegui-widgets = { path = "../crates/pyegui-widgets" }
-pyegui-files = { path = "../crates/pyegui-files" }
-pyegui-shell = { path = "../crates/pyegui-shell" }
-pyegui-notes = { path = "../crates/pyegui-notes" }
-pyegui-text = { path = "../crates/pyegui-text", default-features = false }
-pyegui-pdf = { path = "../crates/pyegui-pdf", optional = true }
-pyegui-terminal = { path = "../crates/pyegui-terminal", optional = true }
+finder-style = { path = "../crates/finder-style" }
+finder-widgets = { path = "../crates/finder-widgets" }
+finder-files = { path = "../crates/finder-files" }
+finder-shell = { path = "../crates/finder-shell" }
+finder-notes = { path = "../crates/finder-notes" }
+finder-text = { path = "../crates/finder-text", default-features = false }
+finder-pdf = { path = "../crates/finder-pdf", optional = true }
+finder-terminal = { path = "../crates/finder-terminal", optional = true }
 eframe = { version = "0.38.0", default-features = false, features = ["glow", "persistence", "accesskit", "clipboard", "default_fonts", "links", "system_fonts", "wayland", "web_screen_reader", "x11"] }
 egui_extras = { version = "0.38.0", features = ["file", "image", "svg", "gif"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "ico"] }
@@ -37,8 +37,8 @@ winresource = "0.1"
 
 [features]
 default = ["pdf", "mermaid", "terminal", "wgpu", "http-images"]
-mermaid = ["pyegui-text/mermaid", "egui-md/mermaid"]
-pdf = ["dep:pyegui-pdf", "pyegui-text/pdf"]
-terminal = ["dep:pyegui-terminal"]
+mermaid = ["finder-text/mermaid", "egui-md/mermaid"]
+pdf = ["dep:finder-pdf", "finder-text/pdf"]
+terminal = ["dep:finder-terminal"]
 wgpu = ["eframe/wgpu"]
 http-images = ["egui_extras/http"]

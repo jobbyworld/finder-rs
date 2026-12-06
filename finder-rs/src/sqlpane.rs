@@ -5,8 +5,8 @@
 use std::time::Instant;
 
 use eframe::egui::{self, RichText};
-use pyegui_widgets::columns::{ColumnsState, DataType};
-use pyegui_widgets::table::{self, TableOptions};
+use finder_widgets::columns::{ColumnsState, DataType};
+use finder_widgets::table::{self, TableOptions};
 use rusqlite::{types::ValueRef, Connection, OpenFlags};
 
 use crate::tagstore::default_path;
@@ -176,8 +176,8 @@ pub fn pane(state: &mut SqlState, ui: &mut egui::Ui) {
     let before = state.table;
     egui::ComboBox::from_label("Table")
         .selected_text(&names[state.table])
-        .popup_style(pyegui_style::popup_style::modifier(
-            pyegui_style::popup_style::Kind::Dropdown,
+        .popup_style(finder_style::popup_style::modifier(
+            finder_style::popup_style::Kind::Dropdown,
         ))
         .show_ui(ui, |ui| {
             for (i, name) in names.iter().enumerate() {

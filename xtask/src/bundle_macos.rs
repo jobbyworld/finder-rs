@@ -53,7 +53,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let binary = option(args, "--binary").map(PathBuf::from).unwrap_or_else(|| repo.join("target/dist/finder"));
     let out = option(args, "--out").map(PathBuf::from).unwrap_or_else(|| repo.join("dist"));
     let name = option(args, "--name").unwrap_or_else(|| "Finder".to_string());
-    let bundle_id = option(args, "--bundle-id").unwrap_or_else(|| "org.pyegui.FinderRs".to_string());
+    let bundle_id = option(args, "--bundle-id").unwrap_or_else(|| "org.finder-rs.Finder".to_string());
     let version = option(args, "--version").unwrap_or_else(app_version);
     if !binary.is_file() {
         return Err(format!("executable not found: {} (cargo build --profile dist -p finder-rs)", binary.display()));

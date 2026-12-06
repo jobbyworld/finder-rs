@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::actions::{self, ACTIONS};
 use crate::app::FinderApp;
-use pyegui_widgets::dock_draw::{corner_mesh, dedup, minus, pane_outline, snap};
+use finder_widgets::dock_draw::{corner_mesh, dedup, minus, pane_outline, snap};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Pane {
@@ -132,17 +132,17 @@ fn sheet(visuals: &egui::Visuals) -> egui::Color32 {
     // the glass of the active content
     // like finder.py (set_glass_style(dock=...)): the glass level of the docks, else the glass of the active layer
     crate::sheets::layout_sheet("dock", visuals.dark_mode)
-        .or_else(|| pyegui_style::style::surface_fill(visuals, pyegui_style::style::Surface::Dock))
-        .unwrap_or_else(|| crate::app::region_fill(pyegui_style::style::Layer::Active, "dock", visuals))
+        .or_else(|| finder_style::style::surface_fill(visuals, finder_style::style::Surface::Dock))
+        .unwrap_or_else(|| crate::app::region_fill(finder_style::style::Layer::Active, "dock", visuals))
 }
 
 /// With layout rules, the central pane follows the Python dock's sheet; otherwise use the central sheet or glass.
 fn central_sheet(visuals: &egui::Visuals) -> egui::Color32 {
-    if let Some(rules) = pyegui_shell::layout::dock_rules() {
+    if let Some(rules) = finder_shell::layout::dock_rules() {
         return rules.sheet_fill(visuals);
     }
     crate::sheets::layout_sheet("central", visuals.dark_mode)
-        .or_else(|| pyegui_style::style::surface_fill(visuals, pyegui_style::style::Surface::Central))
+        .or_else(|| finder_style::style::surface_fill(visuals, finder_style::style::Surface::Central))
         .unwrap_or_else(|| sheet(visuals))
 }
 
@@ -156,8 +156,8 @@ fn pane_sheet(visuals: &egui::Visuals, tiles: &Tiles<Pane>, tile: TileId) -> egu
 }
 
 /// The tokens `tabs.*` of the style sheet (like finder.py: they win over the defaults of the app)
-fn tab_tokens(visuals: &egui::Visuals) -> pyegui_widgets::tabs::TabSet {
-    pyegui_widgets::tabs::tokens(visuals.dark_mode, false)
+fn tab_tokens(visuals: &egui::Visuals) -> finder_widgets::tabs::TabSet {
+    finder_widgets::tabs::tokens(visuals.dark_mode, false)
 }
 
 /// What is under the panes, the bars of tabs and the gaps: `tabs.bar_fill` of the style sheet, else nothing (the
@@ -171,15 +171,15 @@ fn rest_tint(visuals: &egui::Visuals) -> egui::Color32 {
 /// The corners of the outline of the panes: the rules of the dock (`layout.dock.rounding`; without it `dock_rounding`
 /// of the sheet, see `apply_dock_defaults`)
 fn pane_radius(_dark: bool) -> f32 {
-    pyegui_shell::layout::dock_rules().map_or(0.0, |rules| rules.rounding)
+    finder_shell::layout::dock_rules().map_or(0.0, |rules| rules.rounding)
 }
 /// Space between the outline of a pane and its contents (`layout.dock.inner_margin`, else `pane_margin`)
 fn pane_margin(dark: bool) -> i8 {
-    pyegui_shell::layout::dock_inner_margin().unwrap_or_else(|| crate::sheets::number("pane_margin", dark)).round().clamp(0.0, 127.0) as i8
+    finder_shell::layout::dock_inner_margin().unwrap_or_else(|| crate::sheets::number("pane_margin", dark)).round().clamp(0.0, 127.0) as i8
 }
 /// Gap between the panes of the dock (`layout.dock.gap`, else `unified_gap`)
 fn unified_gap(dark: bool) -> f32 {
-    pyegui_shell::layout::dock_gap().unwrap_or_else(|| crate::sheets::number("unified_gap", dark))
+    finder_shell::layout::dock_gap().unwrap_or_else(|| crate::sheets::number("unified_gap", dark))
 }
 
 /// What the style sheet gives to the dock as values of the look of the app (`unified_gap`, `pane_margin`,
@@ -187,7 +187,7 @@ fn unified_gap(dark: bool) -> f32 {
 /// `layout.dock.rounding`, unless the sheet gives the token itself: the same as `apply_layout_tokens` of finder.py.
 /// Call it after the sheet is applied.
 pub fn apply_dock_defaults() {
-    use pyegui_shell::sheet;
+    use finder_shell::sheet;
     for dark in [false, true] {
         let gap = crate::sheets::number("unified_gap", dark);
         if sheet::layout_spacing("dock", dark, true).is_none() {
@@ -297,7 +297,7 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
         }
         w.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
         w.inactive.bg_fill = egui::Color32::TRANSPARENT;
-        let look = pyegui_widgets::tabs::look(ui.visuals(), false, self.tab_set(ui.visuals()));
+        let look = finder_widgets::tabs::look(ui.visuals(), false, self.tab_set(ui.visuals()));
         let w = &mut ui.visuals_mut().widgets;
         if let Some(fill) = look.arrow_hovered_fill {
             w.hovered.weak_bg_fill = fill;
@@ -325,7 +325,7 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
 
     fn tab_ui(&mut self, tiles: &mut Tiles<Pane>, ui: &mut egui::Ui, id: egui::Id, tile_id: TileId, state: &egui_tiles::TabState) -> egui::Response {
         use egui::Sense;
-        use pyegui_widgets::tab_paint;
+        use finder_widgets::tab_paint;
         let text = self.tab_title_for_tile(tiles, tile_id);
         let look = self.tab_look(ui.visuals(), tiles, tile_id, state);
         let mut font_id = egui::TextStyle::Small.resolve(ui.style());
@@ -473,12 +473,12 @@ impl Behavior<'_> {
     /// What the app gives to the look of its tabs: the `Joined` outline, the sheet of the dock for the active tab,
     /// the outlines and the spacings of the app. The rest (the hover, the inactive tabs, the texts, the radius, the
     /// gap above the tabs, the icon) comes from the tokens of the sheet, else from the defaults of `Joined`.
-    fn tab_set(&self, visuals: &egui::Visuals) -> pyegui_widgets::tabs::TabSet {
+    fn tab_set(&self, visuals: &egui::Visuals) -> finder_widgets::tabs::TabSet {
         let tokens = tab_tokens(visuals);
         let (active_width, active_color) = self.app.outline(visuals, true);
         let (width, color) = self.app.outline(visuals, false);
-        pyegui_widgets::tabs::TabSet {
-            outline: Some(tokens.outline.unwrap_or(pyegui_widgets::tabs::TabOutline::Joined)),
+        finder_widgets::tabs::TabSet {
+            outline: Some(tokens.outline.unwrap_or(finder_widgets::tabs::TabOutline::Joined)),
             active_fill: Some(tokens.active_fill.unwrap_or_else(|| sheet(visuals))),
             active_stroke: Some(egui::Stroke::new(active_width, active_color)),
             inactive_stroke: Some(egui::Stroke::new(width, color)),
@@ -488,11 +488,11 @@ impl Behavior<'_> {
         }
     }
 
-    fn tab_look(&self, visuals: &egui::Visuals, tiles: &Tiles<Pane>, tile_id: TileId, _state: &egui_tiles::TabState) -> pyegui_widgets::tabs::TabLook {
+    fn tab_look(&self, visuals: &egui::Visuals, tiles: &Tiles<Pane>, tile_id: TileId, _state: &egui_tiles::TabState) -> finder_widgets::tabs::TabLook {
         let mut set = self.tab_set(visuals);
         // the active tab is the sheet of its pane (the files have their own), unless `tabs.active_fill` says otherwise
         set.active_fill = Some(tab_tokens(visuals).active_fill.unwrap_or_else(|| pane_sheet(visuals, tiles, tile_id)));
-        pyegui_widgets::tabs::look(visuals, false, set)
+        finder_widgets::tabs::look(visuals, false, set)
     }
 
     fn pane_content(&mut self, ui: &mut egui::Ui, pane: &mut Pane) -> UiResponse {
@@ -545,7 +545,7 @@ pub fn show(app: &mut FinderApp, tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
     // the margin of the dock (`layout.dock.margin`) replaces the one of the central area around it: the dock is drawn in
     // a rectangle that grows or shrinks by the difference
     let area = ui.max_rect();
-    let area = match pyegui_shell::layout::dock_growth() {
+    let area = match finder_shell::layout::dock_growth() {
         Some([l, r, t, b]) => egui::Rect::from_min_max(area.min - egui::vec2(l, t), area.max + egui::vec2(r, b)),
         None => area,
     };
@@ -815,27 +815,27 @@ mod tests {
 
     #[test]
     fn central_pane_uses_dock_sheet_when_layout_rules_are_active() {
-        let previous_rules = pyegui_shell::layout::with_rules(|rules| {
-            std::mem::replace(rules, pyegui_shell::layout::Rules::default())
+        let previous_rules = finder_shell::layout::with_rules(|rules| {
+            std::mem::replace(rules, finder_shell::layout::Rules::default())
         });
         let expected = egui::Color32::from_rgb(12, 34, 56);
         let regions = [
             (
                 "central".to_owned(),
-                pyegui_shell::layout::Tokens { sheet: Some(egui::Color32::TRANSPARENT), ..Default::default() },
+                finder_shell::layout::Tokens { sheet: Some(egui::Color32::TRANSPARENT), ..Default::default() },
             ),
-            ("dock".to_owned(), pyegui_shell::layout::Tokens { sheet: Some(expected), ..Default::default() }),
+            ("dock".to_owned(), finder_shell::layout::Tokens { sheet: Some(expected), ..Default::default() }),
         ]
         .into();
-        pyegui_shell::layout::set_rules(
-            pyegui_shell::layout::Tokens::default(),
+        finder_shell::layout::set_rules(
+            finder_shell::layout::Tokens::default(),
             regions,
             None,
         );
 
         let actual = central_sheet(&egui::Visuals::dark());
 
-        pyegui_shell::layout::with_rules(|rules| *rules = previous_rules);
+        finder_shell::layout::with_rules(|rules| *rules = previous_rules);
         assert_eq!(actual, expected);
     }
 }

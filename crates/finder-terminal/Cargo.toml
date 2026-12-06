@@ -1,0 +1,13 @@
+[package]
+name = "finder-terminal"
+version = "0.7.0"
+edition = "2021"
+description = "finder: terminal"
+
+[lib]
+doctest = false
+
+[dependencies]
+finder-widgets = { path = "../finder-widgets" }
+egui = "0.38.0"
+alacritty_terminal = "0.26"
