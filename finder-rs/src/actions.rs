@@ -1,5 +1,5 @@
 //! The actions: one registry read by the Actions pane, the context menu and the keyboard, so an
-//! action is declared once (the same idea as `ACTIONS` of examples/finder.py).
+//! action is declared once.
 
 use std::path::{Path, PathBuf};
 
@@ -31,11 +31,12 @@ fn one_selected(app: &FinderApp) -> bool {
     app.selected.len() == 1
 }
 /// the terminals are shown (the Actions pane has the focus when it is used, not a terminal)
+#[cfg(feature = "terminal")]
 fn terminal_shown(app: &FinderApp) -> bool {
     app.terminals_shown()
 }
 fn can_paste(app: &FinderApp) -> bool {
-    app.clipboard.as_ref().is_some_and(|(paths, _)| !paths.is_empty()) || pyegui_core::clipboard::has_files()
+    app.clipboard.as_ref().is_some_and(|(paths, _)| !paths.is_empty()) || finder_widgets::clipboard::has_files()
 }
 
 /// Ctrl+Cmd+N on macOS, Cmd+Alt+N elsewhere
@@ -136,6 +137,7 @@ pub static ACTIONS: &[Action] = &[
     }},
     Action { category: "Édition", label: "Coller", icon: "paste", shortcut: cmd(Key::V), enabled: can_paste, run: |app, _| app.paste() },
     Action { category: "Édition", label: "Tout sélectionner", icon: "checkbox-on", shortcut: cmd(Key::A), enabled: always, run: |app, _| app.select_all() },
+    #[cfg(feature = "pdf")]
     Action { category: "Outils", label: "Exporter en PDF", icon: "page", shortcut: None, enabled: |a| a.markdown_target().is_some(), run: |app, _| {
         if let Some(source) = app.markdown_target() { export_markdown_pdf(source); }
     }},
@@ -144,7 +146,7 @@ pub static ACTIONS: &[Action] = &[
         app.index_folder(folder);
     }},
     // the target folder is in no vault yet (neither it nor a folder above holds a `.obsidian`)
-    Action { category: "Outils", label: "Créer un coffre Obsidian", icon: "folder-plus", shortcut: None, enabled: |a| pyegui_core::frontmatter::find_vault(&target_directory(a).join("x")).is_none(), run: |app, _| {
+    Action { category: "Outils", label: "Créer un coffre Obsidian", icon: "folder-plus", shortcut: None, enabled: |a| finder_notes::frontmatter::find_vault(&target_directory(a).join("x")).is_none(), run: |app, _| {
         let folder = target_directory(app);
         app.make_vault(&folder);
     }},
@@ -172,11 +174,16 @@ pub static ACTIONS: &[Action] = &[
     Action { category: "Affichage", label: "Thème du système", icon: "theme-system", shortcut: cmd(Key::Num9), enabled: always, run: |app, ctx| { app.theme = ThemeChoice::System; app.apply_theme(ctx) } },
     Action { category: "Affichage", label: "Fichiers cachés", icon: "eye", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Period)), enabled: always, run: |app, _| app.show_hidden = !app.show_hidden },
     Action { category: "Affichage", label: "Barre latérale", icon: "sidebar", shortcut: cmd(Key::B), enabled: always, run: |app, _| app.toggle_sidebar() },
+    #[cfg(feature = "terminal")]
     Action { category: "Affichage", label: "Terminal", icon: "terminal", shortcut: cmd(Key::T), enabled: always, run: |app, _| app.toggle_terminal() },
     Action { category: "Affichage", label: "Volets", icon: "panes", shortcut: cmd(Key::J), enabled: always, run: |app, _| app.toggle_dock() },
+    #[cfg(feature = "terminal")]
     Action { category: "Terminal", label: "Suivre le dossier du Finder (oui/non)", icon: "link", shortcut: None, enabled: terminal_shown, run: |app, _| app.toggle_follow_terminal() },
+    #[cfg(feature = "terminal")]
     Action { category: "Terminal", label: "cd ici : aller au dossier affiché", icon: "folder-enter", shortcut: None, enabled: terminal_shown, run: |app, _| app.terminal_cd_here() },
+    #[cfg(feature = "terminal")]
     Action { category: "Terminal", label: "Redémarrer le shell", icon: "refresh", shortcut: None, enabled: terminal_shown, run: |app, _| app.restart_shell() },
+    #[cfg(feature = "python")]
     Action { category: "Terminal", label: "Redémarrer Python", icon: "refresh", shortcut: None, enabled: terminal_shown, run: |app, _| app.restart_python() },
 ];
 
@@ -189,7 +196,7 @@ pub fn enabled_flags(app: &FinderApp) -> Vec<bool> {
 /// key of the 8 types "!", so ⌘8 only has the physical key of the 8)
 fn consume(input: &mut egui::InputState, shortcut: &KeyboardShortcut) -> bool {
     // copy, cut and paste reach egui as events, not as keys
-    if shortcut.modifiers == Modifiers::COMMAND && matches!(shortcut.logical_key, Key::C | Key::X | Key::V) && pyegui_core::clipboard::take_shortcut(input, shortcut.logical_key) {
+    if shortcut.modifiers == Modifiers::COMMAND && matches!(shortcut.logical_key, Key::C | Key::X | Key::V) && finder_widgets::clipboard::take_shortcut(input, shortcut.logical_key) {
         return true;
     }
     if input.consume_shortcut(shortcut) {
@@ -216,7 +223,7 @@ pub fn run_shortcuts(app: &mut FinderApp, ctx: &egui::Context) {
     } else if forward && app.history.can_forward() {
         app.forward();
     }
-    if ctx.text_edit_focused() || pyegui_core::terminal::terminal_focused(ctx) {
+    if ctx.text_edit_focused() || crate::terminals::focused(ctx) {
         return;
     }
     for action in ACTIONS {
@@ -267,6 +274,7 @@ pub fn trash(path: &Path) -> Result<(), String> {
     }
 }
 
+#[cfg(feature = "pdf")]
 /// "name.pdf", or "name copy.pdf", "name copy 2.pdf"... when it exists: a file is never overwritten
 fn unique_pdf(source: &Path) -> PathBuf {
     let base = source.with_extension("pdf");
@@ -280,10 +288,11 @@ fn unique_pdf(source: &Path) -> PathBuf {
         .unwrap()
 }
 
+#[cfg(feature = "pdf")]
 /// Writes the PDF of a markdown file next to it, in a thread (the window never waits). The watcher of the
 /// folder shows the new file.
 fn export_markdown_pdf(source: PathBuf) {
-    use pyegui_core::markdown_pdf::{build, Bar, Cover, Geo, Options, Theme};
+    use finder_text::markdown_pdf::{build, Bar, Cover, Geo, Options, Theme};
     let out = unique_pdf(&source);
     std::thread::spawn(move || {
         let run = || -> Result<(), String> {
@@ -360,6 +369,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg(feature = "pdf")]
     #[test]
     fn an_exported_pdf_never_takes_an_existing_name() {
         let dir = std::env::temp_dir().join(format!("finder-rs-pdf-{}", std::process::id()));

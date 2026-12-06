@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use eframe::egui::{self, Color32};
 
 use crate::app::FinderApp;
-use crate::tagstore::{How, Tag, TagStore};
+use finder_store::tagstore::{How, Tag, TagStore};
 
 pub fn parse_color(hex: &str) -> Color32 {
     let t = hex.trim_start_matches('#');
@@ -76,11 +76,11 @@ pub struct TagEdit {
     pub colors: Vec<(String, Color32)>,
 }
 
-/// The cell of the tags of a row, the widget of pyegui: small chips (the last level of each tag, the full
+/// The cell of the tags of a row, the widget of the app crates: small chips (the last level of each tag, the full
 /// path on hover), those of the folders desaturated, a cross on the own ones and a field to add one while the
 /// mouse is over the cell
 pub fn cell(ui: &mut egui::Ui, app: &FinderApp, path: &std::path::Path) {
-    use pyegui_core::tags::{tags_edit, Tags, TagsOptions};
+    use finder_notes::tags::{tags_edit, Tags, TagsOptions};
     let row = app.row_tag_paths(path);
     let library = app.library();
     let mut tags = Tags::new(row.paths.clone(), library.colors.clone());
@@ -130,7 +130,7 @@ pub fn apply_edits(app: &mut FinderApp) {
     }
 }
 
-/// The pane of the tags, like the one of examples/finder.py: the selection, a field to search or create a tag, then
+/// The pane of the tags: the selection, a field to search or create a tag, then
 /// the tree of tags, each with the state for the selected items: on (all of them have it), off
 /// (none) or mixed (some have it)
 pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
@@ -189,7 +189,7 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
                 toggle = Some(tag.id);
             }
             let (rect, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-            pyegui_core::tags::paint_tag_icon(ui, rect.center(), 14.0, parse_color(&tag.color));
+            finder_notes::tags::paint_tag_icon(ui, rect.center(), 14.0, parse_color(&tag.color));
             let name = if searching { app.tags.as_ref().map(|s| s.tag_path(tag.id).join(" / ")).unwrap_or_default() } else { tag.name.clone() };
             if ui.selectable_label(false, name).clicked() && !selection.is_empty() {
                 toggle = Some(tag.id);

@@ -1,10 +1,10 @@
-//! The style sheets of `examples/style_sheets`, like `examples/finder.py`: the tokens of the sheet go to the
-//! framework (`pyegui_core::sheet::apply_sheet`), and its "app" section is what the app reads for its own look
+//! The style sheets of `assets/style_sheets`: the tokens of the sheet go to the
+//! framework (`finder_shell::sheet::apply_sheet`), and its "app" section is what the app reads for its own look
 //! (the strokes of the boxes, the roundings, the fills under the mouse, the dialogs, the glass, the terminals)
-//! through [`stroke`], [`color`], [`number`] and [`select_fill`], with the defaults of `APP_STYLE` of finder.py.
+//! through [`stroke`], [`color`], [`number`] and [`select_fill`], with the defaults of the app.
 //!
 //! Where the sheets are: a folder `style_sheets` next to the executable, `Contents/Resources/style_sheets` in the
-//! macOS bundle, `FINDER_SHEETS` if set, `examples/style_sheets` of the repository the app was built in. Without
+//! macOS bundle, `FINDER_SHEETS` if set, `assets/style_sheets` of the repository the app was built in. Without
 //! any of them the sheets that were in the repository at build time are embedded in the executable.
 
 use std::collections::HashMap;
@@ -12,17 +12,17 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use eframe::egui::{self, Color32};
-use pyegui_core::sheet::{self, StyleSheet};
+use finder_shell::sheet::{self, StyleSheet};
 use serde_json::Value;
 
 /// The sheets of the repository, for an executable that is run without their folder
 const EMBEDDED: [(&str, &str); 6] = [
-    ("contraste", include_str!("../../examples/style_sheets/contraste.json")),
-    ("finder", include_str!("../../examples/style_sheets/finder.json")),
-    ("ocean", include_str!("../../examples/style_sheets/ocean.json")),
-    ("papier", include_str!("../../examples/style_sheets/papier.json")),
-    ("rose", include_str!("../../examples/style_sheets/rose.json")),
-    ("terminal", include_str!("../../examples/style_sheets/terminal.json")),
+    ("contraste", include_str!("../../assets/style_sheets/contraste.json")),
+    ("finder", include_str!("../../assets/style_sheets/finder.json")),
+    ("ocean", include_str!("../../assets/style_sheets/ocean.json")),
+    ("papier", include_str!("../../assets/style_sheets/papier.json")),
+    ("rose", include_str!("../../assets/style_sheets/rose.json")),
+    ("terminal", include_str!("../../assets/style_sheets/terminal.json")),
 ];
 
 /// The folder of the sheets, if one is found
@@ -38,7 +38,7 @@ pub fn folder() -> Option<PathBuf> {
                 candidates.push(exe_dir.join("style_sheets"));
                 candidates.push(exe_dir.join("../Resources/style_sheets"));
             }
-            candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../examples/style_sheets"));
+            candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../assets/style_sheets"));
             candidates.into_iter().find(|d| d.is_dir())
         })
         .clone()
@@ -152,6 +152,7 @@ pub fn dialog_fill(dark: bool) -> Option<Color32> {
 }
 
 /// The colors of the terminals (light, dark) that the sheet gives under "terminal", None for the default ones
+#[cfg(feature = "terminal")]
 pub fn terminal(dark: bool) -> Option<Value> {
     value("terminal", dark).filter(Value::is_object)
 }
@@ -159,5 +160,5 @@ pub fn terminal(dark: bool) -> Option<Value> {
 /// The fill a region of the window takes from the sheet (`layout.<region>.sheet`, then `layout.sheet`)
 pub fn layout_sheet(region: &str, dark: bool) -> Option<Color32> {
     // the rules of the region (what the user chose in the Appearance panel) come before the tokens of the sheet
-    pyegui_core::layout::resolve_for(region, Some(dark)).sheet_set(dark)
+    finder_shell::layout::resolve_for(region, Some(dark)).sheet_set(dark)
 }

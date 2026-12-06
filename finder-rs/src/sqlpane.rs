@@ -1,15 +1,15 @@
 //! The "Base SQL" pane: the tables of the database of the tags and of the index, the rows of the one
 //! picked or of any query, to see what the apps record. The base is opened read-only: nothing can be
-//! changed from here (same pane as the one of `examples/finder.py`).
+//! changed from here.
 
 use std::time::Instant;
 
 use eframe::egui::{self, RichText};
-use pyegui_core::columns::{ColumnsState, DataType};
-use pyegui_core::table::{self, TableOptions};
+use finder_widgets::columns::{ColumnsState, DataType};
+use finder_widgets::table::{self, TableOptions};
 use rusqlite::{types::ValueRef, Connection, OpenFlags};
 
-use crate::tagstore::default_path;
+use finder_store::tagstore::default_path;
 
 const LIMIT: usize = 200;
 /// the columns of the base that hold a date (seconds since the epoch): shown as YYYY-MM-DD HH:MM:SS
@@ -176,8 +176,8 @@ pub fn pane(state: &mut SqlState, ui: &mut egui::Ui) {
     let before = state.table;
     egui::ComboBox::from_label("Table")
         .selected_text(&names[state.table])
-        .popup_style(pyegui_core::popup_style::modifier(
-            pyegui_core::popup_style::Kind::Dropdown,
+        .popup_style(finder_style::popup_style::modifier(
+            finder_style::popup_style::Kind::Dropdown,
         ))
         .show_ui(ui, |ui| {
             for (i, name) in names.iter().enumerate() {

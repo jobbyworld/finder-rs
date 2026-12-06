@@ -1,5 +1,7 @@
-//! The icons of the bars: the SVG files of `examples/icons` (the ones of `finder.py`), drawn in
+//! The icons of the bars: the SVG files of `assets/icons`, drawn in
 //! the color of the text, or in white on the accent color when selected.
+// the icons of the PDF bar are not drawn in a build without the `pdf` feature
+#![cfg_attr(not(feature = "pdf"), allow(dead_code))]
 
 use eframe::egui::{self, Color32, Response};
 
@@ -7,7 +9,7 @@ pub type Glyph = (&'static str, &'static [u8]);
 
 macro_rules! glyph {
     ($name:literal) => {
-        ($name, include_bytes!(concat!("../../examples/icons/", $name, ".svg")) as &[u8])
+        ($name, include_bytes!(concat!("../../assets/icons/", $name, ".svg")) as &[u8])
     };
 }
 
@@ -17,6 +19,7 @@ pub const CHEVRON_UP: Glyph = glyph!("chevron-up");
 pub const TREE: Glyph = glyph!("tree");
 pub const LIST: Glyph = glyph!("list");
 pub const GRID: Glyph = glyph!("grid");
+#[cfg(feature = "terminal")]
 pub const TERMINAL: Glyph = glyph!("terminal");
 pub const SUN: Glyph = glyph!("sun");
 pub const MOON: Glyph = glyph!("moon");
@@ -37,11 +40,11 @@ pub const PROPERTY: Glyph = glyph!("property");
 pub const TRASH: Glyph = glyph!("trash");
 
 /// The icon at the left of the title of a column
-pub fn column_icon(glyph: Glyph) -> pyegui_core::columns::ColumnIcon {
-    pyegui_core::columns::ColumnIcon { name: glyph.0.to_owned(), bytes: glyph.1.into() }
+pub fn column_icon(glyph: Glyph) -> finder_widgets::columns::ColumnIcon {
+    finder_widgets::columns::ColumnIcon { name: glyph.0.to_owned(), bytes: glyph.1.into() }
 }
 
-/// An icon by the name of its file in `examples/icons`
+/// An icon by the name of its file in `assets/icons`
 pub fn by_name(name: &str) -> Glyph {
     match name {
         "checkbox-mixed" => glyph!("checkbox-mixed"),
@@ -145,24 +148,24 @@ pub fn cell(glyph: Glyph, on: bool, tip: &'static str) -> Cell {
 }
 
 /// What a segmented control returns: the cell clicked, and the response of each cell (for a context menu)
-pub use pyegui_core::segmented::Segments;
+pub use finder_widgets::segmented::Segments;
 
 /// The height of every control of the bands (buttons, fields, segmented controls)
-pub use pyegui_core::segmented::CONTROL_H;
+pub use finder_widgets::segmented::CONTROL_H;
 
 /// A row of icons in one rounded frame, the cells that are on drawn on the accent color (the control of
-/// pyegui-core, fed with the glyphs of the app)
+/// the finder crates, fed with the glyphs of the app)
 pub fn segmented(ui: &mut egui::Ui, id: &str, size: f32, cells: &[Cell]) -> Segments {
-    let cells: Vec<pyegui_core::segmented::Cell> = cells
+    let cells: Vec<finder_widgets::segmented::Cell> = cells
         .iter()
-        .map(|c| pyegui_core::segmented::Cell {
+        .map(|c| finder_widgets::segmented::Cell {
             image: egui::Image::from_bytes(format!("bytes://glyph/{}.svg", c.glyph.0), c.glyph.1),
             on: c.on,
             enabled: c.enabled,
             tip: c.tip.to_owned(),
         })
         .collect();
-    pyegui_core::segmented::segmented(ui, id, size, &cells)
+    finder_widgets::segmented::segmented(ui, id, size, &cells)
 }
 
 /// A menu or pane button: the icon of an action followed by its label
@@ -170,11 +173,11 @@ pub fn action_button(ui: &egui::Ui, icon: &str, label: &str) -> egui::Button<'st
     egui::Button::image_and_text(image(by_name(icon), 16.0, ui.visuals().text_color()), label.to_string())
 }
 
-/// A dialog, like the `modal` of finder.py: the `dialog_fill` and the `dialog_rounding` of the style sheet (the
+/// A dialog: the `dialog_fill` and the `dialog_rounding` of the style sheet (the
 /// popup of the framework without one), a margin of 14
 pub fn popup_frame(ctx: &egui::Context) -> egui::Frame {
     let mut style = (*ctx.global_style()).clone();
-    pyegui_core::popup_style::apply(&mut style, pyegui_core::popup_style::Kind::Window);
+    finder_style::popup_style::apply(&mut style, finder_style::popup_style::Kind::Window);
     let dark = style.visuals.dark_mode;
     let mut frame = egui::Frame::popup(&style).inner_margin(14.0);
     if let Some(fill) = crate::sheets::dialog_fill(dark) {
@@ -192,7 +195,7 @@ pub fn modal(ctx: &egui::Context, id: &'static str) -> egui::Modal {
 
 /// The widgets of a popup (`window.*` tokens of the style sheet) on the `Ui` of a popup
 pub fn modal_visuals(ui: &mut egui::Ui) {
-    pyegui_core::context_style::apply_ui(ui, pyegui_core::context_style::Context::Window);
+    finder_style::context_style::apply_ui(ui, finder_style::context_style::Context::Window);
 }
 
 /// Runs `f` with the style of the popups on the whole context (for the parts a library draws itself, such as
@@ -200,7 +203,7 @@ pub fn modal_visuals(ui: &mut egui::Ui) {
 pub fn with_modal_style<R>(ctx: &egui::Context, f: impl FnOnce() -> R) -> R {
     let saved = ctx.global_style();
     ctx.global_style_mut(|s| {
-        pyegui_core::context_style::apply(s, pyegui_core::context_style::Context::Window);
+        finder_style::context_style::apply(s, finder_style::context_style::Context::Window);
     });
     let r = f();
     ctx.set_global_style(saved);

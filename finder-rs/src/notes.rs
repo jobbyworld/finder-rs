@@ -1,8 +1,8 @@
-//! The "Propriétés" block of a markdown note (its front matter), like `note_view` of `examples/finder.py`.
+//! The "Propriétés" block of a markdown note (its front matter).
 //!
 //! What is typed is kept as a list of changes bound to the path of the note, and written to the file a moment
 //! after the last one (and when the note is left: the editor is dropped), applied to the text the disk has then,
-//! so an edit made by another program meanwhile is not lost. The block itself is `pyegui_core::note_properties`.
+//! so an edit made by another program meanwhile is not lost. The block itself is `finder_notes::note_properties`.
 //!
 //! The body typed in the "Édition" mode goes through the same queue (one pending body next to the changes of the
 //! properties, bound to the path, written after the same debounce, with the same guards). It is written only when the
@@ -17,15 +17,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32};
-use pyegui_core::embed::body_with_front;
-use pyegui_core::frontmatter::{self, PropType, Value};
-use pyegui_core::note_view::{NoteBodyState, OpenRequest};
-use pyegui_core::watcher::Core;
-use pyegui_core::note_properties::{self, NoteChange, NotePropertiesOptions, NotePropertiesState};
+use finder_notes::embed::body_with_front;
+use finder_notes::frontmatter::{self, PropType, Value};
+use finder_notes::note_view::{NoteBodyState, OpenRequest};
+use finder_files::watcher::Core;
+use finder_notes::note_properties::{self, NoteChange, NotePropertiesOptions, NotePropertiesState};
+use finder_store::guarded_write::{read_twice, write_atomic};
 
 use crate::sheets;
 
-/// The values of `APP_STYLE` of finder.py (the sheet, in its "app" section, may give others)
+/// The values of `APP_STYLE` (the sheet, in its "app" section, may give others)
 const MAX_HEIGHT: f32 = 360.0;
 const ROW_HEIGHT: f32 = 28.0;
 const DEBOUNCE: f32 = 0.6;
@@ -34,7 +35,7 @@ const SCAN_FILES: f32 = 300.0;
 const EDIT_GAP: f32 = 6.0;
 const DANGER: Color32 = Color32::from_rgb(0xdc, 0x3c, 0x3c);
 
-/// The types chosen for notes that are in no vault: kept in memory (`loose_types` of finder.py)
+/// The types chosen for notes that are in no vault: kept in memory
 /// The headings of the notes are numbered in the margin (`Affichage > Numéroter les titres`), kept between two runs
 static HEADING_NUMBERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// The sections of the headings can be folded
@@ -93,7 +94,7 @@ impl egui_md::WikiHost for VaultHost {
         if target.is_empty() {
             return Some(true); // `[[#Heading]]`: this note
         }
-        Some(crate::notelinks::with_index(&self.path, &self.core, self.dark, |index| pyegui_core::embed::LinkIndex::resolve(index, target, Some(&self.path)).is_some()))
+        Some(crate::notelinks::with_index(&self.path, &self.core, self.dark, |index| finder_notes::embed::LinkIndex::resolve(index, target, Some(&self.path)).is_some()))
     }
 }
 
@@ -109,7 +110,13 @@ impl egui_md::EmbedHost for VuesEmbeds {
             ui.label("Introuvable");
             return;
         };
-        crate::vuesbody::show_embedded(ui, path, cx.section);
+        // the height of the link: `|400` in points, `|auto` is 0
+        let height = match cx.height {
+            egui_md::EmbedHeight::Default => None,
+            egui_md::EmbedHeight::Auto => Some(0),
+            egui_md::EmbedHeight::Points(h) => Some(h.round().max(1.0) as u32),
+        };
+        crate::vuesbody::show_embedded(ui, path, cx.section, height);
     }
 }
 
@@ -117,7 +124,7 @@ impl egui_md::EmbedHost for VuesEmbeds {
 type EmbedCache = HashMap<PathBuf, (Option<std::time::SystemTime>, Option<String>)>;
 
 fn embed_text(host: &VaultHost, cache: &RefCell<EmbedCache>, name: &str) -> Option<String> {
-    let file = crate::notelinks::with_index(&host.path, &host.core, host.dark, |index| pyegui_core::embed::LinkIndex::resolve(index, name, Some(&host.path)))?;
+    let file = crate::notelinks::with_index(&host.path, &host.core, host.dark, |index| finder_notes::embed::LinkIndex::resolve(index, name, Some(&host.path)))?;
     let modified = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
     let mut cache = cache.borrow_mut();
     match cache.get(&file) {
@@ -144,7 +151,7 @@ fn open_request(path: &Path, core: &Arc<Mutex<Core>>, dark: bool, link: &str) ->
     let found = if name.is_empty() {
         Some(path.to_owned())
     } else {
-        crate::notelinks::with_index(path, core, dark, |index| pyegui_core::embed::LinkIndex::resolve(index, name, Some(path)))
+        crate::notelinks::with_index(path, core, dark, |index| finder_notes::embed::LinkIndex::resolve(index, name, Some(path)))
     };
     OpenRequest { path: found, name: name.to_owned(), heading, block }
 }
@@ -241,15 +248,6 @@ fn suggestions(root: &Path, limit: usize) -> HashMap<String, Vec<String>> {
     found
 }
 
-/// The whole file as it is (line endings kept), read twice: None when the two reads differ (a program is
-/// writing it)
-pub(crate) fn read_twice(path: &Path) -> std::io::Result<Option<String>> {
-    let first = std::fs::read_to_string(path)?;
-    std::thread::sleep(Duration::from_millis(20));
-    let second = std::fs::read_to_string(path)?;
-    Ok((first == second).then_some(first))
-}
-
 /// The text with the changes written one by one (the ones that cannot be were refused when they were queued), then
 /// the body typed under the properties as they are now
 fn apply(text: &str, changes: &[NoteChange], body: Option<&str>) -> String {
@@ -263,24 +261,6 @@ fn apply(text: &str, changes: &[NoteChange], body: Option<&str>) -> String {
         Some(body) => body_with_front(&text, body),
         None => text,
     }
-}
-
-/// Writes the text to the file (a link is followed: it stays a link) through a temporary file next to it, with the
-/// rights of the file; the temporary file is removed when anything fails
-pub(crate) fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
-    let target = std::fs::canonicalize(path)?;
-    let mut name = target.file_name().map(|n| n.to_os_string()).unwrap_or_default();
-    name.push(".tmp-finder");
-    let temp = target.with_file_name(name);
-    let result = (|| {
-        std::fs::write(&temp, text)?;
-        std::fs::set_permissions(&temp, std::fs::metadata(&target)?.permissions())?;
-        std::fs::rename(&temp, &target)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temp);
-    }
-    result
 }
 
 impl NoteEditor {
@@ -497,11 +477,6 @@ impl NoteEditor {
         }
     }
 
-    /// Writes what waits now (the mode changes: the source shows the file)
-    pub fn flush_now(&mut self, text: &mut String) {
-        self.flush(false, Some(text));
-    }
-
     /// Enters the "Édition" mode: the body typed so far (if a change waits) or the one of the disk
     pub fn edit_start(&mut self, text: &str) {
         self.md = None;
@@ -687,18 +662,18 @@ impl NoteEditor {
         editor.set_overflow(if scroll_overflow() { egui_md::Overflow::Scroll } else { egui_md::Overflow::Shrink });
         let fold_key = self.path.to_string_lossy().into_owned();
         if fold_sections() {
-            pyegui_core::markdown::folds_before(editor, Some(&fold_key), 0, &mut self.folds);
+            finder_text::markdown::folds_before(editor, Some(&fold_key), 0, &mut self.folds);
         }
         let out = editor.show(ui);
         if fold_sections() {
-            pyegui_core::markdown::folds_after(editor, Some(&fold_key), 0, &mut self.folds);
+            finder_text::markdown::folds_after(editor, Some(&fold_key), 0, &mut self.folds);
         }
         if let Some(link) = out.wikilink_clicked {
             opens.push(open_request(&self.path, core, dark, &link));
         }
         if let Some(url) = out.link_clicked {
             // `[text](url)` (a click in the editor): a relative link is a file next to the note, else the system opens it
-            if pyegui_core::note_view::is_relative_link(&url) {
+            if finder_notes::note_view::is_relative_link(&url) {
                 let (file, anchor) = url.split_once('#').unwrap_or((&url, ""));
                 let file = file.split('?').next().unwrap_or("").replace("%20", " ");
                 let path = self.path.parent().map(|d| d.join(&file)).filter(|p| !file.is_empty() && p.exists());
@@ -706,7 +681,7 @@ impl NoteEditor {
                 let path = path.or_else(|| file.is_empty().then(|| self.path.clone()));
                 opens.push(OpenRequest { path, name: file, heading, block: None });
             } else {
-                pyegui_core::links::open_link(ui.ctx(), &url);
+                finder_style::links::open_link(ui.ctx(), &url);
             }
         }
         if out.changed {

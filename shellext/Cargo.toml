@@ -1,7 +1,7 @@
 # "Open with Finder" in the short context menu of Windows 11: an IExplorerCommand in a DLL, declared by a
-# sparse MSIX package (see scripts/shellext_windows.py). Independent of pyegui: its own workspace and target dir.
+# sparse MSIX package (see xtask/src/shellext.rs: `cargo xtask shellext install`). Independent of the main workspace: its own workspace and target dir.
 [package]
-name = "pyegui_shellext"
+name = "finder_shellext"
 version = "0.1.0"
 edition = "2021"
 

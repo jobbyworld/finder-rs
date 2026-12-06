@@ -6,12 +6,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use eframe::egui::{self, RichText};
-use pyegui_core::markdown::{self, MarkdownOptions, TableFit};
-use pyegui_core::pdf_nav::{Bookmark, Target};
-use pyegui_core::pdf_view::{self, PdfDocument, PdfView, PdfViewOptions, ThumbnailOptions};
-use pyegui_core::watcher::{lock, Core};
+use finder_text::markdown::{self, MarkdownOptions, TableFit};
+#[cfg(feature = "pdf")]
+use finder_pdf::pdf_nav::{Bookmark, Target};
+#[cfg(feature = "pdf")]
+use finder_pdf::pdf_view::{self, PdfDocument, PdfView, PdfViewOptions, ThumbnailOptions};
+use finder_files::watcher::{lock, Core};
 
-use pyegui_core::note_view::{self, NoteBodyOptions, OpenRequest};
+use finder_notes::note_view::{self, NoteBodyOptions, OpenRequest};
 
 use crate::model::{self, NoteMode, ViewState};
 use crate::notes::NoteEditor;
@@ -21,6 +23,7 @@ pub enum Body {
     Markdown { text: String, mode: NoteMode, notes: Box<NoteEditor> },
     Code { text: String, lang: String },
     Image,
+    #[cfg(feature = "pdf")]
     Pdf(Box<PdfBody>),
     Vues(Box<crate::vuesbody::VuesBody>),
 }
@@ -93,7 +96,7 @@ impl Source {
 
     /// The errors of the text as a `.vues` reads it: (line, column, message)
     fn validate(&self) -> Vec<(usize, usize, String)> {
-        pyegui_core::vues::validate(&self.text).into_iter().map(|e| (e.line, e.col, e.message)).collect()
+        finder_notes::vues::validate(&self.text).into_iter().map(|e| (e.line, e.col, e.message)).collect()
     }
 
     pub(crate) fn dirty(&self) -> bool {
@@ -106,7 +109,7 @@ impl Source {
         let out = if self.crlf { self.text.replace('\n', "\r\n") } else { self.text.clone() };
         let disk = self.disk.clone();
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let result = crate::basewrite::write_guarded(path, |now| {
+        let result = finder_store::guarded_write::write_guarded(path, |now| {
             if !overwrite && now.replace("\r\n", "\n") != disk {
                 return Err(format!("!« {name} » non modifiée : {CONFLICT}"));
             }
@@ -134,6 +137,7 @@ impl Source {
 
 const MESSAGE_SECONDS: f32 = 8.0;
 
+#[cfg(feature = "pdf")]
 /// A PDF: the document, its view and what the tools hold (thumbnails, bookmarks, search)
 pub struct PdfBody {
     doc: Arc<Mutex<PdfDocument>>,
@@ -155,7 +159,7 @@ pub struct Viewer {
     scroll: f32,
     set_scroll: Option<f32>,
     /// the round button of the table of contents of the rendered note
-    toc: pyegui_core::markdown::FloatingToc,
+    toc: finder_text::markdown::FloatingToc,
     /// the mode chosen in the topbar, applied at the start of the next frame of the viewer (it belongs to this note)
     pub requested: Option<NoteMode>,
 }
@@ -171,6 +175,7 @@ pub struct Shown {
     pub db_written: bool,
 }
 
+#[cfg(feature = "pdf")]
 fn open_pdf(path: &Path) -> Arc<Mutex<PdfDocument>> {
     Arc::new(Mutex::new(PdfDocument::open(path.to_string_lossy().into_owned(), None, false)))
 }
@@ -178,26 +183,37 @@ fn open_pdf(path: &Path) -> Arc<Mutex<PdfDocument>> {
 /// True when the viewer shows this kind of file (PDF, image, markdown, text)
 pub fn can_view(path: &Path) -> bool {
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    path.is_file() && (ext == "pdf" || matches!(ext.as_str(), "md" | "markdown" | "vues") || model::is_image(path) || model::is_text(path))
+    path.is_file() && (cfg!(feature = "pdf") && ext == "pdf" || matches!(ext.as_str(), "md" | "markdown" | "vues") || model::is_image(path) || model::is_text(path))
+}
+
+#[cfg(feature = "pdf")]
+fn pdf_body_new(path: &Path) -> Option<Body> {
+    let doc = open_pdf(path);
+    let view = PdfView::new(Some(doc.clone()), "width", 1.0, true, 1).ok()?;
+    Some(Body::Pdf(Box::new(PdfBody {
+        doc,
+        view,
+        query: String::new(),
+        password: String::new(),
+        grid: false,
+        thumb_size: 140.0,
+        outline_open: false,
+        outline: None,
+    })))
+}
+
+/// Without the PDF reader the system opens a PDF
+#[cfg(not(feature = "pdf"))]
+fn pdf_body_new(_path: &Path) -> Option<Body> {
+    None
 }
 
 impl Viewer {
     /// A viewer for a file, None when the file has no viewer here (the system opens it)
     pub fn open(path: &Path, core: &Arc<Mutex<Core>>) -> Option<Viewer> {
         let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-        let body = if ext == "pdf" {
-            let doc = open_pdf(path);
-            let view = PdfView::new(Some(doc.clone()), "width", 1.0, true, 1).ok()?;
-            Body::Pdf(Box::new(PdfBody {
-                doc,
-                view,
-                query: String::new(),
-                password: String::new(),
-                grid: false,
-                thumb_size: 140.0,
-                outline_open: false,
-                outline: None,
-            }))
+        let body = if cfg!(feature = "pdf") && ext == "pdf" {
+            pdf_body_new(path)?
         } else if ext == "vues" {
             Body::Vues(Box::new(crate::vuesbody::VuesBody::new(path)))
         } else if model::is_image(path) {
@@ -311,6 +327,7 @@ impl Viewer {
                     *text = new;
                 }
             }
+            #[cfg(feature = "pdf")]
             Body::Pdf(p) => {
                 // same page, zoom, rotation and scroll: the view keeps its place
                 let new = open_pdf(&self.path);
@@ -341,12 +358,15 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
         (Some(wanted), Body::Vues(v)) => v.set_mode(wanted),
         _ => {}
     }
-    ui.horizontal_wrapped(|ui| {
-        // the name of the file and the close button are in the topbar of the window
-        if let Body::Pdf(p) = &mut viewer.body {
-            pdf_bar(ui, p);
-        }
-    });
+    // the name of the file and the close button are in the topbar of the window
+    #[cfg(feature = "pdf")]
+    {
+        ui.horizontal_wrapped(|ui| {
+            if let Body::Pdf(p) = &mut viewer.body {
+                pdf_bar(ui, p);
+            }
+        });
+    }
     if mode_before.is_none() {
         ui.separator();
     }
@@ -404,7 +424,7 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
                     body_options.max_depth = crate::sheets::try_number("note_embed_depth", dark).unwrap_or(5.0) as usize;
                     body_options.refresh = std::time::Duration::from_secs_f32(crate::sheets::try_number("note_embed_refresh", dark).unwrap_or(1.0));
                     body_options.vues_label = "Vues".into();
-                    body_options.vues_renderer = Some(Box::new(|ui, path, section| crate::vuesbody::show_embedded(ui, path, section)));
+                    body_options.vues_renderer = Some(Box::new(|ui, path, section, height| crate::vuesbody::show_embedded(ui, path, section, height)));
                     body_options.missing_text = "Introuvable".into();
                     body_options.circular_text = "Intégration circulaire".into();
                     body_options.too_deep_text = "Intégration trop profonde".into();
@@ -439,6 +459,7 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
                 ui.add(egui::Image::new(crate::app::file_uri(&path)).max_width(ui.available_width()));
             });
         }
+        #[cfg(feature = "pdf")]
         Body::Pdf(p) => pdf_body(ui, p),
         Body::Vues(v) => {
             crate::vuesbody::show(v, ui, &mut out.opens);
@@ -511,6 +532,7 @@ pub(crate) fn source_ui(ui: &mut egui::Ui, source: &mut Option<Source>, message:
     saved
 }
 
+#[cfg(feature = "pdf")]
 fn pdf_body(ui: &mut egui::Ui, p: &mut PdfBody) {
     let (loading, needs_password, error, pages) = {
         let mut d = p.doc.lock().unwrap_or_else(|e| e.into_inner());
@@ -579,6 +601,7 @@ fn pdf_body(ui: &mut egui::Ui, p: &mut PdfBody) {
     pdf_view::pdf_view(ui, &mut p.view, &PdfViewOptions { background: Some(background), ..Default::default() });
 }
 
+#[cfg(feature = "pdf")]
 fn pdf_bar(ui: &mut egui::Ui, p: &mut PdfBody) {
     let PdfBody { doc, view, query, password, grid, thumb_size, outline_open, .. } = p;
     let (loading, needs_password, error) = {

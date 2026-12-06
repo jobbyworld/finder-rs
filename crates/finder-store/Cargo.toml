@@ -1,0 +1,18 @@
+[package]
+name = "finder-store"
+version = "0.7.0"
+edition = "2021"
+description = "finder: the SQLite store of the Finder (tags, favorites, files index, PDF metadata, meta properties), nothing drawn"
+
+[dependencies]
+finder-style = { path = "../finder-style" }
+finder-notes = { path = "../finder-notes" }
+finder-dates = { path = "../finder-dates" }
+finder-pdf = { path = "../finder-pdf", optional = true }
+rusqlite = { version = "0.32", features = ["bundled", "functions"] }
+serde = { version = "1", features = ["derive"] }
+chrono = "0.4.45"
+
+[features]
+default = []
+pdf = ["dep:finder-pdf"]

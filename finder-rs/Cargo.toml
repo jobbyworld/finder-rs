@@ -1,23 +1,31 @@
-# The Finder of examples/finder.py in pure Rust: one native executable, nothing to install.
+# The Finder in pure Rust: one native executable, nothing to install.
 [package]
 name = "finder-rs"
 version = "0.1.0"
 edition = "2021"
-description = "A mini Finder in pure Rust, built on pyegui-core and egui"
+description = "A mini Finder in pure Rust, built on the finder-* crates and egui"
 
 [[bin]]
 name = "finder"
 path = "src/main.rs"
 
 [dependencies]
-pyegui-core = { path = "../core", default-features = false }
-eframe = { version = "0.38.0", features = ["glow", "persistence"] }
-egui_extras = { version = "0.38.0", features = ["all_loaders"] }
+finder-style = { path = "../crates/finder-style" }
+finder-widgets = { path = "../crates/finder-widgets" }
+finder-files = { path = "../crates/finder-files" }
+finder-shell = { path = "../crates/finder-shell" }
+finder-notes = { path = "../crates/finder-notes" }
+finder-store = { path = "../crates/finder-store" }
+finder-text = { path = "../crates/finder-text", default-features = false }
+finder-pdf = { path = "../crates/finder-pdf", optional = true }
+finder-terminal = { path = "../crates/finder-terminal", optional = true }
+eframe = { version = "0.38.0", default-features = false, features = ["glow", "persistence", "accesskit", "clipboard", "default_fonts", "links", "system_fonts", "wayland", "web_screen_reader", "x11"] }
+egui_extras = { version = "0.38.0", features = ["file", "image", "svg", "gif"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "ico"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 egui_tiles = "0.19.0"
-egui-md = { git = "https://github.com/jobbyworld/egui-md", rev = "45a1fcd06ea8eddf4a2455a42a424ba1097e8ea9" }
+egui-md = { git = "https://github.com/jobbyworld/egui-md", rev = "08ade35728a1d2381fbd2c649072570bdedf77d3", default-features = false, features = ["syntect", "emoji", "svg-text"] }
 chrono = "0.4.45"
 rusqlite = { version = "0.32", features = ["bundled", "functions"] }
 fs4 = { version = "1.1.0", features = ["sync"] }
@@ -29,5 +37,10 @@ trash = "5"
 winresource = "0.1"
 
 [features]
-default = ["pdf"]
-pdf = ["pyegui-core/pdf"]
+default = ["pdf", "mermaid", "terminal", "python", "wgpu", "http-images"]
+mermaid = ["finder-text/mermaid", "egui-md/mermaid"]
+pdf = ["dep:finder-pdf", "finder-text/pdf", "finder-store/pdf"]
+terminal = ["dep:finder-terminal"]
+python = ["terminal"]   # the Python prompt pane of the dock (it looks for the interpreter of the system when it opens)
+wgpu = ["eframe/wgpu"]
+http-images = ["egui_extras/http"]

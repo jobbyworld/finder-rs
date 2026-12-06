@@ -2,9 +2,9 @@
 
 A `.vues` file describes **views over the Finder database** (`tags.db`, see [finder-database.md](finder-database.md)):
 a **target** (which files and folders) and a list of **views** (table, calendar, kanban). Opening it in the Finder
-(`examples/finder.py` or `finder-rs`) shows one tab per view, with the configuration of the active tab above it.
+(`finder-rs`) shows one tab per view, with the configuration of the active tab above it.
 
-It follows the idea of the Bases of Obsidian (`.base`, which the Finders no longer open: the `.vues` replace them; the shared model is `crates/pyegui-notes/src/base.rs`) and keeps their key names and their
+It follows the idea of the Bases of Obsidian (`.base`, which the Finder no longer opens: the `.vues` replace them; the shared model is `crates/finder-notes/src/base.rs`) and keeps their key names and their
 expression language, so that the parser, the line-by-line edit and the toolbar can be shared. The differences:
 
 | | `.base` (Obsidian) | `.vues` |
@@ -15,7 +15,7 @@ expression language, so that the parser, the line-by-line edit and the toolbar c
 | an edit writes | the note | the database (`meta_values` with `source = 'user'`, or `items` for the tags), never a file |
 | views | `table`, `cards`, `list` | `table`, `calendar`, `kanban` |
 
-The model, the reading, the line-by-line edit and the check of the file are in `crates/pyegui-notes/src/vues.rs` (`Vues::parse`, `apply` of `VuesEdit`, `validate`), the query in `crates/pyegui-notes/src/vues_query.rs` (§ 8), the table view in `crates/pyegui-notes/src/vues_table.rs` (§ 6.1), the kanban in `crates/pyegui-widgets/src/kanban.rs` (the board) and `crates/pyegui-notes/src/vues_kanban.rs` (§ 6.3), the calendar in `crates/pyegui-widgets/src/calendar.rs` and `crates/pyegui-notes/src/vues_calendar.rs` (§ 6.2), the file drawn whole (tabs, toolbar) in `crates/pyegui-notes/src/vues_view.rs` (§ 10). The Python bindings are in `src/vues.rs` (`VuesFile`, `vues_view`, `vues_parse`, `vues_apply`, `vues_validate`, see `docs/framework/vues.md`). Both Finders open a `.vues` in the viewer (`vues_reader` of `examples/finder.py`, `finder-rs/src/vuesbody.rs`) and have the action *Créer une vue (.vues)* (category *Outils*), which writes `Vues.vues` in the target folder. Both have the Vue / Source choice in the topbar, like a `.base` (Source: the YAML in the code editor, the errors of `vues_validate` under it, a guarded save). *Créer une vue (.vues)* writes a model to correct: a table, a calendar and a kanban of the files of the folder, with the other keys in comments. Not done: the PDF thumbnail of a kanban card.
+The model, the reading, the line-by-line edit and the check of the file are in `crates/finder-notes/src/vues.rs` (`Vues::parse`, `apply` of `VuesEdit`, `validate`), the query in `crates/finder-notes/src/vues_query.rs` (§ 8), the table view in `crates/finder-notes/src/vues_table.rs` (§ 6.1), the kanban in `crates/finder-widgets/src/kanban.rs` (the board) and `crates/finder-notes/src/vues_kanban.rs` (§ 6.3), the calendar in `crates/finder-widgets/src/calendar.rs` and `crates/finder-notes/src/vues_calendar.rs` (§ 6.2), the file drawn whole (tabs, toolbar) in `crates/finder-notes/src/vues_view.rs` (§ 10). The Python bindings are in `src/vues.rs` (`VuesFile`, `vues_view`, `vues_parse`, `vues_apply`, `vues_validate`, see `docs/framework/vues.md`). Both Finders open a `.vues` in the viewer (`vues_reader` of `examples/finder.py`, `finder-rs/src/vuesbody.rs`) and have the action *Créer une vue (.vues)* (category *Outils*), which writes `Vues.vues` in the target folder. Both have the Vue / Source choice in the topbar, like a `.base` (Source: the YAML in the code editor, the errors of `vues_validate` under it, a guarded save). *Créer une vue (.vues)* writes a model to correct: a table, a calendar and a kanban of the files of the folder, with the other keys in comments. Not done: the PDF thumbnail of a kanban card.
 
 ## 1. The file
 
@@ -84,7 +84,7 @@ A leaf whose value is not a boolean is true when it is not empty (Obsidian's rul
 
 ## 4. Expressions
 
-The language is the one of the Bases (`crates/pyegui-notes/src/base_expr.rs`): literals (numbers, `"text"`, `true`, `false`, `null`,
+The language is the one of the Bases (`crates/finder-notes/src/base_expr.rs`): literals (numbers, `"text"`, `true`, `false`, `null`,
 lists, `/regex/flags`), operators `== != < <= > >= && || ! + - * / %`, dates plus or minus durations
 (`today() + "7 days"`), global functions (`if`, `now`, `today`, `date`, `duration`, `number`, `list`, `max`, `min`,
 `abs`, `floor`, `ceil`, `round`) and the methods of texts, numbers, lists and dates. Only the **names** change:
@@ -272,7 +272,7 @@ groupBy:
   direction: asc
 ```
 
-`groupBy` splits the rows of a view by the value of a field, in any of the three views (`crates/pyegui-notes/src/vues_group.rs`).
+`groupBy` splits the rows of a view by the value of a field, in any of the three views (`crates/finder-notes/src/vues_group.rs`).
 A group is the text of the cell of the field: a choice gives its label, a date the day, a list its items joined, so two
 rows with the same text are in the same group. The rows with no value make the group *(vide)*, always last. The groups
 follow `direction` (`asc` by default): by the place of the option in its list for a choice, else by the value. The rows
@@ -289,7 +289,7 @@ inside the groups.
 
 ## 8. How the target becomes a query
 
-The core (`crates/pyegui-notes/src/vues_query.rs`) turns the target and the filters of a view into **one SQL query with bound
+The core (`crates/finder-notes/src/vues_query.rs`) turns the target and the filters of a view into **one SQL query with bound
 parameters** and a **residual** filter (`compile`). It does not depend on SQLite: each app runs `Query::sql` with
 `Query::params` on its own connection (`rusqlite`, `sqlite3`), reads each row with `RowData::from_columns` (the
 columns of `SELECT_COLUMNS`), fills the resolved meta values (`meta_value`) and the tags of the row, and calls
@@ -351,5 +351,5 @@ returned as a `VuesEdit` for `vues::apply` and shows at once; a change of view t
 
 ## 11. Complete example
 
-See [examples/vues/projets.vues](../examples/vues/projets.vues) and
-[examples/vues/factures.vues](../examples/vues/factures.vues).
+See [assets/vues/projets.vues](../assets/vues/projets.vues) and
+[assets/vues/factures.vues](../assets/vues/factures.vues).

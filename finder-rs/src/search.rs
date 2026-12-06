@@ -7,31 +7,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use eframe::egui::{self, RichText};
-use pyegui_core::watcher::Entry;
+use finder_files::watcher::Entry;
 
 use crate::app::FinderApp;
 use crate::model;
+pub use finder_store::indexquery::Kind;
+pub use finder_store::text::fold;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    All,
-    Files,
-    Folders,
-    Pdf,
-    Image,
-}
-
-impl Kind {
-    pub fn label(self) -> &'static str {
-        match self {
-            Kind::All => "Tout",
-            Kind::Files => "Fichiers",
-            Kind::Folders => "Dossiers",
-            Kind::Pdf => "PDF",
-            Kind::Image => "Images",
-        }
-    }
-}
 
 #[derive(Clone)]
 pub struct Filters {
@@ -52,23 +34,6 @@ impl Default for Filters {
     }
 }
 
-/// Lower case without the accents of the Latin letters, to compare names
-pub fn fold(text: &str) -> String {
-    text.chars()
-        .flat_map(|c| c.to_lowercase())
-        .map(|c| match c {
-            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
-            'ç' => 'c',
-            'è' | 'é' | 'ê' | 'ë' => 'e',
-            'ì' | 'í' | 'î' | 'ï' => 'i',
-            'ñ' => 'n',
-            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
-            'ù' | 'ú' | 'û' | 'ü' => 'u',
-            'ý' | 'ÿ' => 'y',
-            other => other,
-        })
-        .collect()
-}
 
 fn matches(entry: &Entry, filters: &Filters, needle: &str, now: SystemTime) -> bool {
     if !filters.hidden && entry.hidden {
@@ -101,10 +66,16 @@ fn matches(entry: &Entry, filters: &Filters, needle: &str, now: SystemTime) -> b
         if !is_pdf {
             return false;
         }
-        let info = pyegui_core::pdf::info_of_path(&entry.path.to_string_lossy());
-        if info.pages.unwrap_or(0) < filters.min_pages as usize {
-            return false;
+        // the page count needs the PDF reader: a build without it cannot keep the files by pages
+        #[cfg(feature = "pdf")]
+        {
+            let info = finder_pdf::pdf::info_of_path(&entry.path.to_string_lossy());
+            if info.pages.unwrap_or(0) < filters.min_pages as usize {
+                return false;
+            }
         }
+        #[cfg(not(feature = "pdf"))]
+        return false;
     }
     true
 }
@@ -156,7 +127,7 @@ impl Search {
                 let Ok(read) = std::fs::read_dir(&folder) else { continue };
                 for item in read.flatten() {
                     let path = item.path();
-                    let Some(entry) = pyegui_core::watcher::entry(&path) else { continue };
+                    let Some(entry) = finder_files::watcher::entry(&path) else { continue };
                     scanned.fetch_add(1, Ordering::Relaxed);
                     if entry.is_dir && !item.file_type().is_ok_and(|t| t.is_symlink()) && (filters.hidden || !entry.hidden) {
                         stack.push(path.clone());
@@ -193,8 +164,8 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
         }
         egui::ComboBox::from_id_salt("search-kind")
             .selected_text(f.kind.label())
-            .popup_style(pyegui_core::popup_style::modifier(
-                pyegui_core::popup_style::Kind::Dropdown,
+            .popup_style(finder_style::popup_style::modifier(
+                finder_style::popup_style::Kind::Dropdown,
             ))
             .show_ui(ui, |ui| {
                 for k in [Kind::All, Kind::Files, Kind::Folders, Kind::Pdf, Kind::Image] {

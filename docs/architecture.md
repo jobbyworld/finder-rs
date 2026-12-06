@@ -1,0 +1,72 @@
+# Architecture
+
+`finder-rs` is a Cargo workspace: one application and the libraries it is made of. The dependencies go one way.
+
+```
+finder-style     tokens of the style, themes, the debug log
+   ^
+finder-widgets   columns, table, data grid, tabs, dates, calendar, kanban, chips, icons
+   ^
+finder-files     file views (list, icons, tree), watcher, transfers, path bar
+   ^
+finder-shell     window, shell, layout rules, style sheets, native backdrops, drag and drop
+
+finder-dates     dates typed and said in French (no egui); re-exported by finder-widgets
+finder-notes     frontmatter, embeds, meta properties, tags, property set, bases, .vues   (on style, widgets, files, text)
+finder-store     the SQLite store and what runs on it, nothing drawn (on style, dates, notes): tags, favorites, files index,
+                 PDF metadata, meta values, the query of the Index pane, the links of the notes, the rows of a .vues,
+                 the guarded write of a file
+finder-text      markdown, Gherkin, markdown to PDF                                       leaf, feature pdf / mermaid
+finder-pdf       PDF reader and viewer                                                   leaf, feature pdf
+finder-terminal  terminal (alacritty_terminal)                                           leaf, feature terminal
+
+finder-rs        the application: depends on all of them
+```
+
+A new module goes in the crate of its theme and must not import a crate above it.
+
+## The application (`finder-rs/src`)
+
+| File | Content |
+|---|---|
+| `main.rs` | arguments, debug log, the window |
+| `app/mod.rs` | the state (`FinderApp`, `Saved`, `Look`), construction, saving, the frame |
+| `app/*.rs` | the methods of `FinderApp` by theme: `tabs`, `navigation`, `indexing`, `file_ops`, `appearance`, `bars`, `tags_ui`, `preview`, `dialogs`, `docks` |
+| `actions.rs` | one registry of actions, read by the pane, the context menu, the palette and the shortcuts |
+| `dock.rs` | the dock (`egui_tiles`): panes, tabs, layout saved |
+| `views.rs`, `viewer.rs` | the file views fed with the folder, selection and sort; the viewer (markdown, code, image, PDF) |
+| `notes.rs`, `notelinks.rs` | the notes: properties, body edited through a guarded queue, links asked of the database (the watcher and the sheet around `finder_store::notelinks`) |
+| `tagsui.rs`, `metaui.rs`, `search.rs`, `indexsearch.rs`, `sqlpane.rs`, `vuesbody.rs` | the panes of tags, properties, search, index, SQL, and a `.vues` in the viewer (the criteria and queries are in `finder-store`) |
+| `terminals.rs`, `terminals_off.rs` | the shell and Python panes; the same names doing nothing without the feature |
+| `sheets.rs`, `cards.rs`, `glyphs.rs` | style sheets, the cards of the look, the icons of the bars |
+| `model.rs`, `openapps.rs` | folder, history and note modes; opening a file with another app |
+
+## Features
+
+`pdf`, `mermaid`, `terminal`, `python`, `wgpu` and `http-images`, all in `default` (see the README). Without `terminal`
+the dock has no Shell pane, no toggle, no actions and no settings; a dock layout saved with the panes drops them.
+`notes` and `files` are not features: tags, properties, `.vues` and the file views run through the whole application.
+
+## Resources and tooling
+
+- `assets/`: `icons/` (the SVG icons of the bars), `app_icon/`, `style_sheets/` (read at start, a copy is embedded),
+  `fonts/`, `cursors/`, `vues/` (examples of `.vues` and of a note that embeds them). They are included in the
+  executable by `include_bytes!`; the style sheets are also looked up next to the executable (`FINDER_SHEETS`).
+- `xtask/`: `cargo xtask bundle-macos | shellext | debug`.
+- `shellext/`: the DLL of the Windows 11 context menu, in its own workspace.
+- `vendor/egui_ltreeview`: `egui_ltreeview` 0.10 moved to egui 0.38 (no release yet), applied by `[patch.crates-io]`.
+
+## Rule: the look comes from the style sheets
+
+The application draws with the widgets, styles and tokens of the crates and takes its look from the sheets of
+`assets/style_sheets` (`shell.*`, `layout.<region>.*`, `tabs.*`, and the `"app"` section for what is not a token).
+A value hard-coded in `finder-rs/` is a deviation: put it in the sheet, or add a token or an option to a crate.
+Deviations accepted so far: the drop overlay (`from_black_alpha(110)`), the faded row of a tag being dragged
+(`panel_fill * 0.6`), the accent strokes of the drop outline and line (2 px), the plain background colors
+(22,24,30) and (235,235,240), the base alpha 60 of the glass of the secondary windows, the accent palette, the
+fallback color of an option `from_gray(150)`, the background of the PDF viewer, the fill of the selected row of the
+file list, and the color of the error texts (220, 90, 90).
+
+See also: [finder-database.md](finder-database.md) (the schema), [vues-format.md](vues-format.md) (the `.vues`),
+[stores/](stores/README.md) (a specification of other stores, not implemented), [plan-conversion.md](plan-conversion.md)
+(how this repository stopped being a Python framework).

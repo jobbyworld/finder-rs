@@ -1,6 +1,6 @@
 //! "Ouvrir dans Zed / Typora / Claude": detection of the installed application (macOS, Windows,
 //! Linux) and the command that opens the targets (the same as `zed_command`, `typora_command`,
-//! `open_in_claude` of examples/finder.py).
+//! `open_in_claude`).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -77,7 +77,7 @@ pub fn typora_command() -> Option<&'static Launcher> {
     CACHE.get_or_init(typora_command_uncached).as_ref()
 }
 
-/// Claude Desktop: on macOS when installed, on Windows always (as `finder.py`)
+/// Claude Desktop: on macOS when installed, on Windows always
 pub fn claude_available() -> bool {
     static CACHE: OnceLock<bool> = OnceLock::new();
     *CACHE.get_or_init(|| cfg!(windows) || app_installed("Claude"))

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Color32, FontFamily};
 
-use pyegui_core::terminal::{self, Scheme, Terminal, TerminalOptions};
+use finder_terminal::terminal::{self, Scheme, Terminal, TerminalOptions};
 
 pub struct Terminals {
     pub shell: Terminal,
@@ -30,14 +30,19 @@ fn scheme(background: &str, foreground: &str, cursor: &str, selection: &str, pal
     s
 }
 
+/// A terminal has the focus: the keys go to its shell, not to the shortcuts of the app
+pub fn focused(ctx: &egui::Context) -> bool {
+    terminal::terminal_focused(ctx)
+}
+
 /// The colors of a terminal given by a style sheet: {"background", "foreground", "cursor", "selection", "palette"}.
 /// What the sheet does not give is the color of the theme of egui, like `Terminal.set_colors` of finder.py.
 fn scheme_of(value: &serde_json::Value) -> Scheme {
-    let color = |key: &str| value.get(key).and_then(|v| pyegui_core::sheet::color(v).ok());
+    let color = |key: &str| value.get(key).and_then(|v| finder_shell::sheet::color(v).ok());
     let mut s = Scheme { background: color("background"), foreground: color("foreground"), cursor: color("cursor"), selection: color("selection"), ..Default::default() };
     if let Some(palette) = value.get("palette").and_then(|p| p.as_array()) {
         for (i, c) in palette.iter().take(16).enumerate() {
-            s.palette[i] = pyegui_core::sheet::color(c).ok();
+            s.palette[i] = finder_shell::sheet::color(c).ok();
         }
     }
     s
