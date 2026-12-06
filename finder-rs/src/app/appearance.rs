@@ -384,10 +384,8 @@ impl FinderApp {
             .and_then(finder_widgets::tabs::TabOutline::parse)
             .or(tab_tokens.outline)
             .unwrap_or(finder_widgets::tabs::TabOutline::Joined);
-        let tab_look = finder_widgets::tabs::look(
-            &visuals_of(dark),
-            false,
-            finder_widgets::tabs::TabSet { outline: Some(tab_outline), ..Default::default() },
+        let tab_look = finder_widgets::tab_style::TabStyle::resolve(
+            &finder_widgets::tab_style::TabArgs::new(&visuals_of(dark)).given(finder_widgets::tabs::TabSet { outline: Some(tab_outline), ..Default::default() }),
         );
         let tab_radius = dock_look
             .and_then(|values| values.get("tab_radius"))
@@ -546,10 +544,8 @@ impl FinderApp {
             .and_then(finder_widgets::tabs::TabOutline::parse)
             .or(tab_tokens.outline)
             .unwrap_or(finder_widgets::tabs::TabOutline::Joined);
-        let tab_look = finder_widgets::tabs::look(
-            &visuals_of(dark),
-            false,
-            finder_widgets::tabs::TabSet { outline: Some(tab_outline), ..Default::default() },
+        let tab_look = finder_widgets::tab_style::TabStyle::resolve(
+            &finder_widgets::tab_style::TabArgs::new(&visuals_of(dark)).given(finder_widgets::tabs::TabSet { outline: Some(tab_outline), ..Default::default() }),
         );
         tokens.insert("tabs.radius".into(), json!(tab_tokens.radius.unwrap_or(tab_look.radius)));
         tokens.insert("tabs.outline".into(), json!(tab_outline.name()));

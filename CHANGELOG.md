@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Tab style with classes.** `finder_widgets::tab_style`: `TabStyle::resolve(&TabArgs)` computes the style of one tab in one state (`TabState`: fill, stroke and title color already chosen) from the classes of the ui (`PILL`, `JOINED`, `SEPARATE`, the classes of egui put on a `UiBuilder` with `tab_style::scope`), the options of the call, the `tabs.*` / `pill_tabs.*` tokens and the theme; the order is option, token, class, default. It replaces `TabLook` and `tabs::look`; `tab_paint` takes a `&TabStyle` (`TabPaint.style`, no separate `state`) and `TabViewOptions.pill` is the class `PILL`. The dock of finder-rs gives `JOINED` through its `Behavior` instead of passing the outline in the options (`egui_tiles` makes a new root `Ui` per tile, so a class put on the ui of the dock would not reach the tabs). The sheets and the look are unchanged.
 - **The repository is the application `finder-rs`, without Python.** The Python framework `pyegui` (the PyO3 extension, its
   wheels, `examples/*.py`, the Sphinx docs, `docs/framework`) now lives in its own repository; this one keeps the Finder.
   The crates are renamed `pyegui-*` -> `finder-*` and `pyegui-core` is gone (the application depends on the crates
