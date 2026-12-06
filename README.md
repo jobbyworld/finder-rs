@@ -45,14 +45,15 @@ cargo build --profile dist -p finder-rs --no-default-features        # no PDF, n
 cargo build --profile dist -p finder-rs --no-default-features --features pdf
 ```
 
-`--profile small` is `dist` optimized for size. Measured: 35.7 MiB with every feature (`dist`), 27.3 MiB (`small`),
-24.9 MiB with `--no-default-features`.
+`--profile small` is `dist` optimized for size. Measured (stripped): 33.3 MiB with every feature (`dist`),
+18.6 MiB with `--no-default-features`.
 
 ## Shortcuts
 
-Cmd+[ and Cmd+] back and forward, Cmd+Up parent, Enter or Cmd+Down open, Backspace parent, Cmd+A, Cmd+C / X / V,
-Cmd+D duplicate, Cmd+Backspace trash, F2 rename, Cmd+Shift+N new folder, Cmd+1 / 2 / 3 list, icons, tree,
-Cmd+Shift+. hidden files, Cmd+B sidebar, Cmd+J panes, Cmd+T terminal, Cmd+L type a path (Ctrl on Windows and Linux).
+Cmd+Left and Cmd+Right back and forward, Cmd+Up parent, Cmd+Down or Enter open, Backspace parent (or closes the file
+open in the viewer), Cmd+A, Cmd+C / X / V, Cmd+D duplicate, Cmd+Backspace trash, F2 rename, Cmd+Shift+N new folder,
+Cmd+N new window, Cmd+1 / 2 / 3 tree, list, icons, Cmd+7 / 8 / 9 light, dark, system theme, Cmd+Shift+. hidden files,
+Cmd+B sidebar, Cmd+J panes, Cmd+T terminal, Cmd+L type a path (Ctrl on Windows and Linux).
 Every action is also in the palette.
 
 ## Layout of the repository

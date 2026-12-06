@@ -31,8 +31,8 @@ cargo check -p finder-rs --all-targets --no-default-features --features terminal
 ```
 
 `notes` and `files` are not features: tags, properties, `.vues` and the file views run through the whole application.
-Sizes (stripped): 35.7 MiB with every feature (`dist`), 27.3 MiB with `--profile small`, 24.9 MiB with
-`--no-default-features`; `cargo bloat --profile dist -p finder-rs --crates` (with `CARGO_PROFILE_DIST_STRIP=false`).
+Sizes (stripped, 2026-12): 33.3 MiB with every feature (`dist`), 18.6 MiB with
+`--no-default-features` (`--profile small` is smaller still); `cargo bloat --profile dist -p finder-rs --crates` (with `CARGO_PROFILE_DIST_STRIP=false`).
 No `panic = "abort"`: egui-md catches the panic of a diagram that mermaid-svg cannot draw.
 
 ## The crates
