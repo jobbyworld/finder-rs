@@ -1,0 +1,90 @@
+//! `cargo xtask bundle-macos`: Finder.app (and a .dmg) from the executable of finder-rs.
+//!
+//! The bundle holds the executable, an Info.plist, the icon and the style sheets: nothing else to install. It is
+//! signed ad hoc (`codesign -s -`), so on another Mac the first start asks the user to confirm in
+//! System Settings > Privacy.
+
+use crate::{app_version, option, repo};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn run_tool(program: &str, args: &[&str]) -> Result<(), String> {
+    let status = Command::new(program).args(args).status().map_err(|e| format!("{program}: {e}"))?;
+    if status.success() { Ok(()) } else { Err(format!("{program} failed: {status}")) }
+}
+
+fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
+    for entry in std::fs::read_dir(from).map_err(|e| format!("{}: {e}", from.display()))? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), &target).map_err(|e| format!("{}: {e}", target.display()))?;
+        }
+    }
+    Ok(())
+}
+
+fn info_plist(name: &str, bundle_id: &str, version: &str, icon: bool) -> String {
+    let icon = if icon { "\t<key>CFBundleIconFile</key>\n\t<string>finder</string>\n" } else { "" };
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+<plist version=\"1.0\">\n<dict>\n\
+\t<key>CFBundleName</key>\n\t<string>{name}</string>\n\
+\t<key>CFBundleDisplayName</key>\n\t<string>{name}</string>\n\
+\t<key>CFBundleIdentifier</key>\n\t<string>{bundle_id}</string>\n\
+\t<key>CFBundleVersion</key>\n\t<string>{version}</string>\n\
+\t<key>CFBundleShortVersionString</key>\n\t<string>{version}</string>\n\
+\t<key>CFBundleExecutable</key>\n\t<string>finder</string>\n\
+\t<key>CFBundlePackageType</key>\n\t<string>APPL</string>\n\
+\t<key>LSMinimumSystemVersion</key>\n\t<string>11.0</string>\n\
+\t<key>NSHighResolutionCapable</key>\n\t<true/>\n\
+\t<key>NSSupportsAutomaticGraphicsSwitching</key>\n\t<true/>\n\
+\t<key>NSAppleEventsUsageDescription</key>\n\t<string>Finder moves files to the Trash through the system Finder.</string>\n\
+{icon}</dict>\n</plist>\n"
+    )
+}
+
+pub fn run(args: &[String]) -> Result<(), String> {
+    let repo = repo();
+    let binary = option(args, "--binary").map(PathBuf::from).unwrap_or_else(|| repo.join("target/dist/finder"));
+    let out = option(args, "--out").map(PathBuf::from).unwrap_or_else(|| repo.join("dist"));
+    let name = option(args, "--name").unwrap_or_else(|| "Finder".to_string());
+    let bundle_id = option(args, "--bundle-id").unwrap_or_else(|| "org.pyegui.FinderRs".to_string());
+    let version = option(args, "--version").unwrap_or_else(app_version);
+    if !binary.is_file() {
+        return Err(format!("executable not found: {} (cargo build --profile dist -p finder-rs)", binary.display()));
+    }
+    let app = out.join(format!("{name}.app"));
+    if app.exists() {
+        std::fs::remove_dir_all(&app).map_err(|e| e.to_string())?;
+    }
+    let macos = app.join("Contents/MacOS");
+    let resources = app.join("Contents/Resources");
+    std::fs::create_dir_all(&macos).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&resources).map_err(|e| e.to_string())?;
+    std::fs::copy(&binary, macos.join("finder")).map_err(|e| e.to_string())?;
+    let icon = repo.join("assets/app_icon/finder.icns");
+    let has_icon = icon.is_file();
+    if has_icon {
+        std::fs::copy(&icon, resources.join("finder.icns")).map_err(|e| e.to_string())?;
+    }
+    // the style sheets the app can be themed with (it embeds a copy too; this folder lets one add or edit sheets)
+    let sheets = repo.join("assets/style_sheets");
+    if sheets.is_dir() {
+        copy_dir(&sheets, &resources.join("style_sheets"))?;
+    }
+    std::fs::write(app.join("Contents/Info.plist"), info_plist(&name, &bundle_id, &version, has_icon)).map_err(|e| e.to_string())?;
+    run_tool("codesign", &["--force", "--deep", "-s", "-", &app.to_string_lossy()])?;
+    println!("-> {}", app.display());
+    if !args.iter().any(|a| a == "--no-dmg") {
+        let dmg = out.join(format!("{name}.dmg"));
+        let _ = std::fs::remove_file(&dmg);
+        run_tool("hdiutil", &["create", "-volname", &name, "-srcfolder", &app.to_string_lossy(), "-ov", "-format", "UDZO", &dmg.to_string_lossy()])?;
+        println!("-> {}", dmg.display());
+    }
+    Ok(())
+}

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/*", "finder-rs"]
+members = ["crates/*", "finder-rs", "xtask"]
 
 [workspace.dependencies]
 craft-pdf = { git = "https://github.com/storytold/craft-libs", version = "=0.1.0", rev = "a9949872bd91ecf6bcec4e86339e3f50ad007fb9", default-features = false, features = ["read", "raster", "write"] }

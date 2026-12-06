@@ -66,7 +66,7 @@ jobs:
         run: cargo build --profile dist -p finder-rs --target ${{ matrix.target }}
       - name: App and dmg
         run: |
-          python3 scripts/bundle_finder_macos.py --binary target/${{ matrix.target }}/dist/finder --out dist
+          cargo xtask bundle-macos --binary target/${{ matrix.target }}/dist/finder --out dist
           mv dist/Finder.dmg dist/Finder-macos-${{ matrix.arch }}.dmg
           rm -rf dist/Finder.app
       - uses: actions/upload-artifact@v4

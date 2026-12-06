@@ -1,0 +1,7 @@
+# The tooling of the repository (`cargo xtask ...`): the macOS bundle, the Windows context menu, the debug start.
+# No dependency: plain std.
+[package]
+name = "xtask"
+version = "0.1.0"
+edition = "2021"
+publish = false

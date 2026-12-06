@@ -73,7 +73,7 @@ Chaque étape laisse `cargo build --workspace` et `cargo test --workspace` verts
    `guides/`, `examples/*.py` et `__pycache__`, `.venv`. Le `Cargo.toml` racine devient un workspace virtuel ;
    les versions communes (eframe, egui_extras, image, serde, chrono, rusqlite…) passent dans
    `[workspace.dependencies]`. Supprimer `core/` : l'app dépend directement des crates.
-3. **Remplacer l'outillage Python.** `bundle_finder_macos.py` (77 lignes) et `shellext_windows.py` (204) →
+3. **Remplacer l'outillage Python. FAIT** (crate `xtask` sans dépendance, alias `cargo xtask` dans `.cargo/config.toml` ; `shellext` renommé `finder_shellext`, il lance maintenant `finder.exe "chemin"` ; `scripts/` supprimé, y compris `hide_context_menu_entries.ps1`). Pour mémoire : `bundle_finder_macos.py` (77 lignes) et `shellext_windows.py` (204) →
    `xtask` ; `finder_debug.sh` → `cargo xtask debug`. Supprimer les autres scripts (`gen_framework_docs`,
    `make_*_sheet`, `make_app_macos`, `make_shortcut_windows`, `*markdown_to_pdf`). CI : retirer les jobs
    `windows` et `macos` (wheels), garder `finder-*`, appeler `cargo xtask bundle-macos`.

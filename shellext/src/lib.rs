@@ -2,8 +2,8 @@
 //!
 //! The Explorer loads this COM class (declared by the sparse package) and asks it for a title, an icon and,
 //! when the user clicks, to `Invoke` on the selected item. The command line comes from `finder_open.cfg`, a
-//! text file next to the DLL written by the installer: line 1 is the program (pythonw.exe), line 2 the script
-//! (finder.py). The path of the item is passed as the only argument.
+//! text file next to the DLL written by the installer: its first line is the program (finder.exe). The path of the
+//! item is passed as the only argument.
 #![allow(non_snake_case)]
 
 use std::ffi::c_void;
@@ -46,11 +46,11 @@ fn module_dir() -> Option<PathBuf> {
     PathBuf::from(String::from_utf16_lossy(&buffer[..len])).parent().map(|p| p.to_path_buf())
 }
 
-/// (program, script) from `finder_open.cfg`.
-fn read_config() -> Option<(String, String)> {
+/// The program from `finder_open.cfg`.
+fn read_config() -> Option<String> {
     let text = std::fs::read_to_string(module_dir()?.join("finder_open.cfg")).ok()?;
     let mut lines = text.lines().map(|l| l.trim().trim_start_matches('\u{feff}')).filter(|l| !l.is_empty());
-    Some((lines.next()?.to_string(), lines.next()?.to_string()))
+    Some(lines.next()?.to_string())
 }
 
 fn item_path(item: &IShellItem) -> Option<String> {
@@ -72,9 +72,9 @@ fn first_path(items: Option<&IShellItemArray>) -> Option<String> {
     }
 }
 
-fn launch(program: &str, script: &str, path: &str) -> Result<()> {
-    let mut command = wide(&format!("\"{program}\" \"{script}\" \"{path}\""));
-    let directory = std::path::Path::new(script)
+fn launch(program: &str, path: &str) -> Result<()> {
+    let mut command = wide(&format!("\"{program}\" \"{path}\""));
+    let directory = std::path::Path::new(program)
         .parent()
         .map(|p| p.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<u16>>());
     let startup = STARTUPINFOW { cb: std::mem::size_of::<STARTUPINFOW>() as u32, ..Default::default() };
@@ -125,8 +125,8 @@ impl IExplorerCommand_Impl for FinderOpen_Impl {
 
     fn Invoke(&self, items: Ref<'_, IShellItemArray>, _ctx: Ref<'_, IBindCtx>) -> Result<()> {
         let path = first_path(items.as_ref()).ok_or_else(|| Error::from(E_FAIL))?;
-        let (program, script) = read_config().ok_or_else(|| Error::from(E_FAIL))?;
-        launch(&program, &script, &path)
+        let program = read_config().ok_or_else(|| Error::from(E_FAIL))?;
+        launch(&program, &path)
     }
 
     fn GetFlags(&self) -> Result<u32> {
