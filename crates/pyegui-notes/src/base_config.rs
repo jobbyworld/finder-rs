@@ -102,15 +102,15 @@ pub fn menu(ui: &mut Ui, title: &str, content: impl FnOnce(&mut Ui)) {
     MenuButton::new(title).config(pyegui_style::style::menu_config().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)).ui(ui, content);
 }
 
-/// The icons of the buttons of the toolbar (`examples/icons`)
-pub const ICON_VIEW: &[u8] = include_bytes!("../../../examples/icons/eye.svg");
-pub const ICON_TARGET: &[u8] = include_bytes!("../../../examples/icons/target.svg");
-pub const ICON_COLUMNS: &[u8] = include_bytes!("../../../examples/icons/columns.svg");
-pub const ICON_SETTINGS: &[u8] = include_bytes!("../../../examples/icons/gear.svg");
-pub const ICON_SORT: &[u8] = include_bytes!("../../../examples/icons/sort.svg");
-pub const ICON_GROUP: &[u8] = include_bytes!("../../../examples/icons/group.svg");
-pub const ICON_FILTER: &[u8] = include_bytes!("../../../examples/icons/filter.svg");
-pub const ICON_FORMULA: &[u8] = include_bytes!("../../../examples/icons/formula.svg");
+/// The icons of the buttons of the toolbar (`assets/icons`)
+pub const ICON_VIEW: &[u8] = include_bytes!("../../../assets/icons/eye.svg");
+pub const ICON_TARGET: &[u8] = include_bytes!("../../../assets/icons/target.svg");
+pub const ICON_COLUMNS: &[u8] = include_bytes!("../../../assets/icons/columns.svg");
+pub const ICON_SETTINGS: &[u8] = include_bytes!("../../../assets/icons/gear.svg");
+pub const ICON_SORT: &[u8] = include_bytes!("../../../assets/icons/sort.svg");
+pub const ICON_GROUP: &[u8] = include_bytes!("../../../assets/icons/group.svg");
+pub const ICON_FILTER: &[u8] = include_bytes!("../../../assets/icons/filter.svg");
+pub const ICON_FORMULA: &[u8] = include_bytes!("../../../assets/icons/formula.svg");
 
 /// A menu of the toolbar with an SVG icon before its title (the icon has the color of the text)
 pub fn icon_menu(ui: &mut Ui, icon: &'static [u8], name: &str, title: &str, content: impl FnOnce(&mut Ui)) {
@@ -167,7 +167,7 @@ pub struct MenuCombo {
 
 impl MenuCombo {
     pub fn new(id: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        MenuCombo { id: egui::Id::new(id), text: String::new(), width: 200.0 }
+        MenuCombo { id: egui::Id::unique(id), text: String::new(), width: 200.0 }
     }
 
     pub fn selected_text(mut self, text: impl Into<String>) -> Self {
@@ -260,7 +260,7 @@ fn columns_menu(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, out: &mut 
             }
             // the handle: the column is dragged by its title, like the headers of a table
             let title = i.base.title_of(&strip_title(id));
-            let drag = ui.dnd_drag_source(egui::Id::new(("base-column-drag", i.view, id)), ColumnDrag { view: i.view, id: id.clone() }, |ui| {
+            let drag = ui.dnd_drag_source(egui::Id::unique(("base-column-drag", i.view, id)), ColumnDrag { view: i.view, id: id.clone() }, |ui| {
                 ui.label(format!("≡  {title}"));
             });
             drag.response.on_hover_cursor(egui::CursorIcon::Grab);
@@ -340,7 +340,7 @@ fn sort_menu(ui: &mut Ui, i: &ToolbarInput, out: &mut ToolbarOutput) {
     let mut remove = None;
     for (n, s) in sort.iter_mut().enumerate() {
         ui.horizontal(|ui| {
-            if let Some(p) = property_combo(ui, egui::Id::new(("base-sort", n)), &s.property, &available, i.base, &i.texts.search_property) {
+            if let Some(p) = property_combo(ui, egui::Id::unique(("base-sort", n)), &s.property, &available, i.base, &i.texts.search_property) {
                 s.property = p;
                 changed = true;
             }
@@ -519,7 +519,7 @@ fn filter_section(ui: &mut Ui, draft: &mut Option<Draft>, current: Option<&Filte
         *draft = Some(Draft { key: key.clone(), tree: root_of(current) });
     }
     let d = draft.as_mut().expect("draft");
-    let done = group_ui(ui, &mut d.tree, 0, t, egui::Id::new(("base-filter", scope)));
+    let done = group_ui(ui, &mut d.tree, 0, t, egui::Id::unique(("base-filter", scope)));
     if !done || !all_parse(&d.tree) {
         return None;
     }

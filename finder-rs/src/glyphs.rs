@@ -1,4 +1,4 @@
-//! The icons of the bars: the SVG files of `examples/icons` (the ones of `finder.py`), drawn in
+//! The icons of the bars: the SVG files of `assets/icons` (the ones of `finder.py`), drawn in
 //! the color of the text, or in white on the accent color when selected.
 // the icons of the PDF bar are not drawn in a build without the `pdf` feature
 #![cfg_attr(not(feature = "pdf"), allow(dead_code))]
@@ -9,7 +9,7 @@ pub type Glyph = (&'static str, &'static [u8]);
 
 macro_rules! glyph {
     ($name:literal) => {
-        ($name, include_bytes!(concat!("../../examples/icons/", $name, ".svg")) as &[u8])
+        ($name, include_bytes!(concat!("../../assets/icons/", $name, ".svg")) as &[u8])
     };
 }
 
@@ -43,7 +43,7 @@ pub fn column_icon(glyph: Glyph) -> pyegui_core::columns::ColumnIcon {
     pyegui_core::columns::ColumnIcon { name: glyph.0.to_owned(), bytes: glyph.1.into() }
 }
 
-/// An icon by the name of its file in `examples/icons`
+/// An icon by the name of its file in `assets/icons`
 pub fn by_name(name: &str) -> Glyph {
     match name {
         "checkbox-mixed" => glyph!("checkbox-mixed"),

@@ -1,7 +1,7 @@
 //! Style sheets: the style tokens of both themes in a JSON file, and the one implementation that applies a token.
 //!
 //! A sheet is a JSON object `{"name", "description", "opacity", "light": {path: value}, "dark": {path: value},
-//! "app": {"light": {...}, "dark": {...}}}` (see `examples/style_sheets`). The paths are the ones of
+//! "app": {"light": {...}, "dark": {...}}}` (see `assets/style_sheets`). The paths are the ones of
 //! `Context.set_style_tokens` in Python, which calls [`apply_tokens`] too: `colors.*`, `widgets.<state>.<field>`,
 //! `window.*`, `fonts.*`, `tabs.*`, `pill_tabs.*`, `grid.*`, `files.*`, `path.*`, `popups.*`, `spacing.*`,
 //! `<context>.<state>.<field>`, `<context>.button_padding[_radius]`, `layout.sheet`, `layout.<region>.sheet`,
@@ -19,7 +19,7 @@
 //! From Rust:
 //!
 //! ```ignore
-//! let sheet = pyegui_core::sheet::StyleSheet::load("examples/style_sheets/finder.json")?;
+//! let sheet = pyegui_core::sheet::StyleSheet::load("assets/style_sheets/finder.json")?;
 //! pyegui_core::sheet::apply_sheet(ctx, &sheet);
 //! let edge = pyegui_core::sheet::app_value(&sheet, ctx.theme() == egui::Theme::Dark, "edge");
 //! ```
@@ -1297,7 +1297,7 @@ mod tests {
         assert_eq!(pyegui_files::path::breadcrumb_size(true), None);
 
         // the sheet finder of the examples: loaded, listed, applied with no unknown path
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/style_sheets");
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/style_sheets");
         assert!(list(&dir).contains(&"finder".to_string()));
         let sheet = StyleSheet::load(dir.join("finder.json")).unwrap();
         assert_eq!(sheet.name, "finder");

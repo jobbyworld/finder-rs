@@ -503,11 +503,6 @@ impl NoteEditor {
         }
     }
 
-    /// Writes what waits now (the mode changes: the source shows the file)
-    pub fn flush_now(&mut self, text: &mut String) {
-        self.flush(false, Some(text));
-    }
-
     /// Enters the "Édition" mode: the body typed so far (if a change waits) or the one of the disk
     pub fn edit_start(&mut self, text: &str) {
         self.md = None;

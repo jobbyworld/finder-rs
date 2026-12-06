@@ -4,7 +4,7 @@
 //! last level, its full path in the colors of its levels on hover, a field to add one. Shared by the
 //! Python extension (`Tags`, `tags_edit`) and the Rust applications.
 
-use pyegui_widgets::chips::{chip_colors, ChipColors};
+use pyegui_widgets::chips::{chip_colors};
 use std::collections::{HashMap, HashSet};
 
 use egui::{self, vec2, Color32, Id, Rect, Sense, Stroke, StrokeKind, TextStyle};
@@ -260,7 +260,7 @@ fn chip_dot(small: bool, icon: bool) -> (f32, f32) {
 }
 
 /// The SVG of the tag icon (white: it is tinted)
-pub const TAG_ICON: &[u8] = include_bytes!("../../../examples/icons/tag.svg");
+pub const TAG_ICON: &[u8] = include_bytes!("../../../assets/icons/tag.svg");
 
 /// Paints the tag icon of a color
 pub fn paint_tag_icon(ui: &egui::Ui, center: egui::Pos2, size: f32, color: Color32) {

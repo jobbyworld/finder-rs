@@ -1,4 +1,4 @@
-# pyegui repository instructions
+# pyegui repository instructions (the repository is `jobbyworld/finder-rs`; `pyegui` is the framework and the Python module)
 
 ## Build and run
 
@@ -85,7 +85,7 @@
   platform branches.
 - In `finder.py`, put hard-coded app-only appearance values in `APP_STYLE`
   rather than scattering them through widget code. Style sheets under
-  `examples/style_sheets/` feed framework tokens and app-specific values.
+  `assets/style_sheets/` feed framework tokens and app-specific values.
 - When working in separate worktrees or agents, give each worktree its own
   `target/` and `.venv`; a shared maturin build can overwrite another
   worktree's extension.

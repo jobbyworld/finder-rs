@@ -22,10 +22,10 @@ use egui::{Color32, Id, Rect, Response, Sense, Stroke, StrokeKind, TextStyle, Ui
 
 use crate::tags::paint_tag_icon;
 
-const TRASH: &[u8] = include_bytes!("../../../examples/icons/trash.svg");
-const CHECK_ON: &[u8] = include_bytes!("../../../examples/icons/checkbox-on.svg");
-const CHECK_OFF: &[u8] = include_bytes!("../../../examples/icons/checkbox-off.svg");
-const CHECK_MIXED: &[u8] = include_bytes!("../../../examples/icons/checkbox-mixed.svg");
+const TRASH: &[u8] = include_bytes!("../../../assets/icons/trash.svg");
+const CHECK_ON: &[u8] = include_bytes!("../../../assets/icons/checkbox-on.svg");
+const CHECK_OFF: &[u8] = include_bytes!("../../../assets/icons/checkbox-off.svg");
+const CHECK_MIXED: &[u8] = include_bytes!("../../../assets/icons/checkbox-mixed.svg");
 
 /// The state of the check box of a row
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

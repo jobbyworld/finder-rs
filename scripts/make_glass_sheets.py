@@ -1,4 +1,4 @@
-"""Writes the style sheets glass, glassclear and vibrancy in examples/style_sheets: macshell_full with a native
+"""Writes the style sheets glass, glassclear and vibrancy in assets/style_sheets: macshell_full with a native
 background (liquid glass, clear liquid glass, vibrancy) and a window that lets it through.
 
 Why the window was opaque with the plain macshell_finder: `colors.window` (the fill under the whole window) is opaque
@@ -10,7 +10,7 @@ the window is clear, the sheets of the boxes are clear or faint and `shell.effec
 import json
 import os
 
-DIR = os.path.join(os.path.dirname(__file__), "..", "examples", "style_sheets")
+DIR = os.path.join(os.path.dirname(__file__), "..", "assets", "style_sheets")
 BASE = os.path.join(DIR, "macshell_full.json")
 
 VARIANTS = {

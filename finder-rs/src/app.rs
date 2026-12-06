@@ -218,7 +218,7 @@ struct Saved {
     closed_sections: Vec<String>,
     /// what the indexation of a folder leaves out
     index_ignore: crate::indexignore::IgnoreRules,
-    /// the style sheet (a name of `examples/style_sheets`, "" for none; nothing saved: `finder`)
+    /// the style sheet (a name of `assets/style_sheets`, "" for none; nothing saved: `finder`)
     sheet_name: Option<String>,
     /// the headings of the notes are numbered, their sections can be folded, and the sections folded by note (the rank of
     /// their heading)
@@ -326,7 +326,7 @@ pub struct FinderApp {
     save_name: String,
     save_status: String,
     pub accent_custom: Option<[u8; 3]>,
-    /// the style sheet in use (a name of `examples/style_sheets`, "" for none)
+    /// the style sheet in use (a name of `assets/style_sheets`, "" for none)
     pub sheet: String,
     /// reload the style sheet when its file changes, and the file's date at the last look
     watch_sheet: bool,
@@ -790,7 +790,7 @@ impl FinderApp {
         let folder_for_terminal = folder.clone();
         pyegui_core::icons::set_blue(saved.blue_folders);
         // the icon of the .vues files, instead of the generic one
-        pyegui_core::icons::set_extension_icon("vues", Some(include_bytes!("../../examples/app_icon/vues.svg").to_vec()));
+        pyegui_core::icons::set_extension_icon("vues", Some(include_bytes!("../../assets/app_icon/vues.svg").to_vec()));
         let sheet = saved.sheet_name.clone().unwrap_or_else(|| "finder".to_owned());
         crate::sheets::set_current(&sheet);
         let core = default_core();
@@ -2776,7 +2776,7 @@ impl FinderApp {
         add("notes.scroll", "Défiler si ça dépasse", "Notes", Kind::Bool, on(crate::notes::scroll_overflow()), "Un tableau ou un bloc plus large que la colonne défile sur le côté au lieu de se réduire");
         add("dock.tabs", "Barre d'onglets toujours visible", "Général", Kind::Bool, on(dock::always_show_tabs()), "Montre la barre d'onglets même pour un seul dossier ou fichier, pour le repérer et le glisser vers une division");
         add("notes.toc", "Sommaire flottant", "Notes", Kind::Bool, on(crate::notes::floating_toc()), "Une pastille ronde apparaît quand on défile et ouvre la table des matières");
-        // the style sheets (tokens of both themes and the look of the app, see examples/style_sheets)
+        // the style sheets (tokens of both themes and the look of the app, see assets/style_sheets)
         let sheets = crate::sheets::names();
         if !sheets.is_empty() {
             let mut options = vec![PropOption { id: "-".into(), label: "Aucune".into(), color: None }];
@@ -2784,7 +2784,7 @@ impl FinderApp {
             let mut p = Property::new("sheet", "Feuille de style", Kind::Choice { options, multiple: false, open: false });
             p.group = "Général".to_owned();
             p.selected = vec![if self.sheet.is_empty() { "-".to_owned() } else { self.sheet.clone() }];
-            p.description = "Les jetons de style d'un fichier de examples/style_sheets: couleurs, coins, popups, marges des boutons".to_owned();
+            p.description = "Les jetons de style d'un fichier de assets/style_sheets: couleurs, coins, popups, marges des boutons".to_owned();
             rows.push(p);
         }
         // the fonts: one for the interface, one for the terminal
@@ -2973,7 +2973,7 @@ impl FinderApp {
         let saving = "Feuille de style";
         let name = if self.save_name.is_empty() { self.sheet.clone() } else { self.save_name.clone() };
         add(&mut rows, "sheet.watch", "Recharger si la feuille change", saving, Kind::Bool, if self.watch_sheet { "1" } else { "0" }.to_owned(), "Relit la feuille de style quand son fichier est modifié (pour l'écrire à la main)");
-        add(&mut rows, "save.name", "Nom de la feuille", saving, Kind::Text, name, "Le fichier de examples/style_sheets (thème actuel seulement)");
+        add(&mut rows, "save.name", "Nom de la feuille", saving, Kind::Text, name, "Le fichier de assets/style_sheets (thème actuel seulement)");
         add(&mut rows, "save.go", "Enregistrer", saving, Kind::Action { label: "Enregistrer dans la feuille".into() }, String::new(), "Écrit les valeurs montrées comme jetons de la feuille");
         if !self.save_status.is_empty() {
             let mut p = Property::new("save.status", "", Kind::Text);
@@ -4402,8 +4402,8 @@ fn fonts(nerd: Option<&Path>, ui_font: Option<&Path>, terminal_font: Option<&Pat
     let mut fonts = egui::FontDefinitions::default();
     let proportional = fonts.families[&FontFamily::Proportional].clone();
     for (name, data) in [
-        ("Inter-Regular", &include_bytes!("../../src/fonts/Inter-Regular.ttf")[..]),
-        ("Inter-SemiBold", &include_bytes!("../../src/fonts/Inter-SemiBold.ttf")[..]),
+        ("Inter-Regular", &include_bytes!("../../assets/fonts/Inter-Regular.ttf")[..]),
+        ("Inter-SemiBold", &include_bytes!("../../assets/fonts/Inter-SemiBold.ttf")[..]),
     ] {
         fonts.font_data.insert(name.to_owned(), Arc::new(FontData::from_static(data)));
     }

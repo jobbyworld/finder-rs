@@ -797,10 +797,10 @@ pub fn hscroll_bar(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, zones: &
     painter.rect_filled(thumb, 3.0, color);
 }
 
-const ICON_SLIDERS: &[u8] = include_bytes!("../../../examples/icons/sliders.svg");
-const ICON_PIN: &[u8] = include_bytes!("../../../examples/icons/pin.svg");
-const ICON_EYE: &[u8] = include_bytes!("../../../examples/icons/eye.svg");
-const ICON_EYE_OFF: &[u8] = include_bytes!("../../../examples/icons/eye-off.svg");
+const ICON_SLIDERS: &[u8] = include_bytes!("../../../assets/icons/sliders.svg");
+const ICON_PIN: &[u8] = include_bytes!("../../../assets/icons/pin.svg");
+const ICON_EYE: &[u8] = include_bytes!("../../../assets/icons/eye.svg");
+const ICON_EYE_OFF: &[u8] = include_bytes!("../../../assets/icons/eye-off.svg");
 
 fn paint_svg(ui: &egui::Ui, uri: &'static str, bytes: &'static [u8], rect: Rect, color: Color32) {
     egui::Image::from_bytes(uri, bytes).tint(color).fit_to_exact_size(rect.size()).paint_at(ui, rect);

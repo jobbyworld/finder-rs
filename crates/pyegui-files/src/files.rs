@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use egui::{
@@ -1618,7 +1618,7 @@ pub fn add_tree_nodes<'a>(
     date_format: &'a str,
 ) {
     let font = name_font(&ctx.style_of(ctx.theme()));
-    let side = tree_icon_size((ctx.theme() == egui::Theme::Dark));
+    let side = tree_icon_size(ctx.theme() == egui::Theme::Dark);
     for node in nodes {
         let uri = pyegui_widgets::icons::entry_icon_uri(ctx, &node.entry.path, node.entry.is_dir, side);
         let label = match uri {
@@ -2136,7 +2136,7 @@ fn grid_node(core: &mut Core, ctx: &egui::Context, entry: Entry, show_hidden: bo
 fn grid_rows(nodes: &[Node], parent: Option<&str>, ctx: &egui::Context, columns: &[(Column, f32)], date_format: &str, out: &mut Vec<pyegui_widgets::grid::GridRow>) {
     for node in nodes {
         let e = &node.entry;
-        let uri = pyegui_widgets::icons::entry_icon_uri(ctx, &e.path, e.is_dir, tree_icon_size((ctx.theme() == egui::Theme::Dark)));
+        let uri = pyegui_widgets::icons::entry_icon_uri(ctx, &e.path, e.is_dir, tree_icon_size(ctx.theme() == egui::Theme::Dark));
         let name = if uri.is_some() { e.name.clone() } else { format!("{}  {}", emoji(e), e.name) };
         let mut cells = vec![name];
         for (column, _) in columns {

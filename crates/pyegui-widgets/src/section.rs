@@ -14,9 +14,9 @@ use std::sync::RwLock;
 
 use egui::{Color32, Id, Rect, Response, Sense, TextStyle, Ui};
 
-/// The SVG chevrons of `examples/icons`, drawn tinted (the same uri as the glyphs of finder-rs)
-const CHEVRON_DOWN: &[u8] = include_bytes!("../../../examples/icons/chevron-down.svg");
-const CHEVRON_RIGHT: &[u8] = include_bytes!("../../../examples/icons/chevron-right.svg");
+/// The SVG chevrons of `assets/icons`, drawn tinted (the same uri as the glyphs of finder-rs)
+const CHEVRON_DOWN: &[u8] = include_bytes!("../../../assets/icons/chevron-down.svg");
+const CHEVRON_RIGHT: &[u8] = include_bytes!("../../../assets/icons/chevron-right.svg");
 
 /// When the chevron of a section is drawn
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]

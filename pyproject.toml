@@ -28,8 +28,8 @@ python-source = "python"
 [project.urls]
 Homepage = "https://github.com/GachiLord/pyegui"
 Documentation = "https://gachilord.github.io/pyegui/"
-Repository = "https://github.com/GachiLord/pyegui"
-Issues = "https://github.com/GachiLord/pyegui/issues"
+Repository = "https://github.com/jobbyworld/finder-rs"
+Issues = "https://github.com/jobbyworld/finder-rs/issues"
 
 
 [tool.uv]

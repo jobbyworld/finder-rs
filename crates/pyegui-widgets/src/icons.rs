@@ -304,9 +304,9 @@ pub fn svg_with_stroke(source: &str, color: egui::Color32) -> Option<egui::Image
     })
 }
 
-const CLOSE_ICON: &[u8] = include_bytes!("../../../examples/icons/close.svg");
+const CLOSE_ICON: &[u8] = include_bytes!("../../../assets/icons/close.svg");
 
-/// A small flat button with a cross (`examples/icons/close.svg`, tinted like the text): to remove a line, a criterion, a
+/// A small flat button with a cross (`assets/icons/close.svg`, tinted like the text): to remove a line, a criterion, a
 /// root. The glyph "✕" is missing in some fonts, the SVG is always drawn. Chain `on_hover_text` for the tip.
 pub fn close_button(ui: &mut egui::Ui) -> egui::Response {
     let side = (ui.spacing().interact_size.y * 0.85).round();

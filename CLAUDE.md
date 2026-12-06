@@ -1,7 +1,7 @@
-# CLAUDE.md — pyegui
+# CLAUDE.md — finder-rs (framework pyegui)
 
 Python bindings for the Rust immediate mode GUI library [egui](https://github.com/emilk/egui),
-written with PyO3. Personal fork of `gachilord/pyegui`. The Python module is a single compiled
+written with PyO3. The repository is `jobbyworld/finder-rs` (renamed from `pyegui`; personal fork of `gachilord/pyegui`): it holds the framework `pyegui` (the crates `pyegui-*`, the Python module) and the Finder `finder-rs`. The Python module is a single compiled
 extension (`pyegui`), there is no Python source: everything public is a `#[pyfunction]` or a
 `#[pyclass]` in `src/`.
 

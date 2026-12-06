@@ -7,7 +7,7 @@ pyegui
    `gachilord/pyegui <https://github.com/gachilord/pyegui>`__, maintained for
    my own use and experiments. It is not published to PyPI and no support is
    provided. Wheels (Windows and macOS only) are attached to the
-   `GitHub Releases <https://github.com/jobbyworld/pyegui/releases/latest>`__;
+   `GitHub Releases <https://github.com/jobbyworld/finder-rs/releases/latest>`__;
    for the official package, use the upstream project.
 
 **pyegui** is a native extenstion for Python that provides bindings for
@@ -73,7 +73,7 @@ On other platforms you must build from source. In this case you'll need Rust com
 and `maturin <https://github.com/PyO3/maturin>`__
 
 Install a wheel: download the one for your system and Python version from the
-`latest release <https://github.com/jobbyworld/pyegui/releases/latest>`__, then
+`latest release <https://github.com/jobbyworld/finder-rs/releases/latest>`__, then
 
 .. code:: bash
 
@@ -83,14 +83,14 @@ Install a wheel: download the one for your system and Python version from the
 
 .. code:: bash
 
-   pip install https://github.com/jobbyworld/pyegui/releases/download/v0.6.0/<wheel file name>
+   pip install https://github.com/jobbyworld/finder-rs/releases/download/v0.6.0/<wheel file name>
 
 Install from source:
 
 .. code:: bash
 
-   git clone git@github.com:jobbyworld/pyegui.git
-   pip install <path to pyegui>
+   git clone git@github.com:jobbyworld/finder-rs.git
+   pip install <path to finder-rs>
 
 Build with all or some of the features
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

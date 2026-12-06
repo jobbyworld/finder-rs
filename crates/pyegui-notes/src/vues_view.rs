@@ -18,7 +18,7 @@ use chrono::NaiveDateTime;
 use egui::{Frame, RichText, ScrollArea, TextEdit, Ui};
 
 use crate::base::{self, Base, ViewResult};
-use crate::base_config::{self, menu, ConfigState, MenuCombo, ToolbarInput, ToolbarSlot};
+use crate::base_config::{self, ConfigState, MenuCombo, ToolbarInput, ToolbarSlot};
 use crate::base_edit::BaseEdit;
 use crate::meta::{MetaDef, MetaType};
 use pyegui_widgets::tabs::{self, TabSet, TabViewOptions};

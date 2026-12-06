@@ -998,8 +998,8 @@ pub fn validate(text: &str) -> Vec<VuesError> {
 mod tests {
     use super::*;
 
-    const PROJETS: &str = include_str!("../../../examples/vues/projets.vues");
-    const FACTURES: &str = include_str!("../../../examples/vues/factures.vues");
+    const PROJETS: &str = include_str!("../../../assets/vues/projets.vues");
+    const FACTURES: &str = include_str!("../../../assets/vues/factures.vues");
 
     fn lines(s: &str) -> Vec<String> {
         s.lines().map(str::to_owned).collect()

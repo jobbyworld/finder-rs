@@ -974,7 +974,7 @@ impl Context {
         backdrop_image::error()
     }
 
-    /// Loads a style sheet (a JSON file, see `examples/style_sheets`) and applies the tokens of its "light" and
+    /// Loads a style sheet (a JSON file, see `assets/style_sheets`) and applies the tokens of its "light" and
     /// "dark" sections to the two themes, the same as `set_style_tokens` for each (the lists of the JSON are the
     /// tuples of Python: nothing to convert). The stores of the tokens (`tabs.*`, `popups.*`, layout sheets,
     /// sections, `shell.*`, `files.*` and `path.*`) are forgotten first. The tokens are applied over the egui style
@@ -994,7 +994,7 @@ impl Context {
     /// Example::
     ///
     ///     ctx.reset_style()
-    ///     unknown = ctx.load_style_sheet("examples/style_sheets/macshell.json")
+    ///     unknown = ctx.load_style_sheet("assets/style_sheets/macshell.json")
     fn load_style_sheet(&self, path: std::path::PathBuf) -> PyResult<Vec<String>> {
         let text = std::fs::read_to_string(&path).map_err(|e| pyo3::exceptions::PyOSError::new_err(format!("{}: {e}", path.display())))?;
         let sheet = pyegui_core::sheet::StyleSheet::parse(&text).map_err(|e| PyValueError::new_err(format!("{}: {e}", path.display())))?;
@@ -1563,8 +1563,8 @@ pub(crate) fn app_fonts(modern: bool) -> FontDefinitions {
 
     if modern {
         for (name, data) in [
-            ("Inter-Regular", &include_bytes!("fonts/Inter-Regular.ttf")[..]),
-            ("Inter-SemiBold", &include_bytes!("fonts/Inter-SemiBold.ttf")[..]),
+            ("Inter-Regular", &include_bytes!("../assets/fonts/Inter-Regular.ttf")[..]),
+            ("Inter-SemiBold", &include_bytes!("../assets/fonts/Inter-SemiBold.ttf")[..]),
         ] {
             fonts
                 .font_data
@@ -1630,7 +1630,7 @@ pub(crate) fn file_font_family(ctx: &egui::Context, path: &str) -> PyResult<Opti
 /// The fonts of egui, plus the icon of the copy button of the markdown code blocks.
 ///
 /// egui_commonmark draws it with 🗐, which was in the emoji font of egui before 0.37 and is in
-/// no font of the systems. The glyph is cut from emoji-icon-font, see src/fonts.
+/// no font of the systems. The glyph is cut from emoji-icon-font, see assets/fonts.
 fn default_fonts() -> FontDefinitions {
     const COPY_ICON: &str = "copy-icon";
 
@@ -1638,7 +1638,7 @@ fn default_fonts() -> FontDefinitions {
     fonts.font_data.insert(
         COPY_ICON.to_owned(),
         Arc::new(
-            FontData::from_static(include_bytes!("fonts/copy-icon.ttf")).tweak(
+            FontData::from_static(include_bytes!("../assets/fonts/copy-icon.ttf")).tweak(
                 egui::FontTweak {
                     scale: 0.9,
                     ..Default::default()

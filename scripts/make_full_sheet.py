@@ -1,4 +1,4 @@
-"""Writes examples/style_sheets/macshell_full.json: a style sheet with every token of the framework, for both themes.
+"""Writes assets/style_sheets/macshell_full.json: a style sheet with every token of the framework, for both themes.
 
 The values come from macshell_finder.json first, then from the plain style (`Context.style_snapshot`), then from the
 defaults of the shell and the regions, so that every key is there to edit in a text editor next to macshell_demo.py
@@ -12,7 +12,7 @@ import sys
 
 from pyegui import run_native
 
-DIR = os.path.join(os.path.dirname(__file__), "..", "examples", "style_sheets")
+DIR = os.path.join(os.path.dirname(__file__), "..", "assets", "style_sheets")
 BASE = os.path.join(DIR, "macshell_finder.json")
 OUT = os.path.join(DIR, "macshell_full.json")
 REGIONS = ["sidebar", "topbar", "bottombar", "dock", "central"]

@@ -58,7 +58,7 @@ fn main() -> eframe::Result {
         .with_min_inner_size([640.0, 400.0])
         .with_transparent(true);
     // the icon of the window (taskbar, alt-tab): the one of the app
-    if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../../examples/app_icon/finder_256.png")) {
+    if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../../assets/app_icon/finder_256.png")) {
         viewport = viewport.with_icon(icon);
     }
     if cfg!(target_os = "macos") {

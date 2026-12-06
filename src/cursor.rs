@@ -250,9 +250,9 @@ pub(crate) fn end_frame() {}
 
 /// An open hand and a closed hand, drawn for the pan of the PDF viewer: 32 x 32, the hotspot at the middle.
 #[cfg(target_os = "windows")]
-const HAND_OPEN: &str = include_str!("cursors/hand_open.svg");
+const HAND_OPEN: &str = include_str!("../assets/cursors/hand_open.svg");
 #[cfg(target_os = "windows")]
-const HAND_CLOSED: &str = include_str!("cursors/hand_closed.svg");
+const HAND_CLOSED: &str = include_str!("../assets/cursors/hand_closed.svg");
 
 /// Shows the open hand (or the closed one while `closed`) for this frame. Returns False when the platform
 /// has no custom cursors: the caller then picks one of egui.

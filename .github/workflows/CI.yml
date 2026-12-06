@@ -182,5 +182,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/*.whl dist/Finder-* --clobber
           else
-            gh release create "$TAG" dist/*.whl dist/Finder-* --verify-tag --title "pyegui ${TAG#v}" --notes-file notes.md
+            gh release create "$TAG" dist/*.whl dist/Finder-* --verify-tag --title "finder-rs ${TAG#v}" --notes-file notes.md
           fi

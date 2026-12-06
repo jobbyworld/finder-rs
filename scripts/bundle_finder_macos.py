@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-ICON = REPO / "examples" / "app_icon" / "finder.icns"
+ICON = REPO / "assets" / "app_icon" / "finder.icns"
 
 
 def main() -> int:
@@ -58,7 +58,7 @@ def main() -> int:
         shutil.copy2(ICON, app / "Contents" / "Resources" / "finder.icns")
         plist["CFBundleIconFile"] = "finder"
     # the style sheets the app can be themed with (it embeds a copy too; this folder lets one add or edit sheets)
-    sheets = REPO / "examples" / "style_sheets"
+    sheets = REPO / "assets" / "style_sheets"
     if sheets.is_dir():
         shutil.copytree(sheets, app / "Contents" / "Resources" / "style_sheets")
     with open(app / "Contents" / "Info.plist", "wb") as f:

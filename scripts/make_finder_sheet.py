@@ -1,4 +1,4 @@
-"""Writes examples/style_sheets/finder.json: the tokens of the style of examples/finder.py (the blue accent and the
+"""Writes assets/style_sheets/finder.json: the tokens of the style of examples/finder.py (the blue accent and the
 full glass, with the opacity and the levels of the app) for both themes, as the difference with the default style.
 
     .venv/bin/python scripts/make_finder_sheet.py
@@ -7,7 +7,7 @@ import json
 import os
 from pyegui import run_native
 
-OUT = os.path.join(os.path.dirname(__file__), "..", "examples", "style_sheets", "finder.json")
+OUT = os.path.join(os.path.dirname(__file__), "..", "assets", "style_sheets", "finder.json")
 ACCENT, OPACITY, LEVELS = "#3b82f6", 1.2, {"central": 0.3, "dock": 0.3}  # as in finder.py
 
 

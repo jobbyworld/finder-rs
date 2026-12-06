@@ -117,7 +117,7 @@ mod tests {
             let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 200.0))), time: Some(n as f64 * 0.1), ..Default::default() };
             let mut got = Some(vec![]);
             let mut output = ctx.run_ui(input, |ui| {
-                got = chips_edit(ui, egui::Id::new("c"), &["a".into(), "b".into()], &mut buffer, "add", "remove");
+                got = chips_edit(ui, egui::Id::unique("c"), &["a".into(), "b".into()], &mut buffer, "add", "remove");
             });
             output.textures_delta.clear();
             assert!(got.is_none());

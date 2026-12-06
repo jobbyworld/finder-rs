@@ -27,7 +27,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_SCRIPT = REPO / "examples" / "finder.py"
-DEFAULT_ICON = REPO / "examples" / "app_icon" / "finder.icns"
+DEFAULT_ICON = REPO / "assets" / "app_icon" / "finder.icns"
 DEFAULT_NAME = "Finder"
 DEFAULT_BUNDLE_ID = "org.pyegui.Finder"
 VERSION = "1.0"
