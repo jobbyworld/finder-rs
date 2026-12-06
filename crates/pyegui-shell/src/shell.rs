@@ -19,8 +19,8 @@
 //! From Rust:
 //!
 //! ```ignore
-//! let shell = pyegui_core::shell::resolve(&ShellTokens::default(), ui.visuals().dark_mode);
-//! pyegui_core::shell::macbar(ui, egui::Id::unique("toolbar"), &BarOptions { drag: true, ..Default::default() },
+//! let shell = pyegui_shell::shell::resolve(&ShellTokens::default(), ui.visuals().dark_mode);
+//! pyegui_shell::shell::macbar(ui, egui::Id::unique("toolbar"), &BarOptions { drag: true, ..Default::default() },
 //!     Some(&mut |ui: &mut egui::Ui| { ui.button("Back"); }),
 //!     Some(&mut |ui: &mut egui::Ui| { ui.strong("Title"); }),
 //!     None);
@@ -816,7 +816,7 @@ fn draw_bar(ui: &mut Ui, rect: Rect, margin: f32, content: Option<BarContent<'_>
 }
 
 /// The whole window: a sidebar as tall as the window with its two bars inside its box, then the body column (a top
-/// bar, the body and a bottom bar), the boxes being the regions of the layout rules (`pyegui_core::layout`: sidebar,
+/// bar, the body and a bottom bar), the boxes being the regions of the layout rules (`pyegui_shell::layout`: sidebar,
 /// topbar, bottombar). `root` is the ui of the window; draw the panels first, before any other widget. `shell` is
 /// what [`resolve`] gives, `controls` who draws the window buttons.
 pub fn show(root: &mut Ui, shell: &Shell, controls: Controls, mut content: ShellContent<'_>) {

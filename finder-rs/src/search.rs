@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use eframe::egui::{self, RichText};
-use pyegui_core::watcher::Entry;
+use pyegui_files::watcher::Entry;
 
 use crate::app::FinderApp;
 use crate::model;
@@ -104,7 +104,7 @@ fn matches(entry: &Entry, filters: &Filters, needle: &str, now: SystemTime) -> b
         // the page count needs the PDF reader: a build without it cannot keep the files by pages
         #[cfg(feature = "pdf")]
         {
-            let info = pyegui_core::pdf::info_of_path(&entry.path.to_string_lossy());
+            let info = pyegui_pdf::pdf::info_of_path(&entry.path.to_string_lossy());
             if info.pages.unwrap_or(0) < filters.min_pages as usize {
                 return false;
             }
@@ -162,7 +162,7 @@ impl Search {
                 let Ok(read) = std::fs::read_dir(&folder) else { continue };
                 for item in read.flatten() {
                     let path = item.path();
-                    let Some(entry) = pyegui_core::watcher::entry(&path) else { continue };
+                    let Some(entry) = pyegui_files::watcher::entry(&path) else { continue };
                     scanned.fetch_add(1, Ordering::Relaxed);
                     if entry.is_dir && !item.file_type().is_ok_and(|t| t.is_symlink()) && (filters.hidden || !entry.hidden) {
                         stack.push(path.clone());
@@ -199,8 +199,8 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
         }
         egui::ComboBox::from_id_salt("search-kind")
             .selected_text(f.kind.label())
-            .popup_style(pyegui_core::popup_style::modifier(
-                pyegui_core::popup_style::Kind::Dropdown,
+            .popup_style(pyegui_style::popup_style::modifier(
+                pyegui_style::popup_style::Kind::Dropdown,
             ))
             .show_ui(ui, |ui| {
                 for k in [Kind::All, Kind::Files, Kind::Folders, Kind::Pdf, Kind::Image] {

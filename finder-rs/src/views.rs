@@ -1,4 +1,4 @@
-//! The views of a folder: the list, the icons and the tree are the file views of pyegui-core
+//! The views of a folder: the list, the icons and the tree are the file views of the pyegui crates
 //! (`FolderView`, `TreeState`), the same code as `FileListView`, `FileIconView` and `FileTreeView`
 //! of the Python module. The application keeps the folder, the history, the selection and the sort,
 //! gives them to the view before it is drawn and reads what the user did after.
@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use eframe::egui;
-use pyegui_core::columns::{DataType, HeaderOptions, Value};
-use pyegui_core::files::{
+use pyegui_widgets::columns::{DataType, HeaderOptions, Value};
+use pyegui_files::files::{
     draw_folder, draw_tree, Column, Extra, FolderView, Hooks, Shape, Shared, SortBy, TreeParams, TreeState, Vec2Size,
 };
-use pyegui_core::watcher::{expand, lock, Core, Entry};
+use pyegui_files::watcher::{expand, lock, Core, Entry};
 
 use crate::actions::ACTIONS;
 use crate::app::{FinderApp, ViewMode};
@@ -20,7 +20,7 @@ use crate::model::SortKey;
 use crate::tagsui;
 
 const ROW_HEIGHT: f32 = 24.0;
-const DATE_FORMAT: &str = pyegui_core::files::HUMAN_DATES;
+const DATE_FORMAT: &str = pyegui_files::files::HUMAN_DATES;
 /// The size of the icons of the icon view
 pub const ICON_SIZE: f32 = 56.0;
 
@@ -167,7 +167,7 @@ fn hooks(app: &FinderApp) -> Hooks<'_> {
         icon: None,
         width: 140.0,
         cell: Box::new(move |ui, path| {
-            ui.add(egui::Label::new(egui::RichText::new(pyegui_core::files::date(app.opened_at(path), DATE_FORMAT).replace("--", "")).weak()).selectable(false));
+            ui.add(egui::Label::new(egui::RichText::new(pyegui_files::files::date(app.opened_at(path), DATE_FORMAT).replace("--", "")).weak()).selectable(false));
         }),
         ty: DataType::Date,
         value: Some(Box::new(move |path| match app.opened_at(path).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) {
@@ -349,7 +349,7 @@ pub fn show(app: &mut FinderApp, ui: &mut egui::Ui) {
             let mut columns: Vec<(Column, f32)> = [Name, Modified, Size, Kind].into_iter().map(|s| (Column::Sort(s), 0.0)).collect();
             let extra_count = 2 + app.meta_defs().len();
             columns.extend((0..extra_count).map(|i| (Column::Extra(i), 0.0)));
-            Shape::List { columns, headers: headers(), date_format: DATE_FORMAT.into(), row_height: pyegui_core::files::list_row_height(ROW_HEIGHT, pyegui_core::files::list_icon_size(ui.visuals().dark_mode)) }
+            Shape::List { columns, headers: headers(), date_format: DATE_FORMAT.into(), row_height: pyegui_files::files::list_row_height(ROW_HEIGHT, pyegui_files::files::list_icon_size(ui.visuals().dark_mode)) }
         };
         let menus = {
             let hooks = hooks(app);

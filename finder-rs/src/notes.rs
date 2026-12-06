@@ -2,7 +2,7 @@
 //!
 //! What is typed is kept as a list of changes bound to the path of the note, and written to the file a moment
 //! after the last one (and when the note is left: the editor is dropped), applied to the text the disk has then,
-//! so an edit made by another program meanwhile is not lost. The block itself is `pyegui_core::note_properties`.
+//! so an edit made by another program meanwhile is not lost. The block itself is `pyegui_notes::note_properties`.
 //!
 //! The body typed in the "Édition" mode goes through the same queue (one pending body next to the changes of the
 //! properties, bound to the path, written after the same debounce, with the same guards). It is written only when the
@@ -17,11 +17,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32};
-use pyegui_core::embed::body_with_front;
-use pyegui_core::frontmatter::{self, PropType, Value};
-use pyegui_core::note_view::{NoteBodyState, OpenRequest};
-use pyegui_core::watcher::Core;
-use pyegui_core::note_properties::{self, NoteChange, NotePropertiesOptions, NotePropertiesState};
+use pyegui_notes::embed::body_with_front;
+use pyegui_notes::frontmatter::{self, PropType, Value};
+use pyegui_notes::note_view::{NoteBodyState, OpenRequest};
+use pyegui_files::watcher::Core;
+use pyegui_notes::note_properties::{self, NoteChange, NotePropertiesOptions, NotePropertiesState};
 
 use crate::sheets;
 
@@ -93,7 +93,7 @@ impl egui_md::WikiHost for VaultHost {
         if target.is_empty() {
             return Some(true); // `[[#Heading]]`: this note
         }
-        Some(crate::notelinks::with_index(&self.path, &self.core, self.dark, |index| pyegui_core::embed::LinkIndex::resolve(index, target, Some(&self.path)).is_some()))
+        Some(crate::notelinks::with_index(&self.path, &self.core, self.dark, |index| pyegui_notes::embed::LinkIndex::resolve(index, target, Some(&self.path)).is_some()))
     }
 }
 
@@ -123,7 +123,7 @@ impl egui_md::EmbedHost for VuesEmbeds {
 type EmbedCache = HashMap<PathBuf, (Option<std::time::SystemTime>, Option<String>)>;
 
 fn embed_text(host: &VaultHost, cache: &RefCell<EmbedCache>, name: &str) -> Option<String> {
-    let file = crate::notelinks::with_index(&host.path, &host.core, host.dark, |index| pyegui_core::embed::LinkIndex::resolve(index, name, Some(&host.path)))?;
+    let file = crate::notelinks::with_index(&host.path, &host.core, host.dark, |index| pyegui_notes::embed::LinkIndex::resolve(index, name, Some(&host.path)))?;
     let modified = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
     let mut cache = cache.borrow_mut();
     match cache.get(&file) {
@@ -150,7 +150,7 @@ fn open_request(path: &Path, core: &Arc<Mutex<Core>>, dark: bool, link: &str) ->
     let found = if name.is_empty() {
         Some(path.to_owned())
     } else {
-        crate::notelinks::with_index(path, core, dark, |index| pyegui_core::embed::LinkIndex::resolve(index, name, Some(path)))
+        crate::notelinks::with_index(path, core, dark, |index| pyegui_notes::embed::LinkIndex::resolve(index, name, Some(path)))
     };
     OpenRequest { path: found, name: name.to_owned(), heading, block }
 }
@@ -688,18 +688,18 @@ impl NoteEditor {
         editor.set_overflow(if scroll_overflow() { egui_md::Overflow::Scroll } else { egui_md::Overflow::Shrink });
         let fold_key = self.path.to_string_lossy().into_owned();
         if fold_sections() {
-            pyegui_core::markdown::folds_before(editor, Some(&fold_key), 0, &mut self.folds);
+            pyegui_text::markdown::folds_before(editor, Some(&fold_key), 0, &mut self.folds);
         }
         let out = editor.show(ui);
         if fold_sections() {
-            pyegui_core::markdown::folds_after(editor, Some(&fold_key), 0, &mut self.folds);
+            pyegui_text::markdown::folds_after(editor, Some(&fold_key), 0, &mut self.folds);
         }
         if let Some(link) = out.wikilink_clicked {
             opens.push(open_request(&self.path, core, dark, &link));
         }
         if let Some(url) = out.link_clicked {
             // `[text](url)` (a click in the editor): a relative link is a file next to the note, else the system opens it
-            if pyegui_core::note_view::is_relative_link(&url) {
+            if pyegui_notes::note_view::is_relative_link(&url) {
                 let (file, anchor) = url.split_once('#').unwrap_or((&url, ""));
                 let file = file.split('?').next().unwrap_or("").replace("%20", " ");
                 let path = self.path.parent().map(|d| d.join(&file)).filter(|p| !file.is_empty() && p.exists());
@@ -707,7 +707,7 @@ impl NoteEditor {
                 let path = path.or_else(|| file.is_empty().then(|| self.path.clone()));
                 opens.push(OpenRequest { path, name: file, heading, block: None });
             } else {
-                pyegui_core::links::open_link(ui.ctx(), &url);
+                pyegui_style::links::open_link(ui.ctx(), &url);
             }
         }
         if out.changed {

@@ -1,5 +1,5 @@
 //! The style sheets of `assets/style_sheets`, like `examples/finder.py`: the tokens of the sheet go to the
-//! framework (`pyegui_core::sheet::apply_sheet`), and its "app" section is what the app reads for its own look
+//! framework (`pyegui_shell::sheet::apply_sheet`), and its "app" section is what the app reads for its own look
 //! (the strokes of the boxes, the roundings, the fills under the mouse, the dialogs, the glass, the terminals)
 //! through [`stroke`], [`color`], [`number`] and [`select_fill`], with the defaults of `APP_STYLE` of finder.py.
 //!
@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use eframe::egui::{self, Color32};
-use pyegui_core::sheet::{self, StyleSheet};
+use pyegui_shell::sheet::{self, StyleSheet};
 use serde_json::Value;
 
 /// The sheets of the repository, for an executable that is run without their folder
@@ -160,5 +160,5 @@ pub fn terminal(dark: bool) -> Option<Value> {
 /// The fill a region of the window takes from the sheet (`layout.<region>.sheet`, then `layout.sheet`)
 pub fn layout_sheet(region: &str, dark: bool) -> Option<Color32> {
     // the rules of the region (what the user chose in the Appearance panel) come before the tokens of the sheet
-    pyegui_core::layout::resolve_for(region, Some(dark)).sheet_set(dark)
+    pyegui_shell::layout::resolve_for(region, Some(dark)).sheet_set(dark)
 }

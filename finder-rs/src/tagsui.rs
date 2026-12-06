@@ -80,7 +80,7 @@ pub struct TagEdit {
 /// path on hover), those of the folders desaturated, a cross on the own ones and a field to add one while the
 /// mouse is over the cell
 pub fn cell(ui: &mut egui::Ui, app: &FinderApp, path: &std::path::Path) {
-    use pyegui_core::tags::{tags_edit, Tags, TagsOptions};
+    use pyegui_notes::tags::{tags_edit, Tags, TagsOptions};
     let row = app.row_tag_paths(path);
     let library = app.library();
     let mut tags = Tags::new(row.paths.clone(), library.colors.clone());
@@ -189,7 +189,7 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
                 toggle = Some(tag.id);
             }
             let (rect, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-            pyegui_core::tags::paint_tag_icon(ui, rect.center(), 14.0, parse_color(&tag.color));
+            pyegui_notes::tags::paint_tag_icon(ui, rect.center(), 14.0, parse_color(&tag.color));
             let name = if searching { app.tags.as_ref().map(|s| s.tag_path(tag.id).join(" / ")).unwrap_or_default() } else { tag.name.clone() };
             if ui.selectable_label(false, name).clicked() && !selection.is_empty() {
                 toggle = Some(tag.id);

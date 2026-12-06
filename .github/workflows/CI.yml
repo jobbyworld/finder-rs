@@ -1,5 +1,5 @@
-# Build wheels (Windows x64 and ARM64, macOS x86_64 and arm64). No publication to PyPI.
-# A pushed tag v* also publishes the wheels as a GitHub Release.
+# Builds the Finder (Windows x64 and ARM64, macOS x86_64 and arm64, Linux).
+# A pushed tag v* also publishes the executables as a GitHub Release.
 name: CI
 
 on:
@@ -17,65 +17,6 @@ permissions:
   contents: read
 
 jobs:
-  windows:
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      matrix:
-        include:
-          - runner: windows-latest
-            target: x64
-            python-arch: x64
-            sccache: true
-          # Windows on ARM (Snapdragon PCs): built natively on GitHub's ARM64 runner (public repos),
-          # where setup-python installs an ARM64 Python for --find-interpreter
-          - runner: windows-11-arm
-            target: aarch64
-            python-arch: arm64
-            sccache: false
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.tag }}
-      - uses: actions/setup-python@v5
-        with:
-          python-version: 3.x
-          architecture: ${{ matrix.python-arch }}
-      - name: Build wheels
-        uses: PyO3/maturin-action@v1
-        with:
-          target: ${{ matrix.target }}
-          args: --release --out dist --find-interpreter
-          sccache: ${{ matrix.sccache }}
-      - name: Upload wheels
-        uses: actions/upload-artifact@v4
-        with:
-          name: wheels-windows-${{ matrix.target }}
-          path: dist
-
-  macos:
-    runs-on: macos-15
-    strategy:
-      matrix:
-        target: [x86_64, aarch64]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.tag }}
-      - uses: actions/setup-python@v5
-        with:
-          python-version: 3.x
-      - name: Build wheels
-        uses: PyO3/maturin-action@v1
-        with:
-          target: ${{ matrix.target }}
-          args: --release --out dist --find-interpreter
-          sccache: true
-      - name: Upload wheels
-        uses: actions/upload-artifact@v4
-        with:
-          name: wheels-macos-${{ matrix.target }}
-          path: dist
-
   # The pure Rust Finder (finder-rs): one executable per platform, nothing to install.
   finder-windows:
     runs-on: ${{ matrix.runner }}
@@ -157,7 +98,7 @@ jobs:
   release:
     name: GitHub Release
     if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
-    needs: [windows, macos, finder-windows, finder-macos, finder-linux]
+    needs: [finder-windows, finder-macos, finder-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -170,7 +111,7 @@ jobs:
           ref: ${{ inputs.tag }}
       - uses: actions/download-artifact@v4
         with:
-          pattern: "{wheels-*,finder-*}"
+          pattern: "finder-*"
           merge-multiple: true
           path: dist
       - name: Release notes from CHANGELOG.md
@@ -180,7 +121,7 @@ jobs:
       - name: Create or update the release
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.whl dist/Finder-* --clobber
+            gh release upload "$TAG" dist/Finder-* --clobber
           else
-            gh release create "$TAG" dist/*.whl dist/Finder-* --verify-tag --title "finder-rs ${TAG#v}" --notes-file notes.md
+            gh release create "$TAG" dist/Finder-* --verify-tag --title "finder-rs ${TAG#v}" --notes-file notes.md
           fi

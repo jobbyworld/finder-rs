@@ -227,7 +227,7 @@ pub fn index_children(db_path: Option<&Path>, folder: &Path) -> Option<usize> {
 /// last read (their size or date is not the one of `pdf_info`), into the table `pdf_info` of finder.py.
 #[cfg(feature = "pdf")]
 fn read_pdfs(db: &mut Connection, rows: &[(String, String, bool, i64, f64)]) {
-    use pyegui_core::pdf::{info_of_path, PERMISSIONS};
+    use pyegui_pdf::pdf::{info_of_path, PERMISSIONS};
     for (path, name, is_dir, size, modified) in rows {
         if *is_dir || !name.to_lowercase().ends_with(".pdf") {
             continue;
@@ -247,7 +247,7 @@ fn read_pdfs(db: &mut Connection, rows: &[(String, String, bool, i64, f64)]) {
         let flag = |v: bool| known.then_some(i64::from(v));
         let allowed = |bit: u32| flag(info.permissions.is_none_or(|p| p & (1 << (bit - 1)) != 0));
         let rights: Vec<Option<i64>> = PERMISSIONS.iter().map(|(_, bit)| allowed(*bit)).collect();
-        pyegui_core::dlog!("sqlite", "pdf_info: {path} recorded ({} pages{})", info.pages.map_or("?".to_string(), |n| n.to_string()), info.error.as_ref().map_or(String::new(), |e| format!(", error: {e}")));
+        pyegui_style::dlog!("sqlite", "pdf_info: {path} recorded ({} pages{})", info.pages.map_or("?".to_string(), |n| n.to_string()), info.error.as_ref().map_or(String::new(), |e| format!(", error: {e}")));
         let _ = db.execute(
             "INSERT OR REPLACE INTO pdf_info (path, size, mtime, pages, encrypted, needs_password, can_print, can_copy, can_modify,
                  can_annotate, can_fill_forms, can_assemble, title, author, subject, keywords, creator, producer,
@@ -346,7 +346,7 @@ fn record_folder(db: &mut Connection, folder: &Path, ignore: Option<&crate::inde
         if let Some(rules) = ignore {
             let name = entry.file_name().to_string_lossy().into_owned();
             if rules.ignores(&entry.path(), &name, is_dir) {
-                pyegui_core::dlog!("sqlite", "files: ignored {}", entry.path().display());
+                pyegui_style::dlog!("sqlite", "files: ignored {}", entry.path().display());
                 continue;
             }
         }
@@ -357,7 +357,7 @@ fn record_folder(db: &mut Connection, folder: &Path, ignore: Option<&crate::inde
     }
     let tx = db.transaction().ok()?;
     // what was recorded of the folder before this visit, to log what is new and what changed
-    let before: Option<std::collections::HashMap<String, (i64, f64)>> = pyegui_core::debuglog::enabled().then(|| {
+    let before: Option<std::collections::HashMap<String, (i64, f64)>> = pyegui_style::debuglog::enabled().then(|| {
         let mut statement = tx.prepare("SELECT path, COALESCE(size, 0), COALESCE(modified, 0) FROM files WHERE parent = ? AND path != ?").ok()?;
         let all = statement.query_map(params![parent, parent], |r| Ok((r.get::<_, String>(0)?, (r.get::<_, i64>(1)?, r.get::<_, f64>(2)?)))).ok()?;
         Some(all.flatten().collect())
@@ -396,20 +396,20 @@ fn record_folder(db: &mut Connection, folder: &Path, ignore: Option<&crate::inde
                 None => {
                     added += 1;
                     if added <= SHOWN {
-                        pyegui_core::dlog!("sqlite", "files: + {kind} {path}");
+                        pyegui_style::dlog!("sqlite", "files: + {kind} {path}");
                     }
                 }
                 Some((s, m)) if s != size || (m - modified).abs() > 1e-3 => {
                     updated += 1;
                     if updated <= SHOWN {
-                        pyegui_core::dlog!("sqlite", "files: ~ {kind} {name} changed ({s} -> {size} bytes) in {parent}");
+                        pyegui_style::dlog!("sqlite", "files: ~ {kind} {name} changed ({s} -> {size} bytes) in {parent}");
                     }
                 }
                 Some(_) => {}
             }
         }
         if added > SHOWN || updated > SHOWN {
-            pyegui_core::dlog!("sqlite", "files: ... only the first {SHOWN} added and the first {SHOWN} updated are listed");
+            pyegui_style::dlog!("sqlite", "files: ... only the first {SHOWN} added and the first {SHOWN} updated are listed");
         }
     }
     for (path, is_dir) in known {
@@ -417,7 +417,7 @@ fn record_folder(db: &mut Connection, folder: &Path, ignore: Option<&crate::inde
             continue;
         }
         removed += 1;
-        pyegui_core::dlog!("sqlite", "files: - {} {path} is gone", if is_dir { "folder" } else { "file" });
+        pyegui_style::dlog!("sqlite", "files: - {} {path} is gone", if is_dir { "folder" } else { "file" });
         let _ = tx.execute("DELETE FROM files WHERE path = ?", params![path]);
         if is_dir {
             // a vanished folder takes what was recorded below it
@@ -426,7 +426,7 @@ fn record_folder(db: &mut Connection, folder: &Path, ignore: Option<&crate::inde
         }
     }
     tx.commit().ok()?;
-    pyegui_core::dlog!(
+    pyegui_style::dlog!(
         "sqlite",
         "folder {parent} recorded: {} entries, {added} new, {updated} changed, {removed} removed",
         rows.len()
@@ -499,14 +499,14 @@ impl TagStore {
         if added == 0 {
             return None;
         }
-        pyegui_core::dlog!("sqlite", "favorites: {text} added");
+        pyegui_style::dlog!("sqlite", "favorites: {text} added");
         self.changed();
         Some(self.db.last_insert_rowid())
     }
 
     pub fn remove_favorite(&mut self, id: i64) {
         let _ = self.db.execute("DELETE FROM favorites WHERE id = ?", params![id]);
-        pyegui_core::dlog!("sqlite", "favorites: #{id} removed");
+        pyegui_style::dlog!("sqlite", "favorites: #{id} removed");
         self.changed();
     }
 
@@ -538,7 +538,7 @@ impl TagStore {
 
     /// A new tag, last among its siblings; returns its id
     pub fn create(&mut self, name: &str, color: &str, parent: Option<i64>) -> Option<i64> {
-        pyegui_core::dlog!("sqlite", "tags: tag {name:?} created (color {color}, parent {parent:?})");
+        pyegui_style::dlog!("sqlite", "tags: tag {name:?} created (color {color}, parent {parent:?})");
         let position = self.next_position(parent);
         self.db
             .execute("INSERT INTO tags (name, color, parent_id, position) VALUES (?, ?, ?, ?)", params![name, color, parent, position])
@@ -705,13 +705,13 @@ impl TagStore {
 
     pub fn tag(&mut self, path: &Path, tag: i64) {
         let _ = self.db.execute("INSERT OR IGNORE INTO items (path, tag_id) VALUES (?, ?)", params![key(path), tag]);
-        pyegui_core::dlog!("sqlite", "items: tag {tag} put on {}", key(path));
+        pyegui_style::dlog!("sqlite", "items: tag {tag} put on {}", key(path));
         self.changed();
     }
 
     pub fn untag(&mut self, path: &Path, tag: i64) {
         let _ = self.db.execute("DELETE FROM items WHERE path = ? AND tag_id = ?", params![key(path), tag]);
-        pyegui_core::dlog!("sqlite", "items: tag {tag} removed from {}", key(path));
+        pyegui_style::dlog!("sqlite", "items: tag {tag} removed from {}", key(path));
         self.changed();
     }
 
@@ -756,7 +756,7 @@ impl TagStore {
 
     /// The item was opened now
     pub fn opened(&mut self, path: &Path) {
-        pyegui_core::dlog!("sqlite", "files: {} opened", key(path));
+        pyegui_style::dlog!("sqlite", "files: {} opened", key(path));
         let _ = self.db.execute(
             "INSERT INTO files (path, last_opened, open_count) VALUES (?, ?, 1) \
              ON CONFLICT(path) DO UPDATE SET last_opened = excluded.last_opened, open_count = open_count + 1",

@@ -6,14 +6,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use eframe::egui::{self, RichText};
-use pyegui_core::markdown::{self, MarkdownOptions, TableFit};
+use pyegui_text::markdown::{self, MarkdownOptions, TableFit};
 #[cfg(feature = "pdf")]
-use pyegui_core::pdf_nav::{Bookmark, Target};
+use pyegui_pdf::pdf_nav::{Bookmark, Target};
 #[cfg(feature = "pdf")]
-use pyegui_core::pdf_view::{self, PdfDocument, PdfView, PdfViewOptions, ThumbnailOptions};
-use pyegui_core::watcher::{lock, Core};
+use pyegui_pdf::pdf_view::{self, PdfDocument, PdfView, PdfViewOptions, ThumbnailOptions};
+use pyegui_files::watcher::{lock, Core};
 
-use pyegui_core::note_view::{self, NoteBodyOptions, OpenRequest};
+use pyegui_notes::note_view::{self, NoteBodyOptions, OpenRequest};
 
 use crate::model::{self, NoteMode, ViewState};
 use crate::notes::NoteEditor;
@@ -96,7 +96,7 @@ impl Source {
 
     /// The errors of the text as a `.vues` reads it: (line, column, message)
     fn validate(&self) -> Vec<(usize, usize, String)> {
-        pyegui_core::vues::validate(&self.text).into_iter().map(|e| (e.line, e.col, e.message)).collect()
+        pyegui_notes::vues::validate(&self.text).into_iter().map(|e| (e.line, e.col, e.message)).collect()
     }
 
     pub(crate) fn dirty(&self) -> bool {
@@ -159,7 +159,7 @@ pub struct Viewer {
     scroll: f32,
     set_scroll: Option<f32>,
     /// the round button of the table of contents of the rendered note
-    toc: pyegui_core::markdown::FloatingToc,
+    toc: pyegui_text::markdown::FloatingToc,
     /// the mode chosen in the topbar, applied at the start of the next frame of the viewer (it belongs to this note)
     pub requested: Option<NoteMode>,
 }

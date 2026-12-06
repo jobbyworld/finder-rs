@@ -15,7 +15,7 @@ use crate::app::FinderApp;
 use crate::model;
 use crate::search::{fold, Kind};
 use crate::tagstore::{default_path, key};
-use pyegui_core::meta::MetaType;
+use pyegui_notes::meta::MetaType;
 
 /// The most rows shown; the query asks for one more to know that there are others
 const LIMIT: usize = 1000;
@@ -390,7 +390,7 @@ fn meta_conditions(f: &IndexFilters, now: f64, conditions: &mut Vec<String>, val
                 match c.ty {
                     MetaType::Number | MetaType::Date => {
                         let n = if c.ty == MetaType::Date {
-                            pyegui_core::date_input::parse_date(text, today).map(|d| d.and_time(chrono::NaiveTime::MIN).and_utc().timestamp() as f64)
+                            pyegui_widgets::date_input::parse_date(text, today).map(|d| d.and_time(chrono::NaiveTime::MIN).and_utc().timestamp() as f64)
                         } else {
                             text.replace(',', ".").parse::<f64>().ok().filter(|n| n.is_finite())
                         };
@@ -519,8 +519,8 @@ fn details(row: &Row) -> String {
 fn tri_combo(ui: &mut egui::Ui, id: &str, value: &mut Tri) {
     egui::ComboBox::from_id_salt(id)
         .selected_text(value.label())
-        .popup_style(pyegui_core::popup_style::modifier(
-            pyegui_core::popup_style::Kind::Dropdown,
+        .popup_style(pyegui_style::popup_style::modifier(
+            pyegui_style::popup_style::Kind::Dropdown,
         ))
         .show_ui(ui, |ui| {
             for t in [Tri::Any, Tri::Yes, Tri::No] {
@@ -562,8 +562,8 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
                 ui.label("Type");
                 egui::ComboBox::from_id_salt("index-kind")
                     .selected_text(f.kind.label())
-                    .popup_style(pyegui_core::popup_style::modifier(
-                        pyegui_core::popup_style::Kind::Dropdown,
+                    .popup_style(pyegui_style::popup_style::modifier(
+                        pyegui_style::popup_style::Kind::Dropdown,
                     ))
                     .show_ui(ui, |ui| {
                         for k in [Kind::All, Kind::Files, Kind::Folders, Kind::Pdf, Kind::Image] {
@@ -584,8 +584,8 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
                 ui.horizontal(|ui| {
                     egui::ComboBox::from_id_salt("index-sort")
                         .selected_text(f.sort.label())
-                        .popup_style(pyegui_core::popup_style::modifier(
-                            pyegui_core::popup_style::Kind::Dropdown,
+                        .popup_style(pyegui_style::popup_style::modifier(
+                            pyegui_style::popup_style::Kind::Dropdown,
                         ))
                         .show_ui(ui, |ui| {
                             for s in [Sort::Name, Sort::Size, Sort::Modified, Sort::Pages] {
@@ -659,8 +659,8 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
                     ui.label(RichText::new(&def.name).strong());
                     egui::ComboBox::from_id_salt(("index-meta-op", i))
                         .selected_text(c.op.label(c.ty))
-                        .popup_style(pyegui_core::popup_style::modifier(
-                            pyegui_core::popup_style::Kind::Dropdown,
+                        .popup_style(pyegui_style::popup_style::modifier(
+                            pyegui_style::popup_style::Kind::Dropdown,
                         ))
                         .show_ui(ui, |ui| {
                             for op in MetaOp::for_type(c.ty) {
@@ -672,8 +672,8 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
                             let shown = c.text.parse::<i64>().ok().and_then(|id| def.config.label_of(id)).unwrap_or("…").to_owned();
                             egui::ComboBox::from_id_salt(("index-meta-option", i))
                                 .selected_text(shown)
-                                .popup_style(pyegui_core::popup_style::modifier(
-                                    pyegui_core::popup_style::Kind::Dropdown,
+                                .popup_style(pyegui_style::popup_style::modifier(
+                                    pyegui_style::popup_style::Kind::Dropdown,
                                 ))
                                 .show_ui(ui, |ui| {
                                     for o in &def.config.options {
@@ -688,7 +688,7 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
                             }
                         }
                     }
-                    if pyegui_core::icons::close_button(ui).on_hover_text("Retirer ce critère").clicked() {
+                    if pyegui_widgets::icons::close_button(ui).on_hover_text("Retirer ce critère").clicked() {
                         remove = Some(i);
                     }
                 });
@@ -697,7 +697,7 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
                 f.meta.remove(i);
             }
             egui::containers::menu::MenuButton::new("+ Ajouter un critère")
-                .config(pyegui_core::style::menu_config())
+                .config(pyegui_style::style::menu_config())
                 .ui(ui, |ui| {
                     for d in &searchable {
                         if ui.button(&d.name).clicked() {

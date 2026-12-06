@@ -1,4 +1,4 @@
-//! A `.vues` file in the viewer: the view of the core (`pyegui_core::vues_view`), the query of the file on `tags.db`
+//! A `.vues` file in the viewer: the view of the core (`pyegui_notes::vues_view`), the query of the file on `tags.db`
 //! and what the person changed in the views.
 //!
 //! * The query: `vues_query::compile` gives the SQL, run on the connection of the store (read), the rows get their meta
@@ -14,12 +14,12 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, RichText};
-use pyegui_core::meta::{MetaDef, MetaType};
-use pyegui_core::note_view::OpenRequest;
-use pyegui_core::vues::{self, Vues};
-use pyegui_core::vues_query::{self, compile, Ctx, Evaluator, Param, RowData, TagNode};
-use pyegui_core::vues_table::VuesTexts;
-use pyegui_core::vues_view::{vues_view, VuesMode, VuesViewInput, VuesViewState};
+use pyegui_notes::meta::{MetaDef, MetaType};
+use pyegui_notes::note_view::OpenRequest;
+use pyegui_notes::vues::{self, Vues};
+use pyegui_notes::vues_query::{self, compile, Ctx, Evaluator, Param, RowData, TagNode};
+use pyegui_notes::vues_table::VuesTexts;
+use pyegui_notes::vues_view::{vues_view, VuesMode, VuesViewInput, VuesViewState};
 use rusqlite::types::Value;
 
 use crate::model::NoteMode;
@@ -294,11 +294,11 @@ fn run(store: &TagStore, q: &vues_query::Query, ctx: &Ctx) -> Result<Vec<RowData
         let above = ancestors(&row.path, ctx.sep);
         for d in ctx.defs {
             if d.ty == MetaType::Formula {
-                row.metas.push((d.name.clone(), pyegui_core::base_expr::V::Str(row.name.clone())));
+                row.metas.push((d.name.clone(), pyegui_notes::base_expr::V::Str(row.name.clone())));
                 continue;
             }
             let found = above.iter().find_map(|a| values.get(*a).and_then(|v| v.iter().find(|(id, _)| *id == d.id)).map(|(_, t)| t));
-            row.metas.push((d.name.clone(), found.map_or(pyegui_core::base_expr::V::Null, |t| vues_query::meta_value(d, t))));
+            row.metas.push((d.name.clone(), found.map_or(pyegui_notes::base_expr::V::Null, |t| vues_query::meta_value(d, t))));
         }
         row.own_tags = items.get(&row.path).into_iter().flatten().filter_map(|i| tag_paths.get(i).cloned()).collect();
         let mut all: Vec<String> = vec![];
@@ -498,7 +498,7 @@ mod tests {
         assert_eq!(names, ["a.pdf", "b.txt"]);
         let row = built.rows.iter().find(|r| r.name == "b.txt").unwrap();
         // the value and the tag of the folder above are inherited
-        assert!(row.metas.iter().any(|(n, v)| n == "Statut" && !matches!(v, pyegui_core::base_expr::V::Null)), "{:?}", row.metas);
+        assert!(row.metas.iter().any(|(n, v)| n == "Statut" && !matches!(v, pyegui_notes::base_expr::V::Null)), "{:?}", row.metas);
         assert_eq!(row.tags, ["Client"]);
         assert!(row.own_tags.is_empty());
         assert!(built.rows.iter().find(|r| r.name == "a.pdf").unwrap().tags.is_empty());

@@ -6,13 +6,13 @@ use std::path::PathBuf;
 
 use chrono::DateTime;
 use eframe::egui::{self, Color32, RichText};
-use pyegui_core::columns::Value;
-use pyegui_core::meta::{resolve_with, rule_value, RuleSet, eval_formula, file_var, decode_ids, encode_ids, resolved_column_value, resolved_text, ListMode, MetaDef, MetaType, Resolved};
+use pyegui_widgets::columns::Value;
+use pyegui_notes::meta::{resolve_with, rule_value, RuleSet, eval_formula, file_var, decode_ids, encode_ids, resolved_column_value, resolved_text, ListMode, MetaDef, MetaType, Resolved};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use pyegui_core::settings::{settings_window, SettingsEvent, SettingsItem, SettingsOptions, SettingsState};
-use pyegui_core::property_set::{Change, Kind, PropOption, Property, PropertySetOptions};
+use pyegui_style::settings::{settings_window, SettingsEvent, SettingsItem, SettingsOptions, SettingsState};
+use pyegui_notes::property_set::{Change, Kind, PropOption, Property, PropertySetOptions};
 
 use crate::app::FinderApp;
 use crate::glyphs;
@@ -27,7 +27,7 @@ pub struct MetaUi {
     /// the item whose values the pane shows, and the text being typed for each property
     path: Option<PathBuf>,
     /// the look of the property set: by group or by name, the groups folded, the filter
-    set: pyegui_core::property_set::PropertySetState,
+    set: pyegui_notes::property_set::PropertySetState,
 }
 
 #[derive(Default)]
@@ -158,14 +158,14 @@ pub fn column_key(def: &MetaDef) -> String {
 }
 
 /// The columns of the properties: a title (the name of the property) and how a row fills it
-pub fn extras<'a>(app: &'a FinderApp, reserved: &[&str]) -> Vec<pyegui_core::files::Extra<'a>> {
+pub fn extras<'a>(app: &'a FinderApp, reserved: &[&str]) -> Vec<pyegui_files::files::Extra<'a>> {
     let defs = app.meta_defs();
     defs.iter()
         .map(|d| {
             let title = if reserved.contains(&d.name.as_str()) { format!("{} (propriété)", d.name) } else { d.name.clone() };
             let (for_cell, for_value) = (d.clone(), d.clone());
             if d.ty == MetaType::Formula {
-                return pyegui_core::files::Extra {
+                return pyegui_files::files::Extra {
                     title,
                     icon: Some(crate::glyphs::column_icon(crate::glyphs::PROPERTY)),
                     width: 160.0,
@@ -179,7 +179,7 @@ pub fn extras<'a>(app: &'a FinderApp, reserved: &[&str]) -> Vec<pyegui_core::fil
                     })),
                 };
             }
-            pyegui_core::files::Extra {
+            pyegui_files::files::Extra {
                 title,
                 icon: Some(crate::glyphs::column_icon(crate::glyphs::PROPERTY)),
                 width: 130.0,
@@ -279,7 +279,7 @@ fn edit_cell(ui: &mut egui::Ui, app: &FinderApp, def: &MetaDef, path: &std::path
             let response = ui.add(egui::TextEdit::singleline(&mut buffer).frame(egui::Frame::NONE).hint_text(RichText::new(hint).italics()).desired_width(f32::INFINITY));
             if def.ty == MetaType::Date {
                 // the calendar of the type under the cell, opened by a click in it: a day chosen is written at once
-                use pyegui_core::date_pick::{date_picker_at, parse_label, DatePickOptions, DateTimeRange};
+                use pyegui_widgets::date_pick::{date_picker_at, parse_label, DatePickOptions, DateTimeRange};
                 let o = DatePickOptions { range: def.config.range, time: def.config.time };
                 let state_id = id.with("calendar");
                 let mut open: Option<DateTimeRange> = ui.data(|d| d.get_temp(state_id));
@@ -340,7 +340,7 @@ fn choice_cell(ui: &mut egui::Ui, app: &FinderApp, def: &MetaDef, path: &std::pa
     };
     {
         // the editor of the properties pane: a combo box with a check box (or a round, for one choice) per option
-        use pyegui_core::property_set::{choice_combo, ChoiceChange, ChoiceSpec, PropOption};
+        use pyegui_notes::property_set::{choice_combo, ChoiceChange, ChoiceSpec, PropOption};
         let options: Vec<PropOption> = def.config.options.iter().map(|o| PropOption { id: o.id.to_string(), label: o.label.clone(), color: (!o.color.is_empty()).then(|| parse_color(&o.color)) }).collect();
         let selected: Vec<String> = shown.iter().map(|i| i.to_string()).collect();
         let salt = egui::Id::unique(("meta-multi-cell", def.id, path));
@@ -364,7 +364,7 @@ fn choice_cell(ui: &mut egui::Ui, app: &FinderApp, def: &MetaDef, path: &std::pa
 /// The text a value is edited as
 fn editable(def: &MetaDef, stored: &str) -> String {
     match def.ty {
-        MetaType::Date => pyegui_core::meta::date_label(def, stored),
+        MetaType::Date => pyegui_notes::meta::date_label(def, stored),
         _ => stored.to_owned(),
     }
 }
@@ -386,7 +386,7 @@ fn parse_typed(def: &MetaDef, text: &str) -> Typed {
             Ok(n) if n.is_finite() => Typed::Value(n.to_string()),
             _ => Typed::Invalid,
         },
-        MetaType::Date => match pyegui_core::meta::parse_input(&mut def.clone(), t, chrono::Local::now().date_naive()) {
+        MetaType::Date => match pyegui_notes::meta::parse_input(&mut def.clone(), t, chrono::Local::now().date_naive()) {
             Some(stored) => Typed::Value(stored),
             None => Typed::Invalid,
         },
@@ -428,7 +428,7 @@ fn property_of(app: &FinderApp, def: &MetaDef, resolved: &Resolved, stored: Opti
     let mut p = Property::new(&def.id.to_string(), &def.name, kind);
     p.group = def.config.group.clone();
     p.description = def.description.clone();
-    p.date = pyegui_core::date_pick::DatePickOptions { range: def.config.range, time: def.config.time };
+    p.date = pyegui_widgets::date_pick::DatePickOptions { range: def.config.range, time: def.config.time };
     p.hint = match def.ty {
         MetaType::Date => "jj/mm/aaaa, demain, 12 mars…".into(),
         MetaType::Number => "nombre".into(),
@@ -507,7 +507,7 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
     options.clear_tip = "Effacer la valeur".into();
     options.add_hint = "Ajouter une option".into();
     options.empty_text = "Aucune propriété".into();
-    let changes = pyegui_core::property_set::property_set(ui, &mut app.meta.set, &rows, &options);
+    let changes = pyegui_notes::property_set::property_set(ui, &mut app.meta.set, &rows, &options);
     let mut acts: Vec<Act> = vec![];
     for change in changes {
         let def_of = |id: &str| id.parse::<i64>().ok().and_then(|id| defs.iter().find(|d| d.id == id));
@@ -734,7 +734,7 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
                         }
                         if !armed && labels.len() > 1 {
                             egui::containers::menu::MenuButton::new("Fusionner dans…")
-                                .config(pyegui_core::style::menu_config())
+                                .config(pyegui_style::style::menu_config())
                                 .ui(ui, |ui| {
                                     for (other, name) in &labels {
                                         if other != id && ui.button(name).clicked() {
@@ -881,8 +881,8 @@ fn new_property_form(ui: &mut egui::Ui, manager: &mut Manager, store: &mut crate
         egui::ComboBox::from_id_salt("meta-new-type")
             .selected_text(MetaType::ALL[manager.new_type].label())
             .width(field_w)
-            .popup_style(pyegui_core::popup_style::modifier(
-                pyegui_core::popup_style::Kind::Dropdown,
+            .popup_style(pyegui_style::popup_style::modifier(
+                pyegui_style::popup_style::Kind::Dropdown,
             ))
             .show_ui(ui, |ui| {
                 for (i, ty) in MetaType::ALL.iter().enumerate() {
@@ -946,7 +946,7 @@ impl RulesUi {
 const RULES_HELP: &str = "Sous un dossier, chaque niveau de sous-dossiers remplit une propriété : {project}/{entreprise}/{chapter}. Les valeurs se mettent sur les dossiers (leur contenu en hérite) à la fin d'une indexation ou avec « Appliquer ». Une valeur tapée à la main n'est jamais remplacée. * ignore un niveau ; un nom de dossier fixe (00 - DOE Livrés) ne s'applique qu'à ce dossier ; {nom!a|b} refuse les dossiers a et b ; [Statut=Terminé] après un niveau donne cette valeur à son dossier.";
 
 fn rule_check(ui: &mut egui::Ui, pattern: &str, names: &[String]) {
-    match pyegui_core::meta::Pattern::parse(pattern) {
+    match pyegui_notes::meta::Pattern::parse(pattern) {
         None => {
             ui.colored_label(crate::app::ERROR_COLOR, "Aucun {nom} dans le motif");
         }
@@ -1031,7 +1031,7 @@ pub fn rules_modal(app: &mut FinderApp, ctx: &egui::Context) {
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    let ok = !ui_state.root.trim().is_empty() && pyegui_core::meta::Pattern::parse(&ui_state.pattern).is_some();
+                    let ok = !ui_state.root.trim().is_empty() && pyegui_notes::meta::Pattern::parse(&ui_state.pattern).is_some();
                     if ui.add_enabled(ok, egui::Button::new("Ajouter").min_size(egui::vec2(88.0, 26.0))).clicked() {
                         add = true;
                     }

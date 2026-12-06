@@ -19,9 +19,9 @@
 //! From Rust:
 //!
 //! ```ignore
-//! let sheet = pyegui_core::sheet::StyleSheet::load("assets/style_sheets/finder.json")?;
-//! pyegui_core::sheet::apply_sheet(ctx, &sheet);
-//! let edge = pyegui_core::sheet::app_value(&sheet, ctx.theme() == egui::Theme::Dark, "edge");
+//! let sheet = pyegui_shell::sheet::StyleSheet::load("assets/style_sheets/finder.json")?;
+//! pyegui_shell::sheet::apply_sheet(ctx, &sheet);
+//! let edge = pyegui_shell::sheet::app_value(&sheet, ctx.theme() == egui::Theme::Dark, "edge");
 //! ```
 
 use std::path::Path;
@@ -948,7 +948,7 @@ pub fn resize_strokes(region: &str, dark: bool) -> Option<ResizeStrokes> {
 /// keeps the strokes of the theme. Without a token it is `panel.show(ui, add_contents)`.
 ///
 /// ```ignore
-/// pyegui_core::sheet::show_panel(ui, egui::Panel::left("sidebar"), "sidebar", |ui| { ui.label("...") });
+/// pyegui_shell::sheet::show_panel(ui, egui::Panel::left("sidebar"), "sidebar", |ui| { ui.label("...") });
 /// ```
 pub fn show_panel<R>(
     ui: &mut egui::Ui,

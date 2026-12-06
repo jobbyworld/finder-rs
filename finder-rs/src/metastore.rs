@@ -1,10 +1,10 @@
 //! The meta properties in the base: their definitions (`meta_defs`) and the values put on files and folders
-//! (`meta_values`). What a value means is in `pyegui_core::meta`.
+//! (`meta_values`). What a value means is in `pyegui_notes::meta`.
 
 use std::collections::HashMap;
 use std::path::Path;
 
-use pyegui_core::meta::{decode_ids, encode_ids, parse_input, Config, MetaDef, MetaType, Pattern};
+use pyegui_notes::meta::{decode_ids, encode_ids, parse_input, Config, MetaDef, MetaType, Pattern};
 use rusqlite::{params, OptionalExtension};
 
 use crate::tagstore::{key, TagStore};
@@ -193,7 +193,7 @@ impl TagStore {
     }
 
     /// The enabled rules with a valid pattern, the most precise first: what `rule_value` reads
-    pub fn ordered_rules(&self) -> pyegui_core::meta::RuleSet {
+    pub fn ordered_rules(&self) -> pyegui_notes::meta::RuleSet {
         let rules = self.meta_rules();
         Self::by_precision(&rules).into_iter().filter(|r| r.enabled).filter_map(|r| Some((r.root.clone(), Pattern::parse(&r.pattern)?))).collect()
     }
@@ -351,7 +351,7 @@ mod tests {
 
     #[test]
     fn all_the_values_of_a_property_resolve_through_the_folders() {
-        use pyegui_core::meta::{resolve, Resolved};
+        use pyegui_notes::meta::{resolve, Resolved};
         let mut s = store();
         let def = s.create_meta("Client", MetaType::Text).unwrap();
         s.set_meta_value(Path::new("/tmp/p"), def, Some("ACME"));
@@ -368,7 +368,7 @@ mod tests {
         let mut s = store();
         let project = s.create_meta("Project", MetaType::Choice).unwrap();
         let mut d = s.meta_def(project).unwrap();
-        d.config.mode = pyegui_core::meta::ListMode::Open;
+        d.config.mode = pyegui_notes::meta::ListMode::Open;
         s.update_meta(&d);
         let year = s.create_meta("Year", MetaType::Number).unwrap();
         for (path, dir) in [("/data/Alpha", true), ("/data/Alpha/2024", true), ("/data/Alpha/2024/f.txt", false), ("/data/Beta", true), ("/data/Beta/xx", true), ("/other/Gamma", true)] {
@@ -380,7 +380,7 @@ mod tests {
         let (written, unknown) = s.apply_meta_rules();
         assert!(unknown.is_empty());
         assert_eq!(written, 2, "Alpha and Alpha/2024; Beta is typed and Beta/xx is not a number");
-        let label = |p: &str| s.meta_value(Path::new(p), project).and_then(|v| pyegui_core::meta::decode_ids(&v).first().copied()).and_then(|id| s.meta_def(project).unwrap().config.label_of(id).map(str::to_owned));
+        let label = |p: &str| s.meta_value(Path::new(p), project).and_then(|v| pyegui_notes::meta::decode_ids(&v).first().copied()).and_then(|id| s.meta_def(project).unwrap().config.label_of(id).map(str::to_owned));
         assert_eq!(label("/data/Alpha").as_deref(), Some("Alpha"));
         assert_eq!(s.meta_value(Path::new("/data/Alpha/2024"), year).as_deref(), Some("2024"));
         assert_eq!(s.meta_value(Path::new("/other/Gamma"), project), None, "outside the root");
@@ -411,7 +411,7 @@ mod tests {
         s.create_meta("Repo", MetaType::Text).unwrap();
         let privacy = s.create_meta("privacy", MetaType::Choice).unwrap();
         let mut d = s.meta_def(privacy).unwrap();
-        d.config.mode = pyegui_core::meta::ListMode::Open;
+        d.config.mode = pyegui_notes::meta::ListMode::Open;
         let (perso, pro) = (d.config.add_option("perso").unwrap(), d.config.add_option("pro").unwrap());
         s.update_meta(&d);
         for (path, dir) in [("/V", true), ("/V/Github", true), ("/V/Github/a", true), ("/V/Github/a/x", false), ("/V/Github-pro", true), ("/V/Github-pro/b", true)] {
