@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::actions::{self, ACTIONS};
 use crate::app::FinderApp;
 use finder_widgets::dock_draw::{corner_mesh, dedup, minus, pane_outline, snap};
+use finder_widgets::tab_style::{TabArgs, TabState, TabStyle};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Pane {
@@ -303,7 +304,7 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
         }
         w.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
         w.inactive.bg_fill = egui::Color32::TRANSPARENT;
-        let look = finder_widgets::tabs::look(ui.visuals(), false, self.tab_set(ui.visuals()));
+        let look = TabStyle::resolve(&Self::tab_args(ui).given(self.tab_set(ui.visuals())));
         let w = &mut ui.visuals_mut().widgets;
         if let Some(fill) = look.arrow_hovered_fill {
             w.hovered.weak_bg_fill = fill;
@@ -333,7 +334,9 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
         use egui::Sense;
         use finder_widgets::tab_paint;
         let text = self.tab_title_for_tile(tiles, tile_id);
-        let look = self.tab_look(ui.visuals(), tiles, tile_id, state);
+        // the size of the tab does not depend on the state; the mouse is known once the tab is allocated
+        let at_rest = TabState { active: state.active, closable: state.closable, dragging: state.is_being_dragged, ..Default::default() };
+        let look = self.tab_style(ui, tiles, tile_id, at_rest);
         let mut font_id = egui::TextStyle::Small.resolve(ui.style());
         if let Some(size) = look.font_size {
             font_id.size = size;
@@ -359,12 +362,12 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
                     crate::glyphs::image(icon, size, color).paint_at(ui, spot);
                 }
             };
+            let style = self.tab_style(ui, tiles, tile_id, TabState { hovered: response.hovered(), ..at_rest });
             let painted = tab_paint::paint_tab(
                 ui,
                 &tab_paint::TabPaint {
                     rect,
-                    look: &look,
-                    state: tab_paint::TabState { active: state.active, hovered: response.hovered(), dragging: state.is_being_dragged, closable: state.closable },
+                    style: &style,
                     galley,
                     icon: icon.is_some().then_some(&paint_icon as &dyn Fn(&egui::Ui, egui::Rect, egui::Color32)),
                     x_margin,
@@ -476,15 +479,15 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
 }
 
 impl Behavior<'_> {
-    /// What the app gives to the look of its tabs: the `Joined` outline, the sheet of the dock for the active tab,
-    /// the outlines and the spacings of the app. The rest (the hover, the inactive tabs, the texts, the radius, the
-    /// gap above the tabs, the icon) comes from the tokens of the sheet, else from the defaults of `Joined`.
+    /// What the app gives to the look of its tabs: the sheet of the dock for the active tab, the outlines and the
+    /// spacings of the app. The `Joined` outline is the class `tab_style::JOINED`, given by [`Behavior::tab_args`]; the
+    /// rest (the hover, the inactive tabs, the texts, the radius, the gap above the tabs, the icon) comes from the
+    /// tokens of the sheet, else from the defaults of `Joined`.
     fn tab_set(&self, visuals: &egui::Visuals) -> finder_widgets::tabs::TabSet {
         let tokens = tab_tokens(visuals);
         let (active_width, active_color) = self.app.outline(visuals, true);
         let (width, color) = self.app.outline(visuals, false);
         finder_widgets::tabs::TabSet {
-            outline: Some(tokens.outline.unwrap_or(finder_widgets::tabs::TabOutline::Joined)),
             active_fill: Some(tokens.active_fill.unwrap_or_else(|| sheet(visuals))),
             active_stroke: Some(egui::Stroke::new(active_width, active_color)),
             inactive_stroke: Some(egui::Stroke::new(width, color)),
@@ -494,11 +497,20 @@ impl Behavior<'_> {
         }
     }
 
-    fn tab_look(&self, visuals: &egui::Visuals, tiles: &Tiles<Pane>, tile_id: TileId, _state: &egui_tiles::TabState) -> finder_widgets::tabs::TabLook {
+    /// The classes of the tabs of the dock: the ones of `ui` and `JOINED` (the tabs are joined to their pane, unless
+    /// `tabs.outline` says otherwise). They are given here and not put on the ui of the dock: `egui_tiles` makes a new
+    /// root `Ui` for each tile, so the classes of the ui above it do not reach the tabs.
+    fn tab_args(ui: &egui::Ui) -> TabArgs<'_> {
+        TabArgs::in_ui(ui).class(finder_widgets::tab_style::JOINED)
+    }
+
+    /// The style of the tab of `tile_id` in `state`
+    fn tab_style(&self, ui: &egui::Ui, tiles: &Tiles<Pane>, tile_id: TileId, state: TabState) -> TabStyle {
+        let visuals = ui.visuals();
         let mut set = self.tab_set(visuals);
         // the active tab is the sheet of its pane (the files have their own), unless `tabs.active_fill` says otherwise
         set.active_fill = Some(tab_tokens(visuals).active_fill.unwrap_or_else(|| pane_sheet(visuals, tiles, tile_id)));
-        finder_widgets::tabs::look(visuals, false, set)
+        TabStyle::resolve(&Self::tab_args(ui).given(set).state(state))
     }
 
     fn pane_content(&mut self, ui: &mut egui::Ui, pane: &mut Pane) -> UiResponse {

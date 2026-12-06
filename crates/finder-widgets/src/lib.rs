@@ -16,6 +16,7 @@ pub mod kanban;
 pub mod section;
 pub mod segmented;
 pub mod tab_paint;
+pub mod tab_style;
 pub mod table;
 pub mod tabs;
 pub mod view_input;
