@@ -30,7 +30,7 @@ fn name_font(style: &egui::Style) -> FontId {
 
 /// What the system gives to the views for the drag and drop with the Finder: the pointer while
 /// files are dragged over the window, and the start of a drag of files out of it. The application
-/// gives them once (the Python extension does, the Rust ones may); without them a view just does
+/// gives them once (the app may); without them a view just does
 /// not take part in the drag and drop of the system
 #[derive(Clone, Copy)]
 pub struct NativeDnd {
@@ -208,7 +208,7 @@ fn truncated_name(ui: &egui::Ui, text: &str, width: f32, color: Option<Color32>)
     )
 }
 
-/// The context menus to open after the view is drawn, once the Python object is free again: the
+/// The context menus to open after the view is drawn, once the view is free again: the
 /// function may read or change the view
 pub type Menus = Vec<(Response, Vec<String>)>;
 
@@ -281,7 +281,7 @@ impl SortBy {
     }
 }
 
-/// A column of the list or of the tree: one of the columns of the view, or one drawn by Python
+/// A column of the list or of the tree: one of the columns of the view, or one drawn by the app
 /// (its index in the extra columns)
 #[derive(Clone, Copy, PartialEq)]
 pub enum Column {
@@ -305,7 +305,7 @@ impl Column {
         }
     }
 
-    /// Sorts and filters: a column of Python needs a value function
+    /// Sorts and filters: a column of the app needs a value function
     pub fn has_value(self, hooks: &Hooks<'_>) -> bool {
         match self {
             Column::Sort(_) => true,
@@ -321,7 +321,7 @@ impl Column {
     }
 }
 
-/// The values of the columns of Python, kept for a second: the functions are not called at every
+/// The values of the columns of the app, kept for a second: the functions are not called at every
 /// frame for every item
 #[derive(Default)]
 pub struct Values {
@@ -338,7 +338,7 @@ impl Values {
     }
 }
 
-/// The value of an item in a column. An error of a Python function is printed and gives no value
+/// The value of an item in a column. An error of a function of the app is printed and gives no value
 pub fn value_of(e: &Entry, column: Column, hooks: &Hooks<'_>, values: &mut Values) -> Value {
     match column {
         Column::Sort(SortBy::Name) => Value::Text(e.name.clone()),
@@ -459,7 +459,7 @@ pub struct FolderView {
     pub dirs_first: bool,
     /// width, order, sort and filters of the columns
     pub columns: ColumnsState,
-    /// values of the columns of Python
+    /// values of the columns of the app
     pub values: Values,
     /// the items of the folder at the last frame, before the filters (for the choices of a filter)
     pub listing: Arc<Vec<Entry>>,
@@ -932,7 +932,7 @@ pub fn paint_list_row(
         let column = match column {
             Column::Sort(sort) => *sort,
             Column::Extra(k) => {
-                // drawn by Python in a ui of the size of the cell
+                // drawn by the app in a ui of the size of the cell
                 let mut cell_ui = ui.new_child(
                     egui::UiBuilder::new()
                         .max_rect(cell.shrink2(vec2(8.0, 0.0)))
@@ -1175,7 +1175,7 @@ pub fn draw_folder_in(
                     menus.push((response.clone(), paths));
                 }
                 // a hidden item (a name with a dot, a hidden flag) is drawn faded: its icon, its name
-                // and the columns of Python, not the background of its row
+                // and the columns of the app, not the background of its row
                 let opacity = ui.opacity();
                 match &shape {
                     Shape::List { .. } => {
@@ -1291,16 +1291,16 @@ pub struct TreeState {
     pub dirs_first: bool,
     /// width, order, sort and filters of the columns
     pub columns: ColumnsState,
-    /// values of the columns of Python
+    /// values of the columns of the app
     pub values: Values,
     /// the items shown at the last frame, for the choices of a filter (only kept when a column has some)
     pub listing: Arc<Vec<Entry>>,
     /// taken out while the tree is drawn, so the context menu can read the view
     pub state: TreeViewState<String>,
-    /// what Python reads, also while the tree is drawn
+    /// what the app reads, also while the tree is drawn
     pub selected: Vec<String>,
     pub open: HashSet<String>,
-    /// what Python asked for, given to the state at the next frame
+    /// what the app asked for, given to the state at the next frame
     pub pending_selected: Option<Vec<String>>,
     pub pending_open: Vec<(String, bool)>,
     /// the rows shown at the last frame, in their order (the items of the open folders included)
@@ -1356,7 +1356,7 @@ pub fn tree_children(
 }
 
 /// The nodes sorted and filtered by the columns, the folders inside too. `top` is the level of the
-/// first nodes: sorted unless the items were given by the Python code
+/// first nodes: sorted unless the items were given by the app
 pub fn arrange_nodes(nodes: Vec<Node>, rules: &Rules, hooks: &Hooks<'_>, values: &mut Values, sort_top: bool) -> Vec<Node> {
     let mut nodes = arrange(nodes, |n| &n.entry, rules, hooks, values, false, sort_top);
     for node in &mut nodes {
@@ -1377,7 +1377,7 @@ pub fn collect_entries(nodes: &[Node], into: &mut Vec<Entry>) {
 }
 
 /// The columns at the right end of the rows of the tree, in the order of the user: the columns of
-/// Python, then the ones of the view that were asked for
+/// the app, then the ones of the view that were asked for
 pub fn tree_columns(state: &ColumnsState, hooks: &Hooks<'_>, builtin: &[SortBy]) -> Vec<(Column, f32)> {
     let wanted: Vec<Column> =
         (0..hooks.extras.len()).map(Column::Extra).chain(builtin.iter().map(|s| Column::Sort(*s))).collect();
@@ -1415,7 +1415,7 @@ pub fn tree_node(
     Node { entry, id, badges: vec![], children }
 }
 
-/// The badges of the nodes, asked to Python once the view is free again
+/// The badges of the nodes, asked to the app once the view is free again
 pub fn fill_badges(nodes: &mut [Node], hooks: &Hooks<'_>) {
     for node in nodes {
         node.badges = hooks.badges(&node.entry.path);
@@ -1819,7 +1819,7 @@ pub fn draw_tree(
         }
         (state, nodes, v.multi_select, v.show_root, v.activatable_dirs, v.scroll_to.take(), rules, given)
     };
-    // the folders are read and free: the functions of Python of the columns can run. The choices of a
+    // the folders are read and free: the functions of the columns of the app can run. The choices of a
     // filter are the ones of what is loaded, before the filters (none kept still leaves them all to pick)
     let all_entries = if columns.iter().any(|(c, _)| c.data_type(hooks) == DataType::Choice) {
         let mut all = vec![];
@@ -2186,7 +2186,7 @@ pub fn draw_tree_grid(
         let wanted: Vec<Column> = (0..hooks.extras.len()).map(Column::Extra).chain(builtin.iter().map(|s| Column::Sort(*s))).collect();
         set_catalog(&mut view.borrow_mut().columns, &wanted, headers, hooks);
     }
-    // the columns after the name, all of them (the grid hides the ones the user hid), in the order of Python then of the view
+    // the columns after the name, all of them (the grid hides the ones the user hid), in the order of the app then of the view
     let all: Vec<(Column, f32)> = (0..hooks.extras.len())
         .map(Column::Extra)
         .chain(builtin.iter().map(|s| Column::Sort(*s)))

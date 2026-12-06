@@ -1,5 +1,5 @@
 //! Native effects behind a window: backdrops (mica, acrylic, vibrancy, liquid glass), the blur of
-//! the window server and the corners of the window. Shared by the Python extension and the Rust apps.
+//! the window server and the corners of the window.
 
 /// Applies a native blur effect behind the window
 pub fn apply_backdrop(

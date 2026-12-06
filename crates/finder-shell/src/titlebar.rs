@@ -1,6 +1,6 @@
-//! A title bar drawn by the app, without Python: the three buttons of the window at the left (close,
+//! A title bar drawn by the app: the three buttons of the window at the left (close,
 //! minimize, maximize) like macOS, and the resize of a window without a title bar of the system by its
-//! edges. Shared by the Python extension (`custom_titlebar=True`) and the Rust Finder.
+//! edges.
 
 use egui::{Color32, Sense, ViewportCommand};
 

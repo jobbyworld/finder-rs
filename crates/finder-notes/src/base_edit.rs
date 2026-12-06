@@ -1001,7 +1001,7 @@ mod tests {
         assert_eq!(r, ["      - status"]);
         assert_eq!(a, ["      - n", "      - formula.double"]);
         let o = check(SAMPLE, BaseEdit::SetSort { view: 0, sort: vec![key("status", false), key("n", true)] });
-        let (r, a) = diff(SAMPLE, &o);
+        let (_, a) = diff(SAMPLE, &o);
         assert!(a.iter().any(|l| l.contains("status")) && o.contains("showScheduled: true") && o.contains("calendarView: {a: 1}") && o.contains("# between"));
         let o = check(SAMPLE, BaseEdit::SetSort { view: 0, sort: vec![] });
         assert!(!o.contains("direction: DESC") && o.contains("limit: 5"));
@@ -1131,8 +1131,8 @@ mod tests {
     /// Every edit kind on every view of every real base (strings only: the files are never written)
     #[test]
     fn every_edit_on_the_real_bases_changes_only_what_it_should() {
-        // a vault with bases, given by the variable PYEGUI_TEST_VAULT (the test is skipped without it)
-        let Ok(vault) = std::env::var("PYEGUI_TEST_VAULT") else { return };
+        // a vault with bases, given by the variable FINDER_TEST_VAULT (the test is skipped without it)
+        let Ok(vault) = std::env::var("FINDER_TEST_VAULT") else { return };
         let dir = std::path::Path::new(&vault).join("TaskNotes").join("Views");
         let Ok(read) = std::fs::read_dir(dir) else { return };
         let mut count = 0;

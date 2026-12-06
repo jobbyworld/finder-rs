@@ -114,27 +114,6 @@ impl Drop for Session {
 ///     font (str): path of a monospace font file (.ttf, .otf) to draw with instead of the one of
 ///         egui, e.g. a Nerd Font for the icons of a prompt; take its "Mono" variant, whose icons
 ///         are one cell wide. The characters it does not have come from the font of egui
-///
-/// Usage::
-///
-///     term = Terminal(cwd="/tmp")
-///     python = Terminal(shell="python3", args=["-q"])
-///     nerd = Terminal(font=str(Path.home() / "Library/Fonts/HackNerdFontMono-Regular.ttf"))
-///
-///     # colors that follow the theme of the app
-///     term = Terminal(
-///         light=dict(background="#fafafa", foreground="#383a42"),
-///         dark=dict(background="#282c34", foreground="#abb2bf", cursor="#528bff"),
-///     )
-///
-///     def update_func(ctx):
-///         terminal(term)
-///
-///     # in a dock
-///     dock = Dock(DockContainer("vertical", [
-///         DockPane("Editor", editor),
-///         DockPane("Terminal", lambda: terminal(term)),
-///     ]))
 pub struct Terminal {
     pub cwd: Option<PathBuf>,
     pub shell: Option<String>,
@@ -606,25 +585,6 @@ impl TerminalOptions {
 ///         the one of the theme) and the colored cells are drawn with this opacity, so the sheet
 ///         or the backdrop of the window shows through; the text stays opaque. Opaque by default
 ///         when a background is given, transparent when not
-///
-/// Example::
-///
-///     term = Terminal()
-///     dock = Dock(DockContainer("vertical", [
-///         DockPane("Notes", lambda: label("...")),
-///         DockPane("Terminal", lambda: terminal(term)),
-///     ]))
-///
-///     def update_func(ctx):
-///         if button_clicked("List the files"):
-///             term.run("ls -l")
-///         dock_area(dock)
-///
-///     # a dark terminal whatever the theme
-///     terminal(term, background="#1e1e1e", foreground="#d4d4d4")
-///
-///     # the same, translucent
-///     terminal(term, background="#1e1e1e", opacity=0.6)
 pub fn show(ui: &mut egui::Ui, term: &mut Terminal, look: TerminalOptions) -> Result<(), String> {
     // the colors of the theme shown, those of the call first
     let scheme = if ui.visuals().dark_mode { term.dark.clone() } else { term.light.clone() };

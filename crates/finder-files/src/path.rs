@@ -1,6 +1,5 @@
 //! Widgets that show where a path is: `breadcrumb` (the folders from the root, the ancestors
 //! shortened when room is missing) and `combo` (the name of the folder, a menu of its ancestors).
-//! Shared by the Python extension (`path_breadcrumb`, `path_combo`) and the Rust applications.
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::RwLock;

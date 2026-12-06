@@ -1,4 +1,4 @@
-//! The icons of the bars: the SVG files of `assets/icons` (the ones of `finder.py`), drawn in
+//! The icons of the bars: the SVG files of `assets/icons`, drawn in
 //! the color of the text, or in white on the accent color when selected.
 // the icons of the PDF bar are not drawn in a build without the `pdf` feature
 #![cfg_attr(not(feature = "pdf"), allow(dead_code))]
@@ -173,7 +173,7 @@ pub fn action_button(ui: &egui::Ui, icon: &str, label: &str) -> egui::Button<'st
     egui::Button::image_and_text(image(by_name(icon), 16.0, ui.visuals().text_color()), label.to_string())
 }
 
-/// A dialog, like the `modal` of finder.py: the `dialog_fill` and the `dialog_rounding` of the style sheet (the
+/// A dialog: the `dialog_fill` and the `dialog_rounding` of the style sheet (the
 /// popup of the framework without one), a margin of 14
 pub fn popup_frame(ctx: &egui::Context) -> egui::Frame {
     let mut style = (*ctx.global_style()).clone();

@@ -527,7 +527,7 @@ thread_local! {
 
 /// Draws the `.vues` `path` inside a note (`![[x.vues]]`, `![[x.vues#View]]`: `section` is the name of the view to start
 /// on). The same views as in the viewer, edits included
-/// `height`: the one of the link (`![[x.vues|400]]`, `|auto` is 0), else `EMBED_HEIGHT_POINTS` (the value of `note_vues_height` of finder.py)
+/// `height`: the one of the link (`![[x.vues|400]]`, `|auto` is 0), else `EMBED_HEIGHT_POINTS`
 pub fn show_embedded(ui: &mut egui::Ui, path: &Path, section: Option<&str>, height: Option<u32>) {
     let key = (path.to_path_buf(), section.unwrap_or_default().to_owned());
     // taken out of the map while it draws: a view may ask for another one

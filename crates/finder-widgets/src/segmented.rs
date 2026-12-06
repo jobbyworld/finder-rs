@@ -1,6 +1,5 @@
 //! A segmented control of icons: a row of cells in one rounded frame, the cells that are on drawn on the
 //! accent color. The controls of the top and bottom bands of the Finders (navigation, view, panes, theme).
-//! Shared by the Python extension (`segmented_buttons`) and the Rust applications.
 
 use egui::{Color32, Image, Rect, Response, Sense, Stroke, StrokeKind, Ui};
 

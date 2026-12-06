@@ -12,7 +12,7 @@ the real content store is [Tantivy](tantivy.md) or the full text of a server eng
 
 ## Where and how it opens
 
-- File `tags.db` in the user data folder (`PYEGUI_FINDER_TAGS` overrides), `stores.toml` key `path`.
+- File `tags.db` in the user data folder (`FINDER_TAGS` overrides), `stores.toml` key `path`.
 - `PRAGMA journal_mode = WAL`, `PRAGMA foreign_keys = ON`, `busy_timeout` 2 s on the UI side, 30 s for the
   indexing threads. One connection per thread; the UI never shares the writer's connection.
 - Read only connections (`mode=ro`) for the "Base SQL" pane and the index search.

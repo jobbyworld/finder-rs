@@ -82,7 +82,7 @@ impl Look {
     fn shell_tokens(&self) -> finder_shell::shell::ShellTokens {
         let mut tokens = finder_shell::shell::ShellTokens::default();
         for (key, value) in &self.shell {
-            if let Some(path) = finder_shell::shell::field_of_kwarg(key) {
+            if let Some(path) = finder_shell::shell::field_of_key(key) {
                 let _ = tokens.set(path, value);
             }
         }
@@ -458,7 +458,7 @@ pub struct FinderApp {
     preview_pdf: Option<(PathBuf, finder_pdf::pdf_view::PdfDocument)>,
 }
 
-/// What the path bar shows (`path_bar_path` of finder.py): the file open in the viewer if it still exists, else the
+/// What the path bar shows: the file open in the viewer if it still exists, else the
 /// selected item (one only), else the folder
 fn path_bar_path(viewer: Option<&Path>, selected: &[PathBuf], folder: &Path, exists: impl Fn(&Path) -> bool) -> PathBuf {
     match (viewer, selected) {
@@ -468,7 +468,7 @@ fn path_bar_path(viewer: Option<&Path>, selected: &[PathBuf], folder: &Path, exi
     }
 }
 
-/// The content of a new `.vues` (same text as finder.py)
+/// The content of a new `.vues`
 const NEW_VUES: &str = "# Vues : un modèle à corriger (un tableau, un calendrier et un kanban sur les fichiers de ce dossier)\n# Le format est décrit dans docs/vues-format.md\nversion: 1\ntarget:\n  roots: [\".\"]       # le dossier de ce fichier ; \"~/Documents\" ou un chemin absolu marchent aussi\n  kind: files        # files, folders ou all\n  recursive: false   # true : avec les sous-dossiers\n  # filters: 'file.ext == \"pdf\"'\nviews:\n  - type: table\n    name: Tableau\n    order: [file.name, file.ext, file.size, file.mtime]\n    sort:\n      - property: file.mtime\n        direction: desc\n    # groupBy:\n    #   property: file.ext\n  - type: calendar\n    name: Calendrier\n    date: file.mtime\n  - type: kanban\n    name: Kanban\n    # column: meta.Statut   # une propriété à choix, créée dans le panneau Propriétés\n";
 
 #[cfg(test)]
@@ -1523,7 +1523,7 @@ impl FinderApp {
         self.terminals.restart_shell(&folder);
     }
 
-    #[cfg(feature = "terminal")]
+    #[cfg(feature = "python")]
     pub fn restart_python(&mut self) {
         self.terminals.python.restart(None);
     }
@@ -2108,7 +2108,7 @@ impl FinderApp {
         let mut cursor = self.palette_cursor;
         let mut tag_query = self.palette_tag_query.clone();
         let mut go_back = false;
-        // the palette has the rounding of the dialogs and the fill of the popups (as finder.py)
+        // the palette has the rounding of the dialogs and the fill of the popups
         let dark = ctx.global_style().visuals.dark_mode;
         let (hover_fill, item_round) = (crate::sheets::color("hover_fill", dark).unwrap_or_default(), crate::sheets::number("item_rounding", dark));
         let select_fill = crate::sheets::select_fill(accent, dark);
@@ -2481,7 +2481,7 @@ impl FinderApp {
         }
     }
 
-    /// The top band, like the toolbar of examples/finder.py: the navigation and the name of the
+    /// The top band: the navigation and the name of the
     /// folder at the left, the free space moves the window, the view, the search, the terminal and
     /// the panes at the right (each group in a segmented control)
     fn toolbar(&mut self, ui: &mut egui::Ui) {
@@ -2723,7 +2723,7 @@ impl FinderApp {
     /// property is added to the panel by adding a row to `appearance_rows` and its change to `apply_appearance`
     pub fn appearance_menu(&mut self, ui: &mut egui::Ui) {
         use finder_notes::property_set::{property_set, PropertySetOptions};
-        // wider and in a smaller text, like the panel of finder.py (set_text_scale(0.85))
+        // wider and in a smaller text
         ui.set_width(460.0);
         let appearance_style = ui.style().clone();
         finder_style::style::scale_text(ui, 0.85);
@@ -2846,7 +2846,7 @@ impl FinderApp {
         icon_rows("files.tree_icon_size", "Icônes de l’arbre", self.tree_icon_size.unwrap_or_else(|| finder_files::files::tree_icon_size(dark)), 12.0, 64.0);
         icon_rows("files.list_icon_size", "Icônes de la liste", self.list_icon_size.unwrap_or_else(|| finder_files::files::list_icon_size(dark)), 12.0, 64.0);
         icon_rows("files.icon_view_size", "Icônes de la vue en icônes", self.icon_view_size.unwrap_or(crate::views::ICON_SIZE), 16.0, 256.0);
-        // the shell and the boxes of the theme shown, with the names of the tokens (the same rows as examples/finder.py)
+        // the shell and the boxes of the theme shown, with the names of the tokens
         let shell = finder_shell::shell::effective(dark);
         let back = format!("Fond ({theme})");
         let (kind, current) = match &shell.background {
@@ -2988,7 +2988,7 @@ impl FinderApp {
 
     /// Writes the values shown now (shell and boxes of the theme) as tokens of the style sheet named in the panel,
     /// keeps every other key of the file, then makes the sheet the current one: it gives the values from now on
-    /// (the same as `save_to_sheet` of examples/finder.py)
+    /// (`save_to_sheet`)
     /// With the option on, the style sheet is read again when its file changes (looked at twice a second)
     fn reload_sheet_if_changed(&mut self, ctx: &egui::Context) {
         if !self.watch_sheet || self.sheet.is_empty() || self.secondary {
@@ -3356,7 +3356,7 @@ impl FinderApp {
         }
     }
 
-    /// What a click on a folder of the path bar or a path typed in it does (`path_bar_go` of finder.py): a folder is
+    /// What a click on a folder of the path bar or a path typed in it does: a folder is
     /// entered (the viewer closes), a file is shown in its folder, selected and opened in the viewer when it can be
     /// (history and guarded writes of `follow`)
     fn path_go(&mut self, path: &Path) {
@@ -3482,7 +3482,7 @@ impl FinderApp {
         let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), sense);
         let accent = self.accent_color();
         if on {
-            // the fill of the picked item of finder.py: `select_fill` (the sheet, else the accent at 25 %), the text keeps its color
+            // the fill of the picked item: `select_fill` (the sheet, else the accent at 25 %), the text keeps its color
             ui.painter().rect_filled(rect, crate::sheets::number("item_rounding", ui.visuals().dark_mode), crate::sheets::select_fill(accent, ui.visuals().dark_mode));
         } else if response.hovered() {
             ui.painter().rect_filled(rect, crate::sheets::number("item_rounding", ui.visuals().dark_mode), crate::sheets::color("hover_fill", ui.visuals().dark_mode).unwrap_or_default());
@@ -3493,7 +3493,7 @@ impl FinderApp {
         response
     }
 
-    /// The sidebar of examples/finder.py: a top band (the window buttons and the toggle), the favorites,
+    /// The sidebar: a top band (the window buttons and the toggle), the favorites,
     /// the locations and the tags in a scroll area, a bottom band with the free space of the drive
     /// The top bar of the sidebar: the toggle, at the right (the shell keeps the room of the window buttons and
     /// moves the window by the free space)
@@ -4169,7 +4169,7 @@ impl FinderApp {
             finder_shell::titlebar::edge_resize(&ctx);
         }
         // the window: a sidebar as tall as the window with its bars, the body column with its bars and the dock, laid
-        // out by the shell of the core (the same as macshell of examples/finder.py: `shell.*` and `layout.*` tokens)
+        // out by the shell of the core (`shell.*` and `layout.*` tokens)
         let dark = ui.visuals().dark_mode;
         finder_shell::layout::begin_frame();
         finder_shell::layout::set_region_theme(dark);
@@ -4288,7 +4288,7 @@ fn free_space(path: &Path) -> Option<u64> {
 
 /// The last answer of `call`, asked again in a thread at most every `every` seconds. A call on a disconnected
 /// network drive can block for many seconds: the window never waits for it, it draws with the last answer
-/// (`default` until the first one arrives). Like `probe` of examples/finder.py.
+/// (`default` until the first one arrives).
 fn probe<T: Clone + Send + 'static>(key: String, default: T, every: f64, call: impl FnOnce() -> T + Send + 'static) -> T {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, OnceLock};
@@ -4345,14 +4345,14 @@ fn exists_fast(path: &Path) -> bool {
 }
 
 /// The heights of the top and bottom bands, in the sidebar and in the body
-/// The color of the error texts (finder.py: (220, 90, 90))
+/// The color of the error texts ((220, 90, 90))
 pub const ERROR_COLOR: egui::Color32 = egui::Color32::from_rgb(220, 90, 90);
 
 pub const TOP_H: f32 = 40.0;
 /// the key of the rectangle of the header of a tag, which the dock leaves clear of the sheet of its pane
 pub const TAG_BAND: &str = "finder-tag-band";
 
-/// The fill of a region of the window (`sidebar`, `topbar`, `bottombar`, `central`, `dock`), in the order of finder.py:
+/// The fill of a region of the window (`sidebar`, `topbar`, `bottombar`, `central`, `dock`), in this order:
 /// the `layout.<region>.sheet` token of the style sheet, then the glass of the layer (its levels come from the sheet)
 pub fn region_fill(layer: style::Layer, region: &str, visuals: &egui::Visuals) -> Color32 {
     crate::sheets::layout_sheet(region, visuals.dark_mode).unwrap_or_else(|| style::layer_fill(layer, visuals))

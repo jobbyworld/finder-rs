@@ -1,6 +1,6 @@
 //! The geometry and the meshes that draw a dock in glass: the outline of a tab and of its pane (one line
 //! around both, with the feet that join them), the corners of the sheets smoothed over one pixel, and the
-//! rectangles snapped to the pixels. Shared by the Rust applications and the Python extension, so every
+//! rectangles snapped to the pixels. So every
 //! dock draws its outlines and its rounded corners the same way.
 
 /// The outline of an inactive tab stops this far above the bottom of the bar

@@ -1,5 +1,5 @@
 //! The actions: one registry read by the Actions pane, the context menu and the keyboard, so an
-//! action is declared once (the same idea as `ACTIONS` of examples/finder.py).
+//! action is declared once.
 
 use std::path::{Path, PathBuf};
 
@@ -183,7 +183,7 @@ pub static ACTIONS: &[Action] = &[
     Action { category: "Terminal", label: "cd ici : aller au dossier affiché", icon: "folder-enter", shortcut: None, enabled: terminal_shown, run: |app, _| app.terminal_cd_here() },
     #[cfg(feature = "terminal")]
     Action { category: "Terminal", label: "Redémarrer le shell", icon: "refresh", shortcut: None, enabled: terminal_shown, run: |app, _| app.restart_shell() },
-    #[cfg(feature = "terminal")]
+    #[cfg(feature = "python")]
     Action { category: "Terminal", label: "Redémarrer Python", icon: "refresh", shortcut: None, enabled: terminal_shown, run: |app, _| app.restart_python() },
 ];
 

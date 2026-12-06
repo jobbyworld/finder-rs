@@ -1,7 +1,6 @@
 //! A table of text cells that sorts, filters, reorders, resizes and pins its columns. The state is a
 //! `ColumnsState`; the table is drawn here (not with `egui_extras`) because pinned columns need three
 //! zones: the columns pinned at the left, the columns that scroll, and the columns pinned at the right.
-//! Used by `table(view=...)` of the Python extension and by the Rust applications.
 
 use egui::{pos2, vec2, Align2, Rect, Sense, TextStyle};
 

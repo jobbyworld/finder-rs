@@ -25,18 +25,24 @@ pub enum Pane {
     Search,
     /// the search in the SQLite index (names, PDF criteria)
     Index,
-    /// the shell of the terminal and its Python prompt
+    /// the shell of the terminal
     Shell,
+    /// its Python prompt (only with the feature `python`)
     Python,
     /// the meta properties of the selected item
     Properties,
 }
 
-pub const PANES: [Pane; 11] = [Pane::Preview, Pane::Actions, Pane::Tags, Pane::Properties, Pane::Recent, Pane::Search, Pane::Index, Pane::Activity, Pane::Sql, Pane::Shell, Pane::Python];
+/// the panes that are not terminals, in the order of the menu of the panes
+const MENU: [Pane; 9] = [Pane::Preview, Pane::Actions, Pane::Tags, Pane::Properties, Pane::Recent, Pane::Search, Pane::Index, Pane::Activity, Pane::Sql];
 /// the panes of the first dock at the right of the folder, and those of the terminals below
 const SIDE: [Pane; 8] = [Pane::Preview, Pane::Actions, Pane::Tags, Pane::Properties, Pane::Recent, Pane::Search, Pane::Index, Pane::Activity];
-#[cfg(feature = "terminal")]
+/// the shell and the Python prompt (the feature `python`, which needs the feature `terminal`)
+#[cfg(feature = "python")]
 const TERMINALS: [Pane; 2] = [Pane::Shell, Pane::Python];
+/// the shell only (the feature `terminal` without the feature `python`)
+#[cfg(all(feature = "terminal", not(feature = "python")))]
+const TERMINALS: [Pane; 1] = [Pane::Shell];
 /// without the feature `terminal` there is no shell pane
 #[cfg(not(feature = "terminal"))]
 const TERMINALS: [Pane; 0] = [];
@@ -107,10 +113,10 @@ fn default_tree() -> Tree<Pane> {
 
 /// The layout saved, or the default one when there is none or it does not read
 pub fn restore(saved: Option<&str>) -> Tree<Pane> {
-    let mut tree = saved.and_then(|s| serde_json::from_str::<Tree<Pane>>(s).ok()).filter(|t| t.root().is_some() && t.tiles.find_pane(&Pane::Central(0)).is_some() && (TERMINALS.is_empty() || t.tiles.find_pane(&Pane::Shell).is_some() || t.tiles.find_pane(&Pane::Python).is_some())).unwrap_or_else(default_tree);
+    let mut tree = saved.and_then(|s| serde_json::from_str::<Tree<Pane>>(s).ok()).filter(|t| t.root().is_some() && t.tiles.find_pane(&Pane::Central(0)).is_some() && (TERMINALS.is_empty() || TERMINALS.iter().any(|p| t.tiles.find_pane(p).is_some()))).unwrap_or_else(default_tree);
     // the other tabs of folders are not kept between runs: their state is not
     // (a layout saved by a build with the terminals has panes of them: without the feature they are dropped)
-    let others: Vec<TileId> = tree.tiles.iter().filter_map(|(id, t)| (matches!(t, Tile::Pane(Pane::Central(n)) if *n != 0) || matches!(t, Tile::Pane(Pane::Appearance)) || (TERMINALS.is_empty() && matches!(t, Tile::Pane(Pane::Shell | Pane::Python)))).then_some(*id)).collect();
+    let others: Vec<TileId> = tree.tiles.iter().filter_map(|(id, t)| (matches!(t, Tile::Pane(Pane::Central(n)) if *n != 0) || matches!(t, Tile::Pane(Pane::Appearance)) || (matches!(t, Tile::Pane(pane @ (Pane::Shell | Pane::Python)) if !TERMINALS.contains(pane)))).then_some(*id)).collect();
     for id in others {
         tree.remove_recursively(id);
     }
@@ -610,7 +616,7 @@ pub fn show(app: &mut FinderApp, tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
 
 /// The menu of the panes: a check box for each, to show it or close it, and the first layout
 pub fn menu(tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
-    for pane in PANES {
+    for pane in MENU.into_iter().chain(TERMINALS) {
         let found = tree.tiles.find_pane(&pane);
         let mut on = found.is_some();
         if ui.checkbox(&mut on, pane.title()).changed() {

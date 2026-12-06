@@ -1,7 +1,7 @@
-//! PDF: what a file says about itself (`pdf_info`), read with `craft-pdf` (hayro), without Python.
+//! PDF: what a file says about itself (`pdf_info`), read with `craft-pdf` (hayro).
 //!
 //! The file is read and parsed with the GIL released, so a big PDF read in a thread does not make the
-//! window stutter (pypdf, plain Python, did). Nothing is raised for a bad file: the reason is in the
+//! window stutter (a script did). Nothing is raised for a bad file: the reason is in the
 //! `error` key of the answer.
 
 use std::sync::Arc;
@@ -28,7 +28,7 @@ pub const PERMISSIONS: [(&str, u32); 6] = [
     ("can_assemble", 11),
 ];
 
-/// What a document says about itself, with the keys of the Python answer.
+/// What a document says about itself, with these keys.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Info {
     pub pages: Option<usize>,

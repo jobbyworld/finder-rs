@@ -1,6 +1,6 @@
 //! The views of a folder: the list, the icons and the tree are the file views of the finder crates
 //! (`FolderView`, `TreeState`), the same code as `FileListView`, `FileIconView` and `FileTreeView`
-//! of the Python module. The application keeps the folder, the history, the selection and the sort,
+//! of the crates. The application keeps the folder, the history, the selection and the sort,
 //! gives them to the view before it is drawn and reads what the user did after.
 
 use std::collections::{BTreeMap, HashMap, HashSet};

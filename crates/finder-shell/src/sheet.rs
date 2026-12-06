@@ -2,7 +2,7 @@
 //!
 //! A sheet is a JSON object `{"name", "description", "opacity", "light": {path: value}, "dark": {path: value},
 //! "app": {"light": {...}, "dark": {...}}}` (see `assets/style_sheets`). The paths are the ones of
-//! `Context.set_style_tokens` in Python, which calls [`apply_tokens`] too: `colors.*`, `widgets.<state>.<field>`,
+//! [`apply_tokens`]: `colors.*`, `widgets.<state>.<field>`,
 //! `window.*`, `fonts.*`, `tabs.*`, `pill_tabs.*`, `grid.*`, `files.*`, `path.*`, `popups.*`, `spacing.*`,
 //! `<context>.<state>.<field>`, `<context>.button_padding[_radius]`, `layout.sheet`, `layout.<region>.sheet`,
 //! `layout.outline`, `layout.<region>.outline` and its parts `outline_width`, `outline_color`, `outline_shown`,
@@ -112,7 +112,7 @@ pub fn app_value(sheet: &StyleSheet, dark: bool, name: &str) -> Option<Value> {
 }
 
 /// Forgets the tokens kept apart from the egui style: tabs, file names, breadcrumbs, grids, popups, the layout
-/// sheets, the contexts and the paddings. The egui style of the themes is not changed (`Context.reset_style` in Python resets it too).
+/// sheets, the contexts and the paddings. The egui style of the themes is not changed.
 pub fn reset_tokens() {
     tabs::reset_tokens();
     finder_style::grid_style::reset_style_tokens();
@@ -159,7 +159,7 @@ pub fn apply_tokens(ctx: &egui::Context, theme: Theme, tokens: &Map<String, Valu
 }
 
 /// Like [`apply_tokens`], but stops at the first value that is not valid and returns its error (the egui style
-/// is then left unchanged, the stores keep what was set before). This is what Python's `set_style_tokens` does.
+/// is then left unchanged, the stores keep what was set before).
 pub fn try_apply_tokens(ctx: &egui::Context, theme: Theme, tokens: &Map<String, Value>) -> Result<Vec<String>, String> {
     let mut style: egui::Style = (*ctx.style_of(theme)).clone();
     let mut unknown = Vec::new();
@@ -541,7 +541,7 @@ fn region_index(region: Option<&str>) -> Option<usize> {
 /// gives it). A stroke `(width, color)` gives the width and the color and shows the line; `"none"` hides it
 /// (`shown = false`) and keeps the width and the color given elsewhere, so that a switch can show it again.
 ///
-/// The layout rules of Python (`set_layout(outline=..., outline_width=..., outline_color=..., outline_shown=...)`)
+/// The layout rules (`set_layout(outline=..., outline_width=..., outline_color=..., outline_shown=...)`)
 /// and the style tokens (`layout.<region>.outline`, `layout.<region>.outline_width`...) are made of these parts;
 /// a level is completed by the next one with [`OutlineParts::or`], then [`OutlineParts::resolve`] gives the stroke.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -613,7 +613,7 @@ fn outline(value: &Value) -> Result<Option<Stroke>, String> {
 }
 
 /// The value of an `outline` (a stroke, `"none"`, `false` or `0`, `true` to show the line) as parts; null is None
-/// (forget). The same parser serves the style tokens and the keyword args of Python.
+/// (forget). The same parser serves the style tokens and the keys of the rules.
 pub fn outline_parts_value(value: &Value) -> Result<Option<OutlineParts>, String> {
     match value {
         Value::Bool(true) => Ok(Some(OutlineParts { shown: Some(true), ..Default::default() })),
@@ -932,7 +932,7 @@ impl ResizeStrokes {
 /// given (the panel is drawn as egui does).
 ///
 /// Who reads it: `left_panel`, `right_panel` and `sidebar_panel` (region `sidebar`), `top_panel` and `topbar_panel`
-/// (`topbar`), `bottom_panel` and `bottombar_panel` (`bottombar`) in Python, and [`show_panel`] /
+/// (`topbar`), `bottom_panel` and `bottombar_panel` (`bottombar`) , and [`show_panel`] /
 /// [`show_panel_collapsible`] in Rust.
 pub fn resize_strokes(region: &str, dark: bool) -> Option<ResizeStrokes> {
     let tokens = LAYOUT_RESIZE.lock().unwrap_or_else(|e| e.into_inner())[usize::from(dark)];
@@ -991,7 +991,7 @@ pub fn show_panel_collapsible<R>(
 /// The box a style sheet gives to a bar (`topbar`, `bottombar`), or None: a bar is a box only when the sheet gives
 /// it a sheet (`layout.<region>.sheet`, or `layout.sheet`); its outline is then `layout.<region>.outline` (none by
 /// default) and its rounding `layout.<region>.rounding` (0 by default). Without a sheet the bar is the glass of the
-/// window, with no box and no outline: the look of finder.py.
+/// window, with no box and no outline: the look of the app.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BarBox {
     pub fill: Color32,

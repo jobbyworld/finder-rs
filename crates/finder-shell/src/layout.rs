@@ -6,8 +6,7 @@
 //! the rules of the region, then the global rules, then the style tokens (`layout.*`, see [`crate::sheet`]), then
 //! the defaults of the framework.
 //!
-//! The Python extension and the Rust applications share this module: the extension turns keyword args into
-//! [`Tokens`], a Rust application builds them directly. [`show_region`] draws the box of a region in a panel.
+//! An application builds the [`Tokens`] directly, or reads them from a style sheet. [`show_region`] draws the box of a region in a panel.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};

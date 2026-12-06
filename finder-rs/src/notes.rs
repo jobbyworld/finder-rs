@@ -1,4 +1,4 @@
-//! The "Propriétés" block of a markdown note (its front matter), like `note_view` of `examples/finder.py`.
+//! The "Propriétés" block of a markdown note (its front matter).
 //!
 //! What is typed is kept as a list of changes bound to the path of the note, and written to the file a moment
 //! after the last one (and when the note is left: the editor is dropped), applied to the text the disk has then,
@@ -25,7 +25,7 @@ use finder_notes::note_properties::{self, NoteChange, NotePropertiesOptions, Not
 
 use crate::sheets;
 
-/// The values of `APP_STYLE` of finder.py (the sheet, in its "app" section, may give others)
+/// The values of `APP_STYLE` (the sheet, in its "app" section, may give others)
 const MAX_HEIGHT: f32 = 360.0;
 const ROW_HEIGHT: f32 = 28.0;
 const DEBOUNCE: f32 = 0.6;
@@ -34,7 +34,7 @@ const SCAN_FILES: f32 = 300.0;
 const EDIT_GAP: f32 = 6.0;
 const DANGER: Color32 = Color32::from_rgb(0xdc, 0x3c, 0x3c);
 
-/// The types chosen for notes that are in no vault: kept in memory (`loose_types` of finder.py)
+/// The types chosen for notes that are in no vault: kept in memory
 /// The headings of the notes are numbered in the margin (`Affichage > Numéroter les titres`), kept between two runs
 static HEADING_NUMBERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// The sections of the headings can be folded

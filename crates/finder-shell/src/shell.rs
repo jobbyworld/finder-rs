@@ -1,16 +1,15 @@
 //! The shell of a quick app with one look: a sidebar as tall as the window made of a top bar, a body and a bottom
 //! bar, then a body column made of a top bar, a body (a dock) and a bottom bar; the bars are `macbar`s (three slots:
-//! left, a center that is really centered, right), and the background of a top bar moves the window. Shared by the
-//! Python extension (`macshell`, `macbar`) and the Rust apps.
+//! left, a center that is really centered, right), and the background of a top bar moves the window.
 //!
 //! The look of the shell is given by the style tokens `shell.*` (see [`set_token`]): the chrome of the window, the
 //! place of the window buttons, the background (a native backdrop or a picture) and its effects. A value is looked up
 //! in this order ([`resolve`]):
 //!
-//! 1. the values of the user ([`set_user`], `Context.set_shell(...)` in Python): what the user chose in the app,
+//! 1. the values of the user ([`set_user`]): what the user chose in the app,
 //!    kept between two runs by `macshell_state` / `macshell_restore`;
 //! 2. the call (`macshell(blur=...)`): the values the app gives at every frame, its defaults;
-//! 3. the rules of the shell ([`set_rules`], `Context.set_layout(shell=dict(...))` in Python);
+//! 3. the rules of the shell ([`set_rules`]);
 //! 4. the tokens of the theme (`Context.set_style_tokens`, a style sheet);
 //! 5. the defaults.
 //!
@@ -61,7 +60,7 @@ impl Chrome {
     }
 }
 
-/// The names of the native backdrops (the `Backdrop` class of Python)
+/// The names of the native backdrops
 pub const BACKDROPS: [&str; 13] = [
     "mica",
     "mica_light",
@@ -184,8 +183,7 @@ pub struct ShellTokens {
     pub window_shadow: Option<bool>,
 }
 
-/// The fields of the shell, as the paths of the tokens after `shell.`, and the names of the keyword arguments of
-/// Python (`macshell(controls_offset=...)`, `set_layout(shell=dict(tint=...))`)
+/// The fields of the shell, as the paths of the tokens after `shell.`, and the keys of the rules (`controls_offset`, `tint`...)
 pub const FIELDS: [(&str, &str); 14] = [
     ("chrome", "chrome"),
     ("controls.offset", "controls_offset"),
@@ -204,7 +202,7 @@ pub const FIELDS: [(&str, &str); 14] = [
 ];
 
 /// The path of a field (`controls.offset`) from the name of its keyword argument (`controls_offset`)
-pub fn field_of_kwarg(name: &str) -> Option<&'static str> {
+pub fn field_of_key(name: &str) -> Option<&'static str> {
     FIELDS.iter().find(|(_, kw)| *kw == name).map(|(path, _)| *path)
 }
 
@@ -308,7 +306,7 @@ impl ShellTokens {
 
     /// The fields given here, by the name of their keyword argument (`controls_offset`, `tint`...), in their JSON
     /// form: what `macshell_state` saves of the values of the user
-    pub fn to_kwargs(&self) -> serde_json::Map<String, Value> {
+    pub fn to_keys(&self) -> serde_json::Map<String, Value> {
         FIELDS.iter().filter_map(|(path, kw)| self.get(path).map(|v| (kw.to_string(), v))).collect()
     }
 
@@ -472,7 +470,7 @@ pub fn rules() -> ShellTokens {
     RULES.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// Sets the values of the user, over the call (`Context.set_shell` in Python, given back by `macshell_restore`)
+/// Sets the values of the user, over the call (given back by `restore`)
 pub fn set_user(values: ShellTokens) {
     *USER.lock().unwrap_or_else(|e| e.into_inner()) = values;
 }
@@ -1170,9 +1168,9 @@ mod tests {
         call.set("effect.blur", &Value::Null).unwrap();
         assert_eq!(resolve_with(&call, &rules, &tokens, true).blur, 20.0);
         // the names of the keyword arguments
-        assert_eq!(field_of_kwarg("controls_offset"), Some("controls.offset"));
-        assert_eq!(field_of_kwarg("tint"), Some("effect.tint"));
-        assert_eq!(field_of_kwarg("nope"), None);
+        assert_eq!(field_of_key("controls_offset"), Some("controls.offset"));
+        assert_eq!(field_of_key("tint"), Some("effect.tint"));
+        assert_eq!(field_of_key("nope"), None);
     }
 
     #[test]
@@ -1218,19 +1216,19 @@ mod tests {
         assert_eq!((s.background.clone(), s.blur), (Background::Image("/tmp/wall.jpg".into()), 4.0));
         // effective: with the last call
         assert_eq!(effective(false), s);
-        // the values of the user read back as kwargs, and set back the same
+        // the values of the user read back as keys, and set back the same
         let mut u = user();
         u.set("effect.tint", &json!(["#ffffff20", "#00000040"])).unwrap();
         u.set("effect.luminance", &json!(0.8)).unwrap();
         u.set("controls.offset", &json!([3, 2])).unwrap();
         u.set("chrome", &json!("custom")).unwrap();
-        let kwargs = u.to_kwargs();
-        assert_eq!(kwargs["background"], json!("/tmp/wall.jpg"));
-        assert_eq!(kwargs["tint"], json!(["#ffffff20", "#00000040"]));
-        assert_eq!(kwargs["controls_offset"], json!([3.0, 2.0]));
+        let keys = u.to_keys();
+        assert_eq!(keys["background"], json!("/tmp/wall.jpg"));
+        assert_eq!(keys["tint"], json!(["#ffffff20", "#00000040"]));
+        assert_eq!(keys["controls_offset"], json!([3.0, 2.0]));
         let mut back = ShellTokens::default();
-        for (kw, value) in &kwargs {
-            assert!(back.set(field_of_kwarg(kw).unwrap(), value).unwrap());
+        for (kw, value) in &keys {
+            assert!(back.set(field_of_key(kw).unwrap(), value).unwrap());
         }
         assert_eq!(back, u);
         set_user(ShellTokens::default());

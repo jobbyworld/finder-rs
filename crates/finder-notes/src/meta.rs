@@ -1,5 +1,5 @@
 //! Meta properties: the definition of a property (a name, a type, a description, a configuration) and the
-//! way a value of each type is stored and read. No database here: the stores (`finder-rs`, `finder.py`) keep
+//! way a value of each type is stored and read. No database here: the stores (`finder-rs`) keep
 //! the values as text in `meta_values.value`, and this module says what that text means.
 //!
 //! Stored forms (the same in both Finders):
@@ -443,7 +443,7 @@ pub fn resolved_column_value(def: &MetaDef, resolved: &Resolved) -> Value {
 
 // formulas
 
-/// The text of a template where `{name}` is replaced by the value of `name`, like a Python f-string:
+/// The text of a template where `{name}` is replaced by the value of `name`, like an f-string:
 /// `{filename} {Statut}`. `{name:spec}` formats it: `upper`, `lower`, `title`, `trim`, `.2f` (decimals),
 /// `03d` (zeros in front). `{{` and `}}` are a brace. A name that has no value gives nothing.
 pub fn eval_formula(template: &str, var: &dyn Fn(&str) -> Option<String>) -> String {

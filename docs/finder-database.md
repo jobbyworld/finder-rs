@@ -6,7 +6,7 @@ one is seen by the other. The schema is declared in both (`CREATE TABLE IF NOT E
 whichever starts first creates it. Keep the two declarations identical when you change one.
 
 - **Where:** `tags.db` in the user data folder of the system (macOS `~/Library/Application Support/Finder/`,
-  Windows `%APPDATA%\Finder\`, Linux `$XDG_DATA_HOME/Finder/`). `PYEGUI_FINDER_TAGS` overrides the path.
+  Windows `%APPDATA%\Finder\`, Linux `$XDG_DATA_HOME/Finder/`). `FINDER_TAGS` overrides the path.
 - **Journal:** write-ahead log (`PRAGMA journal_mode = WAL`), so the window reads while a thread writes.
   `-wal` and `-shm` files next to the database are normal.
 - **Foreign keys:** `PRAGMA foreign_keys = ON` (deleting a tag deletes its `items`).

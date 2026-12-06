@@ -1,8 +1,7 @@
 //! Tags: a list of tags with several levels ("projet/web"), each level with its own color.
 //!
 //! `Tags` is the state (the tags and the colors), `tags_edit` draws it: a chip per tag showing its
-//! last level, its full path in the colors of its levels on hover, a field to add one. Shared by the
-//! Python extension (`Tags`, `tags_edit`) and the Rust applications.
+//! last level, its full path in the colors of its levels on hover, a field to add one.
 
 use finder_widgets::chips::{chip_colors};
 use std::collections::{HashMap, HashSet};
@@ -424,7 +423,7 @@ fn more_badge(
     }
 }
 
-/// What `tags_edit` draws and how; see the keyword args of `tags_edit` in Python
+/// What `tags_edit` draws and how; see the fields below
 pub struct TagsOptions {
     pub editable: bool,
     pub hint_text: String,
@@ -987,8 +986,3 @@ pub fn tags_pick(ui: &mut egui::Ui, tags: &mut Tags, o: &TagsOptions) -> bool {
     changed
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-}

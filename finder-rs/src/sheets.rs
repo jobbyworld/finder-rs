@@ -1,7 +1,7 @@
-//! The style sheets of `assets/style_sheets`, like `examples/finder.py`: the tokens of the sheet go to the
+//! The style sheets of `assets/style_sheets`: the tokens of the sheet go to the
 //! framework (`finder_shell::sheet::apply_sheet`), and its "app" section is what the app reads for its own look
 //! (the strokes of the boxes, the roundings, the fills under the mouse, the dialogs, the glass, the terminals)
-//! through [`stroke`], [`color`], [`number`] and [`select_fill`], with the defaults of `APP_STYLE` of finder.py.
+//! through [`stroke`], [`color`], [`number`] and [`select_fill`], with the defaults of the app.
 //!
 //! Where the sheets are: a folder `style_sheets` next to the executable, `Contents/Resources/style_sheets` in the
 //! macOS bundle, `FINDER_SHEETS` if set, `assets/style_sheets` of the repository the app was built in. Without

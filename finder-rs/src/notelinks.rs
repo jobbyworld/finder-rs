@@ -1,4 +1,4 @@
-//! The links of a note, like `note_index`, `note_create_target` and `note_create_do` of `examples/finder.py`: the
+//! The links of a note: the
 //! files that a `[[link]]` or a `![[embed]]` points at are found in the table `files` of the SQLite database (no walk
 //! of the disk: what the Finder has indexed), and the note a link points at is created only after the person
 //! confirmed, never over a file.

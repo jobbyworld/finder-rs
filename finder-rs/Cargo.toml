@@ -36,9 +36,10 @@ trash = "5"
 winresource = "0.1"
 
 [features]
-default = ["pdf", "mermaid", "terminal", "wgpu", "http-images"]
+default = ["pdf", "mermaid", "terminal", "python", "wgpu", "http-images"]
 mermaid = ["finder-text/mermaid", "egui-md/mermaid"]
 pdf = ["dep:finder-pdf", "finder-text/pdf"]
 terminal = ["dep:finder-terminal"]
+python = ["terminal"]   # the Python prompt pane of the dock (it looks for the interpreter of the system when it opens)
 wgpu = ["eframe/wgpu"]
 http-images = ["egui_extras/http"]

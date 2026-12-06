@@ -1,5 +1,5 @@
 //! The tags of the Finder, and the files it knows, kept in a SQLite database. The schema is the one of
-//! `TagStore` of `examples/finder.py`: the Python and the Rust Finders can share one `tags.db`.
+//! The tags in a SQLite file, `tags.db`.
 //!
 //! A tag has a name, a color and an optional parent tag, so the tags form a tree. A tag is put on files
 //! and folders. Two rules of inheritance, both computed when asked, never copied in the base:
@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS meta_rules (
 );
 ";
 
-/// The colors new tags start from, one after the other (the same as `NEW_TAG_COLORS` of finder.py)
+/// The colors new tags start from, one after the other
 pub const NEW_TAG_COLORS: [&str; 8] = ["#ef4444", "#f97316", "#eab308", "#22c55e", "#06b6d4", "#3b82f6", "#8b5cf6", "#ec4899"];
 
 fn find_in(all: &[Tag], parts: &[String]) -> Option<i64> {
@@ -157,9 +157,9 @@ pub struct TagStore {
     pub version: u64,
 }
 
-/// tags.db in the folder of the user data of the OS; PYEGUI_FINDER_TAGS overrides it
+/// tags.db in the folder of the user data of the OS; FINDER_TAGS overrides it
 pub fn default_path() -> PathBuf {
-    if let Some(p) = std::env::var_os("PYEGUI_FINDER_TAGS") {
+    if let Some(p) = std::env::var_os("FINDER_TAGS") {
         return PathBuf::from(p);
     }
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default();
@@ -180,7 +180,7 @@ pub fn key(path: &Path) -> String {
     if cfg!(windows) { text.to_lowercase() } else { text }
 }
 
-/// The columns of `files` filled by the index (the same as `INDEX_COLUMNS` of finder.py), added to the bases made before it
+/// The columns of `files` filled by the index, added to the bases made before it
 const INDEX_COLUMNS: [(&str, &str); 7] = [
     ("name", "TEXT"),
     ("parent", "TEXT"),
@@ -224,7 +224,7 @@ pub fn index_children(db_path: Option<&Path>, folder: &Path) -> Option<usize> {
 }
 
 /// Reads the metadata (page count first) of the PDF among `rows` that are new or changed since they were
-/// last read (their size or date is not the one of `pdf_info`), into the table `pdf_info` of finder.py.
+/// last read (their size or date is not the one of `pdf_info`), into the table `pdf_info`.
 #[cfg(feature = "pdf")]
 fn read_pdfs(db: &mut Connection, rows: &[(String, String, bool, i64, f64)]) {
     use finder_pdf::pdf::{info_of_path, PERMISSIONS};
@@ -264,7 +264,7 @@ fn read_pdfs(db: &mut Connection, rows: &[(String, String, bool, i64, f64)]) {
 }
 
 /// A connection of its own for the links of the notes: the names are looked up without the case, so an index on
-/// them is made once (the same as in `examples/finder.py`)
+/// them is made once
 pub(crate) fn open_links() -> Option<Connection> {
     let db = open_index(None)?;
     let _ = db.execute_batch("CREATE INDEX IF NOT EXISTS files_name_nocase ON files(name COLLATE NOCASE)");
@@ -451,7 +451,7 @@ impl TagStore {
                 }
                 let db = Connection::open(path)?;
                 db.busy_timeout(std::time::Duration::from_secs(2))?;
-                // write-ahead log, like the Python store: a reader does not block a writer
+                // write-ahead log, a reader does not block a writer
                 let _: String = db.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0)).unwrap_or_default();
                 db
             }

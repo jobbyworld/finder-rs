@@ -4,8 +4,7 @@
 //! (a first click arms it, a second one deletes), an optional check box (to put a tag on the selected items), and a
 //! drag to move a tag under another one, or before or after it.
 //!
-//! The rows are given flat, in the order of the tree, with their depth; the keys are the host's (a path of tags in
-//! the Python extension, an id of the database in finder-rs). The widget keeps what it needs between the frames in a
+//! The rows are given flat, in the order of the tree, with their depth; the keys are the host's (an id of the database in finder-rs). The widget keeps what it needs between the frames in a
 //! [`TagTreeState`] and returns what was asked ([`TagTreeEvent`]); the host changes its data. The responses of the
 //! rows are given back, for a context menu or a tooltip.
 //!

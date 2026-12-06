@@ -744,20 +744,6 @@ static NEXT_VIEW: AtomicU64 = AtomicU64::new(1);
 ///     continuous (bool): scroll through all the pages (True, default) or show one page
 ///
 ///     page (int): the first page shown, 1 by default
-///
-/// Example::
-///
-///     doc = PdfDocument("contract.pdf")
-///     view = PdfView(doc)
-///     query = Str("")
-///
-///     def update_func(ctx):
-///         if button_clicked("Fit the page"):
-///             view.fit = "page"
-///         if text_edit_singleline(query).changed:
-///             view.search(query.value)
-///         label(f"page {view.page} / {view.pages}, {view.matches} matches")
-///         pdf_view(view)
 pub struct PdfView {
     id: u64,
     /// the document given, which may still be read by its thread
@@ -1101,13 +1087,6 @@ pub static PAN_HOOK: OnceLock<fn(bool)> = OnceLock::new();
 ///     gap (float): the space between two pages, 12 by default
 ///
 ///     background (tuple | str): the color behind the pages, the one of the panel by default
-///
-/// Example::
-///
-///     view = PdfView(PdfDocument("contract.pdf"))
-///
-///     def update_func(ctx):
-///         pdf_view(view, background="#808080")
 pub fn pdf_view(ui: &mut egui::Ui, view: &mut PdfView, options: &PdfViewOptions) {
     let ctx = ui.ctx().clone();
     CACHE.with_borrow_mut(|c| c.begin(&ctx));
@@ -1609,15 +1588,6 @@ impl Default for ThumbnailOptions {
 ///     label (bool): writes the number of the page under the picture, True by default
 ///
 ///     dark (bool): draws the page in dark colors, False by default
-///
-/// Example::
-///
-///     def sidebar():
-///         def thumbnails():
-///             for p in range(1, doc.pages + 1):
-///                 if pdf_thumbnail(doc, p, selected=p == view.page):
-///                     view.page = p
-///         scroll_area_vertical(thumbnails)
 pub fn pdf_thumbnail(ui: &mut egui::Ui, doc: &mut PdfDocument, page: usize, options: &ThumbnailOptions) -> Result<bool, String> {
     let ctx = ui.ctx().clone();
     CACHE.with_borrow_mut(|c| c.begin(&ctx));

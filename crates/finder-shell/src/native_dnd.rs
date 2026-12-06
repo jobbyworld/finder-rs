@@ -1,7 +1,6 @@
 //! Drag and drop with the file manager of the system: files dropped on the window from the Finder
 //! (the Explorer), and files dragged out of the window to the Finder (the Explorer, the desktop,
-//! another application). Nothing here depends on Python: the Python extension and the Rust
-//! applications give the views their native layer with [`register`], then call [`set_window`] and
+//! another application). The applications give the views their native layer with [`register`], then call [`set_window`] and
 //! [`pump_drop_input`] from the frame and the raw input hook of eframe.
 
 use std::path::PathBuf;
@@ -94,7 +93,7 @@ mod mac {
         /// The source of the drag: copy, move and link are allowed outside the window, nothing inside
         #[unsafe(super(NSObject))]
         #[thread_kind = MainThreadOnly]
-        #[name = "PyeguiDragSource"]
+        #[name = "FinderDragSource"]
         struct DragSource;
 
         unsafe impl NSObjectProtocol for DragSource {}
@@ -351,11 +350,11 @@ mod win {
         static INSTALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-        /// Diagnostic, only when PYEGUI_DROP_LOG is set: appends a line to finder-drop.log in the
+        /// Diagnostic, only when FINDER_DROP_LOG is set: appends a line to finder-drop.log in the
         /// temporary folder
         fn log(text: &str) {
             use std::io::Write;
-            if std::env::var_os("PYEGUI_DROP_LOG").is_none() {
+            if std::env::var_os("FINDER_DROP_LOG").is_none() {
                 return;
             }
             if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("finder-drop.log")) {

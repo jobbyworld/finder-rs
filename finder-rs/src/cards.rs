@@ -39,7 +39,7 @@ const ICON: f32 = 20.0;
 /// Draws the card and returns its response (click, double click, hover). `height` fixes the height of the
 /// card, for the lists that only draw the cards in view.
 pub fn show(ui: &mut egui::Ui, card: &Card, selected: bool, height: Option<f32>) -> egui::Response {
-    // the fills and the rounding of the look of the app (the style sheet), as the cards of finder.py: no outline
+    // the fills and the rounding of the look of the app (the style sheet): no outline
     let dark = ui.visuals().dark_mode;
     let rounding = sheets::number("card_rounding", dark);
     let fill = sheets::color(if selected { "card_selected_fill" } else { "card_fill" }, dark).unwrap_or_default();

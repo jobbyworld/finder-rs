@@ -5,7 +5,6 @@
 //! The widget keeps no value: it is given the properties, draws one editor for each, and returns what the
 //! person changed (`Change`), for the caller to apply. The state (`PropertySetState`) holds what is only
 //! about the look: the order, the groups folded, the filter, the row selected, the text being typed.
-//! Shared by the Python extension (`property_set`) and the Rust applications.
 
 use std::collections::{HashMap, HashSet};
 

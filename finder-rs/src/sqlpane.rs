@@ -1,6 +1,6 @@
 //! The "Base SQL" pane: the tables of the database of the tags and of the index, the rows of the one
 //! picked or of any query, to see what the apps record. The base is opened read-only: nothing can be
-//! changed from here (same pane as the one of `examples/finder.py`).
+//! changed from here.
 
 use std::time::Instant;
 

@@ -1,5 +1,4 @@
-//! One painter for the tabs of a dock, whatever holds them (`egui_tiles` in the Python extension and in
-//! finder-rs): the fill, the outline, the icon, the title and the close cross of a tab, from a [`TabLook`]
+//! One painter for the tabs of a dock, whatever holds them (`egui_tiles` in finder-rs): the fill, the outline, the icon, the title and the close cross of a tab, from a [`TabLook`]
 //! (see [`crate::tabs::look`]). The outline has two variants ([`TabOutline`]): `Separate`, the tab and its pane
 //! drawn as two open lines that meet at the bottom of the bar, and `Joined`, one line around the active tab and
 //! its pane with concave feet and corners smoothed over a pixel. The outline of the pane is drawn by the host

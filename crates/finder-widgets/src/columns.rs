@@ -27,7 +27,7 @@ pub enum DataType {
 }
 
 impl DataType {
-    /// The type named by its Python-like name, None when it is not one
+    /// The type named by its name, None when it is not one
     pub fn parse(name: &str) -> Option<Self> {
         Some(match name {
             "text" | "str" => DataType::Text,
@@ -177,7 +177,7 @@ pub struct ColumnsState {
     pub scroll: f32,
     /// the menu of a title (a column key and where it was asked)
     menu: Option<(String, Pos2)>,
-    /// the last text of `filter` given by the Python code. The code often gives it again at every
+    /// the last text of `filter` given by the app. The code often gives it again at every
     /// frame (a search field): only a new text replaces the filter the user set in the header
     given_name_text: Option<String>,
     /// the column whose icon was clicked since the last `take_icon_click`

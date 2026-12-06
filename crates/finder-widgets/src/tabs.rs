@@ -1,6 +1,6 @@
 //! The look of tabs, and a tab view. The values that give the look of a tab (the fills, the outlines, the title
 //! colors, the spacing) are tokens kept for each theme and for each style of tab (classic, joined to its pane,
-//! or pill, a capsule in the bar). The `Dock` of the Python extension, the `TabView` and the style sheet read the
+//! or pill, a capsule in the bar). The dock, the `TabView` and the style sheet read the
 //! same tokens: a token given once is the look of every tab of the app, and an option given to a dock or a
 //! tab view still wins over it.
 //!
@@ -52,8 +52,7 @@ pub struct TabSet {
 /// How the outline of a tab meets the outline of its pane
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum TabOutline {
-    /// two open lines that meet at the bottom of the bar, the sides of the tab going straight down (the `Dock`
-    /// of the Python extension)
+    /// two open lines that meet at the bottom of the bar, the sides of the tab going straight down (the first look of the dock)
     #[default]
     Separate,
     /// one line around the active tab and its pane, joined by concave feet, the corners smoothed over a pixel
@@ -217,7 +216,7 @@ impl TabLook {
 
 /// The look of the tabs: the `given` set (options of a call) wins over the tokens of the theme, which win over
 /// the defaults. The defaults depend on the outline (`tabs.outline`, `Separate` when nothing gives it):
-/// `Separate` gives the look of the `Dock` of the Python extension, `Joined` the one of the dock of finder-rs
+/// `Separate` gives the first look of the dock, `Joined` the one of the dock of finder-rs
 /// (no tint on the inactive tabs, a light hover, the corners rounded by at least 6, a gap above the tabs).
 pub fn look(visuals: &egui::Visuals, pill: bool, given: TabSet) -> TabLook {
     let dark = visuals.dark_mode;

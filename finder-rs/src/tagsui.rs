@@ -130,7 +130,7 @@ pub fn apply_edits(app: &mut FinderApp) {
     }
 }
 
-/// The pane of the tags, like the one of examples/finder.py: the selection, a field to search or create a tag, then
+/// The pane of the tags: the selection, a field to search or create a tag, then
 /// the tree of tags, each with the state for the selected items: on (all of them have it), off
 /// (none) or mixed (some have it)
 pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {

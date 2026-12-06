@@ -79,7 +79,7 @@ Chaque étape laisse `cargo build --workspace` et `cargo test --workspace` verts
    `windows` et `macos` (wheels), garder `finder-*`, appeler `cargo xtask bundle-macos`.
 4. **Renommer les crates. FAIT** (dossiers, `use`, identifiants d'ids et d'URI, métadonnées PDF, identifiant du bundle macOS `org.finder-rs.Finder` ; décision : noms `finder-*`). Pour mémoire : `pyegui-*` → `finder-*` (dossiers, `Cargo.toml`, `use pyegui_core::…` dans l'app),
    `pyegui_shellext` → `finder-shellext`, les URI `bytes://pyegui-…`, le `creator`/`producer` des PDF.
-5. **Nettoyer les crates de ce qui servait Python.** Commentaires « Python extension » (≈90 lignes),
+5. **Nettoyer les crates de ce qui servait Python. FAIT** (commentaires, exemples Python des docs, variables `PYEGUI_*` → `FINDER_*`, `field_of_kwarg` → `field_of_key`, feature `python` du dock, dépendances `jiff` et `serde` inutiles retirées). Reste : les sections `Args:` / `Keyword args:` des docs de `finder-terminal` et `finder-pdf`, écrites pour l'API Python. Pour mémoire : Commentaires « Python extension » (≈90 lignes),
    colonnes « de Python » de `files.rs` (garder les `Hooks` en closures Rust, renommer), options lues des kwargs,
    fonctions publiques qui n'avaient d'appelant que dans `src/` (les trouver une fois `src/` supprimé :
    `pub` → `pub(crate)` puis les avertissements `dead_code`), dépendances inutiles (`cargo machete`).
