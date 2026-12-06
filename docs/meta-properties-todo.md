@@ -6,10 +6,6 @@ summaries, columns in the list and tree views, formula properties, rules of the 
 
 ## To do
 
-- **`finder.py`**: only the schema (`meta_defs`, `meta_values`, `meta_rules`) is declared. Port a `MetaStore` (the
-  `MetaStore` stays in `examples/finder.py` like `TagStore`), the "Propriétés" pane, the window of the definitions, the
-  property columns (`extra_columns`) and the rules. The logic to reuse is in `pyegui_core::meta` (`resolve`,
-  `eval_formula`, `Pattern`, `parse_input`): expose it with `#[pyfunction]`s or rewrite it in Python.
 - **Several items selected**: the pane asks for a single item. Show the common value or "mixte" and set a value on all
   of them (like the tags pane does).
 - **Edit in the cells**: the cells of the property columns are read-only, the values are edited in the pane.

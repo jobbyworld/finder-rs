@@ -1,88 +1,14 @@
 /target
 /dist
-
-# Byte-compiled / optimized / DLL files
-__pycache__/
-.pytest_cache/
-*.py[cod]
-
-# C extensions
-*.so
-*.pyd
-*.pdb
-
-# compiled extension built in-place by `maturin develop` in the mixed python/rust layout
-/python/pyegui/pyegui.pyd
-/python/pyegui/pyegui.pdb
-
-# swp files
-*.swp
-
-# Distribution / packaging
-.Python
-.venv/
-env/
-bin/
-build/
-develop-eggs/
-dist/
-eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-include/
-man/
-venv/
-*.egg-info/
-.installed.cfg
-*.egg
-
-# Installer logs
-pip-log.txt
-pip-delete-this-directory.txt
-pip-selfcheck.json
-
-# Unit test / coverage reports
-htmlcov/
-.tox/
-.coverage
-.cache
-nosetests.xml
-coverage.xml
-
-# Translations
-*.mo
-
-# Mr Developer
-.mr.developer.cfg
-.project
-.pydevproject
-
-# Rope
-.ropeproject
-
-# Django stuff:
-*.log
-*.pot
+shellext/target
 
 .DS_Store
+*.swp
+*.log
 
-# Sphinx documentation
-docs/_build/
-
-# PyCharm
+# IDEs
 .idea/
-
-# VSCode
 .vscode/
-
-# Pyenv
-.python-version
-
-# uv
-uv.lock
 
 # Obsidian opens the repository as a vault
 .obsidian/

@@ -12,7 +12,7 @@ internes de l'application.
 | `src/` (extension PyO3 `pyegui`) | 18 382 | supprimé |
 | `python/`, `pyproject.toml`, `uv.lock`, `debug.py`, `Makefile`, `guides/`, `examples/*.py` | | supprimés |
 | `core/` (`pyegui-core`, façade qui réexporte les crates) | ~0 | supprimé, l'app dépend des crates |
-| `crates/pyegui-*` (8 crates) | 40 206 | `crates/finder-*` |
+| `crates/finder-*` (8 crates) | 40 206 | `crates/finder-*` |
 | `finder-rs/` (le binaire `finder`) | 14 431, dont `app.rs` 4 454 | `app/`, découpé |
 | `shellext/` (menu contextuel Windows, crate `pyegui_shellext`) | | `shellext/`, crate `finder-shellext` |
 | `examples/icons`, `app_icon`, `style_sheets`, `vues`, `src/fonts`, `src/cursors` | | `assets/` |
@@ -89,7 +89,7 @@ Chaque étape laisse `cargo build --workspace` et `cargo test --workspace` verts
    - Découper `app.rs` (4 454 lignes) en modules : état et persistance, barre du haut, barre latérale,
      panneau Apparence, opérations sur les fichiers, polices et thème.
    - `terminals.rs` : le panneau Python passe derrière la feature `python` ; `terminals_off.rs` reste pour `--no-default-features`.
-7. **Documentation et règles.** `README.rst` → `README.md` de l'application ; `CLAUDE.md` réécrit (plus de
+7. **Documentation et règles. FAIT** (README.md, CLAUDE.md, docs/architecture.md, copilot, agents, CHANGELOG, `.gitignore` ; docs du framework et Sphinx supprimés ; `docs/finder-database.md`, `vues-format.md` et `stores/` corrigés). Pour mémoire : `README.rst` → `README.md` de l'application ; `CLAUDE.md` réécrit (plus de
    « suivre finder.py » : la référence du look devient la feuille de style `finder`, la liste des écarts est
    reprise ou abandonnée) ; supprimer `docs/framework`, Sphinx (`conf.py`, `module/`, `*.rst`, `make.bat`),
    `TODO.md` (fonctions egui non liées), `docs/agents.md` ; garder `finder-database.md`, `vues-format.md`,

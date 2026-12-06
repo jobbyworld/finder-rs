@@ -1,8 +1,7 @@
 # Stores: where the Finder keeps what it knows
 
 **Status: specification, nothing of this is implemented yet.** Today everything is in one SQLite file
-(`tags.db`, see [../finder-database.md](../finder-database.md)) read and written by `finder-rs` and
-`finder.py` with SQLite SQL. These files describe how to open that up: other engines (Tantivy, MariaDB,
+(`tags.db`, see [../finder-database.md](../finder-database.md)) read and written by `finder-rs` with SQLite SQL. These files describe how to open that up: other engines (Tantivy, MariaDB,
 PostgreSQL), and more kinds of knowledge (the content of the files, the metadata read from them, the
 documents classified by business pipelines).
 

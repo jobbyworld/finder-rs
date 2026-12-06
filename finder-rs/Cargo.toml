@@ -1,4 +1,4 @@
-# The Finder of examples/finder.py in pure Rust: one native executable, nothing to install.
+# The Finder in pure Rust: one native executable, nothing to install.
 [package]
 name = "finder-rs"
 version = "0.1.0"

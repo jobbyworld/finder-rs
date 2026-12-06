@@ -1,18 +1,17 @@
 # The Finder database (`tags.db`)
 
-The Python Finder (`examples/finder.py`, class `TagStore`) and the Rust Finder (`finder-rs`,
-`finder-rs/src/tagstore.rs`) keep what they know in **one SQLite file** and share it: a tag made in
-one is seen by the other. The schema is declared in both (`CREATE TABLE IF NOT EXISTS`), so
-whichever starts first creates it. Keep the two declarations identical when you change one.
+The Finder (`finder-rs`, `crates/finder-store/src/tagstore.rs`) keeps what it knows in **one SQLite file**.
+The schema is declared in the store (`CREATE TABLE IF NOT EXISTS`), so the first start creates it. (The Python
+Finder `finder.py`, which used to share this file, is no longer in this repository.)
 
 - **Where:** `tags.db` in the user data folder of the system (macOS `~/Library/Application Support/Finder/`,
   Windows `%APPDATA%\Finder\`, Linux `$XDG_DATA_HOME/Finder/`). `FINDER_TAGS` overrides the path.
 - **Journal:** write-ahead log (`PRAGMA journal_mode = WAL`), so the window reads while a thread writes.
   `-wal` and `-shm` files next to the database are normal.
 - **Foreign keys:** `PRAGMA foreign_keys = ON` (deleting a tag deletes its `items`).
-- **Paths:** stored as absolute paths, lower case on Windows (`tag_key` in Python, `key` in Rust). Always
+- **Paths:** stored as absolute paths, lower case on Windows (`key` in `tagstore.rs`). Always
   compare with that form.
-- **Read it:** the **Base SQL** pane of both apps (menu of the panes, or the action palette in `finder.py`)
+- **Read it:** the **Base SQL** pane of the app (menu of the panes)
   shows the tables and runs a query on the base opened **read-only**.
 
 ## Tables
@@ -71,13 +70,13 @@ index columns (indexed, never opened).
    (and, for a folder, what was recorded under it). If the base is locked by a long walk, the visit is skipped and
    tried again at the next one.
 2. **Indexation.** The action "Indexer le dossier" walks the selected folder (or the current one) and everything
-   below it, symbolic links listed but not followed. `finder.py` also drops what a walk did not meet again and can
-   run several readers; `finder-rs` records without dropping.
+   below it, symbolic links listed but not followed. `finder-rs` records without dropping what a walk
+   did not meet again.
 3. **PDF.** Each time a folder is recorded, the PDF in it that are new or changed are read (see `pdf_info`).
 
 ### `pdf_info`
 
-What a PDF says about itself, read with `pyegui.pdf_info` (Python) or `pyegui_core::pdf::info_of_path` (Rust).
+What a PDF says about itself, read with `finder_pdf::pdf::info_of_path`.
 A PDF is read again only if its `size` or `mtime` is no longer the one recorded.
 
 | Column | Type | Meaning |
@@ -107,7 +106,7 @@ The favorites of the sidebar. A new base starts with the home folder and its usu
 
 ### `meta_defs`
 
-The definitions of the meta properties (see `crates/pyegui-notes/src/meta.rs`).
+The definitions of the meta properties (see `crates/finder-notes/src/meta.rs`).
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -133,9 +132,9 @@ Primary key `(path, def_id)`; index `meta_values_def(def_id)`.
 
 A `formula` property has no rows in this table: its text is computed when shown from the template and the variables
 of the item (`filename`, `stem`, `ext`, `parent`, `path`, `size`, `modified`) and the other properties
-(`pyegui_core::meta::eval_formula`).
+(`finder_notes::meta::eval_formula`).
 
-Two rules are computed when asked (`pyegui_core::meta::resolve`), never stored: an item **inherits** the value of its
+Two rules are computed when asked (`finder_notes::meta::resolve`), never stored: an item **inherits** the value of its
 nearest folder that has one (the item's own value wins), and a folder with no value, own or inherited, shows a
 **summary** of the values of the items below it (range of numbers or dates, union of the options, `2/3 oui`...). A choice keeps the id of its options, never the label:
 renaming or merging an option does not touch the values.
@@ -143,7 +142,7 @@ renaming or merging an option does not touch the values.
 ### `meta_rules`
 
 The rules of the indexation: under `root`, each level of sub-folders is read with `pattern` and gives the value of a
-property (`pyegui_core::meta::Pattern`).
+property (`finder_notes::meta::Pattern`).
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -183,8 +182,7 @@ SELECT path, datetime(last_opened, 'unixepoch') FROM files WHERE last_opened IS 
 
 ## Changing the schema
 
-1. Edit the schema in **both** `examples/finder.py` (`SCHEMA`, and `INDEX_COLUMNS` for a column added to `files`) and
-   `finder-rs/src/tagstore.rs` (`SCHEMA`, `INDEX_COLUMNS`).
-2. A column added to an existing table needs an `ALTER TABLE ... ADD COLUMN` at opening in both (see
-   `add_index_columns` in Rust, the loop over `INDEX_COLUMNS` in `TagStore.__init__`), because bases already exist.
+1. Edit the schema in `crates/finder-store/src/tagstore.rs` (`SCHEMA`, and `INDEX_COLUMNS` for a column added to `files`).
+2. A column added to an existing table needs an `ALTER TABLE ... ADD COLUMN` at opening (see `add_index_columns`),
+   because bases already exist.
 3. Update this page.

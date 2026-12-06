@@ -1,0 +1,69 @@
+# finder-rs
+
+A file manager in pure Rust, built on [egui](https://github.com/emilk/egui): one executable, nothing to install.
+
+- **Views of a folder**: list, icons and tree, tabs, history, favorites, drag and drop with the system.
+- **Tags and properties** kept in a SQLite file (`tags.db`, see [docs/finder-database.md](docs/finder-database.md)): a tree
+  of colored tags, typed meta properties, a searchable index of the files and of the metadata of the PDF files.
+- **Notes**: a markdown note with its YAML properties, links `[[...]]` and embeds `![[...]]` like Obsidian, three modes
+  (Vue, Édition, Source), mermaid diagrams.
+- **`.vues` files**: views of the database as a table, a calendar or a kanban, embedded in notes
+  ([docs/vues-format.md](docs/vues-format.md)).
+- **PDF viewer** (search, selection, links), image and code viewers, a **terminal** (a shell, and a Python prompt) in the dock.
+- **Look**: light and dark themes, native glass and blur, style sheets (`assets/style_sheets`).
+
+## Build and run
+
+```bash
+cargo run --release -p finder-rs -- [folder]       # run
+cargo build --profile dist -p finder-rs            # the executable of the release: target/dist/finder
+cargo xtask bundle-macos                           # macOS: dist/Finder.app and dist/Finder.dmg
+cargo xtask shellext install                       # Windows 11: "Ouvrir avec Finder" in the short context menu
+cargo xtask debug [folder]                         # the app with --debug (events logged to the terminal and a file)
+cargo test --workspace
+```
+
+`--debug` (or `FINDER_DEBUG=1`, `--log FILE`) logs the events of the app (files added, updated or removed in the SQL base,
+PDF metadata read, mermaid diagrams drawn) to the terminal and to `~/.local/share/finder-rs/debug.log`.
+`FINDER_TAGS=/path/tags.db` changes the database.
+
+## Cargo features
+
+All are in `default`; a smaller build drops what it does not need.
+
+| Feature | What it adds |
+|---|---|
+| `pdf` | the PDF reader and viewer, the metadata of the PDF files, markdown to PDF (about 7 MiB) |
+| `mermaid` | the ```` ```mermaid ```` diagrams of the notes (about 3 MiB) |
+| `terminal` | the Shell pane of the dock (`alacritty_terminal`) |
+| `python` | the Python prompt pane of the dock (needs `terminal`; it looks for a Python on the system when the pane opens) |
+| `wgpu` | the GPU renderer (without it the window uses OpenGL) |
+| `http-images` | images shown from an http(s) url |
+
+```bash
+cargo build --profile dist -p finder-rs --no-default-features        # no PDF, no mermaid, no terminal, no wgpu, no http
+cargo build --profile dist -p finder-rs --no-default-features --features pdf
+```
+
+`--profile small` is `dist` optimized for size. Measured: 35.7 MiB with every feature (`dist`), 27.3 MiB (`small`),
+24.9 MiB with `--no-default-features`.
+
+## Shortcuts
+
+Cmd+[ and Cmd+] back and forward, Cmd+Up parent, Enter or Cmd+Down open, Backspace parent, Cmd+A, Cmd+C / X / V,
+Cmd+D duplicate, Cmd+Backspace trash, F2 rename, Cmd+Shift+N new folder, Cmd+1 / 2 / 3 list, icons, tree,
+Cmd+Shift+. hidden files, Cmd+B sidebar, Cmd+J panes, Cmd+T terminal, Cmd+L type a path (Ctrl on Windows and Linux).
+Every action is also in the palette.
+
+## Layout of the repository
+
+See [docs/architecture.md](docs/architecture.md). In short: `finder-rs/` is the application, `crates/finder-*` its
+libraries, `xtask/` the tooling, `shellext/` the Windows context menu, `assets/` the icons, fonts, sheets and examples.
+
+## History
+
+This repository began as a personal fork of [GachiLord/pyegui](https://github.com/GachiLord/pyegui), Python bindings for
+egui. The framework is now developed in [jobbyworld/pyegui](https://github.com/jobbyworld/pyegui); this repository
+keeps only the Finder. See [CHANGELOG.md](CHANGELOG.md).
+
+License: MIT, see [LICENSE](LICENSE).

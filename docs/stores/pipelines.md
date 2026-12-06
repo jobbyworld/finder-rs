@@ -28,7 +28,7 @@ pub struct Emit { /* fields(...), units(...), tasks(...), document_type(...) */ 
 
 | Id | Reads | Fields | Units | Tasks |
 |---|---|---|---|---|
-| `pdf-info` | PDF (`pyegui_core::pdf::info_of_path`, feature `pdf`) | `pdf.pages`, `pdf.title`, `pdf.author`, `pdf.subject`, `pdf.keywords`, `pdf.creator`, `pdf.producer`, `pdf.created`, `pdf.modified`, `pdf.version`, `pdf.encrypted`, the rights | none | none |
+| `pdf-info` | PDF (`finder_notes::pdf::info_of_path`, feature `pdf`) | `pdf.pages`, `pdf.title`, `pdf.author`, `pdf.subject`, `pdf.keywords`, `pdf.creator`, `pdf.producer`, `pdf.created`, `pdf.modified`, `pdf.version`, `pdf.encrypted`, the rights | none | none |
 | `pdf-text` | PDF (`PdfDocument.text`) | none | one `Page` unit per page | none |
 | `markdown` | `.md` | the front matter keys (`front.<key>`, typed by `.obsidian/types.json` like `frontmatter::PropType`), `md.words`, `md.headings`, `md.links` | `Section` per heading (`Locator::Heading`), `Body` for the whole | the tasks `- [ ]` with `📅`, `⏳`, `due::`, `@due()` |
 | `python` | `.py` | `py.imports`, `py.lines` | `Symbol` per class and function (docstring and signature), `Comment` blocks | `# TODO`, `# FIXME` with an optional date |

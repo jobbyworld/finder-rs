@@ -1,7 +1,6 @@
 # The store interface
 
-**Status: specification.** Signatures are written in Rust (the core is Rust); the Python side gets the same
-operations through `pyegui` wrappers (`finder.py` has no store of its own any more once this exists).
+**Status: specification.** Signatures are written in Rust (the core is Rust); the app (`finder-rs`) uses them directly.
 
 ## 1. Shared types
 
@@ -257,7 +256,7 @@ pane; no `Documents` → no "Type de document" column. This is the runtime twin 
 
 ## 8. Tests every store must pass
 
-A shared **conformance suite** (`pyegui-stores/tests/conformance.rs`): the same cases for each store, each
+A shared **conformance suite** (`finder-stores/tests/conformance.rs`): the same cases for each store, each
 one tagged with the capability it needs and skipped when the store does not declare it. Cases: the
 inheritance of meta values under a folder; `record_folder` drops the vanished; `put` then `is_current` then a
 changed stamp is stale; `search` with accents and case; `by_type`; `version` moves after a write from another

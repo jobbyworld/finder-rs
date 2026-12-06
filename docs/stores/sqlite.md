@@ -17,7 +17,7 @@ the real content store is [Tantivy](tantivy.md) or the full text of a server eng
   indexing threads. One connection per thread; the UI never shares the writer's connection.
 - Read only connections (`mode=ro`) for the "Base SQL" pane and the index search.
 - `:memory:` for the tests.
-- SQL driver: `rusqlite` (`bundled`, `functions`) in Rust; the Python side goes through the extension.
+- SQL driver: `rusqlite` (`bundled`, `functions`) in Rust.
 
 ## Mapping
 
@@ -27,7 +27,7 @@ the real content store is [Tantivy](tantivy.md) or the full text of a server eng
 | Tags | `tags(id, name, color, parent_id, position)`, `items(path, tag_id)` |
 | Favorites | `favorites` |
 | MetaProperties | `meta_defs`, `meta_values(path, def_id, value, source)`, `meta_rules` |
-| FileMetadata | `pdf_info` (kept, for the PDF extractor: the pane and `finder.py` read it) **and** the generic `file_fields(path, extractor, version, size, mtime, name, type, value)` with `PRIMARY KEY (path, extractor, name)` for every other extractor |
+| FileMetadata | `pdf_info` (kept, for the PDF extractor: the pane reads it) **and** the generic `file_fields(path, extractor, version, size, mtime, name, type, value)` with `PRIMARY KEY (path, extractor, name)` for every other extractor |
 | Documents | `documents(path PK, type, confidence, pipeline, pipeline_version, size, mtime, reasons)` |
 | Content | `units(id, path, kind, locator, title, text, folded, lang, size, mtime, extractor, version)`, index on `path`; no full text engine |
 | Tasks | `tasks(id, path, text, done, due, start, locator, size, mtime, extractor, version)`, index on `due` |
@@ -35,7 +35,7 @@ the real content store is [Tantivy](tantivy.md) or the full text of a server eng
 Migration: `CREATE TABLE IF NOT EXISTS` for the new tables, and the existing `PRAGMA table_info` +
 `ALTER TABLE ADD COLUMN` for the old ones. A `schema_version` row in a new `store_meta(key, value)` table
 replaces the column sniffing from the first release of the interface on. **The two declarations of the
-schema (Rust and Python) disappear**: only the Rust store declares it.
+schema disappears**: only the Rust store declares it.
 
 ## Query
 
