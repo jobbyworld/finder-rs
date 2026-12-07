@@ -375,7 +375,6 @@ pub fn show(ui: &mut egui::Ui, text: &str, options: &MarkdownOptions) -> Option<
         editor.set_wide_blocks(wide);
         editor.set_table_overflow(Some(table_overflow));
         editor.set_mermaid_theme(theme.as_deref());
-        editor.set_plain_link_click(true);
         editor.set_heading_numbers(options.heading_numbers);
         editor.set_fold_sections(options.fold_sections);
         editor.set_floating_toc(options.floating_toc);
