@@ -6,18 +6,17 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use eframe::egui::{self, RichText};
-use finder_text::markdown::{self, MarkdownOptions, TableFit};
+use finder_text::markdown;
 #[cfg(feature = "pdf")]
 use finder_pdf::pdf_nav::{Bookmark, Target};
 #[cfg(feature = "pdf")]
 use finder_pdf::pdf_view::{self, PdfDocument, PdfView, PdfViewOptions, ThumbnailOptions};
 use finder_files::watcher::{lock, Core};
 
-use finder_notes::note_view::{self, NoteBodyOptions, OpenRequest};
+use finder_notes::note_view::OpenRequest;
 
 use crate::model::{self, NoteMode, ViewState};
 use crate::notes::NoteEditor;
-use crate::notelinks;
 
 pub enum Body {
     Markdown { text: String, mode: NoteMode, notes: Box<NoteEditor> },
@@ -158,8 +157,6 @@ pub struct Viewer {
     /// the vertical scroll offset of the rendered note at the last frame, and the one to give it at the next
     scroll: f32,
     set_scroll: Option<f32>,
-    /// the round button of the table of contents of the rendered note
-    toc: finder_text::markdown::FloatingToc,
     /// the mode chosen in the topbar, applied at the start of the next frame of the viewer (it belongs to this note)
     pub requested: Option<NoteMode>,
 }
@@ -219,20 +216,26 @@ impl Viewer {
         } else if model::is_image(path) {
             Body::Image
         } else if matches!(ext.as_str(), "md" | "markdown") {
-            Body::Markdown { text: std::fs::read_to_string(path).ok()?, mode: NoteMode::Render, notes: Box::new(NoteEditor::new(path)) }
+            {
+                // a note opens in Édition (the WYSIWYG editor shows it rendered until the caret goes in)
+                let text = std::fs::read_to_string(path).ok()?;
+                let mut notes = Box::new(NoteEditor::new(path));
+                notes.edit_start(&text);
+                Body::Markdown { text, mode: NoteMode::Edit, notes }
+            }
         } else if model::is_text(path) {
             Body::Code { text: std::fs::read_to_string(path).ok()?, lang: ext }
         } else {
             return None;
         };
         lock(core).watch_path(path);
-        Some(Viewer { path: path.to_path_buf(), body, scroll: 0.0, set_scroll: None, toc: Default::default(), requested: None })
+        Some(Viewer { path: path.to_path_buf(), body, scroll: 0.0, set_scroll: None, requested: None })
     }
 
     /// The mode of the note shown (None when the viewer shows no markdown note): what the topbar offers to change
     pub fn note_mode(&self) -> Option<NoteMode> {
         match &self.body {
-            Body::Markdown { mode, .. } => Some(self.requested.unwrap_or(*mode)),
+            Body::Markdown { mode, .. } => Some(note_mode(self.requested.unwrap_or(*mode))),
             Body::Vues(v) => Some(self.requested.map_or(v.mode, |m| if m == NoteMode::Source { m } else { NoteMode::Render })),
             _ => None,
         }
@@ -277,10 +280,8 @@ impl Viewer {
             }
         }
         if let Body::Markdown { text, mode, notes } = &mut self.body {
-            *mode = view.mode;
-            if view.mode == NoteMode::Edit || view.mode == NoteMode::Source {
-                notes.edit_start(text);
-            }
+            *mode = note_mode(view.mode);
+            notes.edit_start(text);
         }
     }
 
@@ -341,6 +342,11 @@ impl Viewer {
     }
 }
 
+/// A markdown note has two modes, Édition (WYSIWYG) and Source: the Vue of before is the Édition.
+fn note_mode(m: NoteMode) -> NoteMode {
+    if m == NoteMode::Source { m } else { NoteMode::Edit }
+}
+
 /// Draws the viewer; says what the app has to do (close it, open what a link points at)
 pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> Shown {
     if lock(core).has_changed(&viewer.path) {
@@ -354,7 +360,7 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
     };
     // the mode asked in the topbar: the transitions below write the typing first
     match (viewer.requested.take(), &mut viewer.body) {
-        (Some(wanted), Body::Markdown { mode, .. }) => *mode = wanted,
+        (Some(wanted), Body::Markdown { mode, .. }) => *mode = note_mode(wanted),
         (Some(wanted), Body::Vues(v)) => v.set_mode(wanted),
         _ => {}
     }
@@ -387,70 +393,23 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
                     notes.edit_start(text);
                 }
             }
+            // the scroll offset belongs to the file: the history gives it back
+            if let Some(y) = set_scroll {
+                notes.set_scroll(y);
+            }
             if *mode == NoteMode::Source {
                 notes.tick(ui.ctx(), dark, text); // a body that waits is written
                 notes.edit_source(ui, text, "viewer-source");
+                scroll = notes.scroll();
             } else {
-                let options = MarkdownOptions {
-                    max_width: Some(if crate::notes::narrow_column() { 640.0 } else { 820.0 }),
-                    align: 0.5,
-                    policies: markdown::Policies { table: if crate::notes::scroll_overflow() { TableFit::Scroll } else { TableFit::Reformat }, code_wide: false, image_wide: false, mermaid_wide: false },
-                    heading_numbers: crate::notes::heading_numbers(),
-                    fold_sections: crate::notes::fold_sections(),
-                    floating_toc: crate::notes::floating_toc(),
-                    fold_key: Some(path.to_string_lossy().into_owned()),
-                    ..Default::default()
-                };
-                // the Properties block of the front matter above the body, which is shown without it
-                // the Properties block is for the Édition mode: the Rendu shows the note, not its front matter
-                let shown = if *mode == NoteMode::Edit {
-                    let shown = notes.show(ui, text);
-                    ui.add_space(notes.edit_gap(dark));
-                    shown
-                } else {
-                    notes.show_without_properties(ui.ctx(), text)
-                };
-                if *mode != NoteMode::Edit {
-                    notes.conflict_ui(ui, text); // the choice is offered in the Rendu mode too
-                }
-                if *mode == NoteMode::Edit {
-                    notes.edit_body(ui, text, core, &mut out.opens);
-                    let (opens, written) = crate::vuesbody::take_embedded();
-                    out.opens.extend(opens);
-                    out.db_written |= written;
-                } else {
-                    let mut body_options = NoteBodyOptions::new(format!("reader {}", path.display()));
-                    body_options.markdown = options;
-                    body_options.max_depth = crate::sheets::try_number("note_embed_depth", dark).unwrap_or(5.0) as usize;
-                    body_options.refresh = std::time::Duration::from_secs_f32(crate::sheets::try_number("note_embed_refresh", dark).unwrap_or(1.0));
-                    body_options.vues_label = "Vues".into();
-                    body_options.vues_renderer = Some(Box::new(|ui, path, section, height| crate::vuesbody::show_embedded(ui, path, section, height)));
-                    body_options.missing_text = "Introuvable".into();
-                    body_options.circular_text = "Intégration circulaire".into();
-                    body_options.too_deep_text = "Intégration trop profonde".into();
-                    // the scroll offset belongs to the file: it is kept when the file is read again
-                    let mut area = egui::ScrollArea::vertical().id_salt(("viewer-md", &path)).auto_shrink([false, false]);
-                    if let Some(y) = set_scroll {
-                        area = area.vertical_scroll_offset(y);
-                    }
-                    let _ = markdown::toc_take();
-                    let result = area.show(ui, |ui| {
-                        notelinks::with_index(&path, core, dark, |index| note_view::note_body(ui, &mut notes.body_state, &shown, &path, index, &body_options))
-                    });
-                    scroll = result.state.clamped_offset().y;
-                    // the round button of the table of contents: a click goes to the heading
-                    let toc_items = markdown::toc_take();
-                    if crate::notes::floating_toc() {
-                        if let Some(k) = viewer.toc.show(ui, result.inner_rect, scroll, &toc_items) {
-                            viewer.set_scroll = Some((scroll + toc_items[k].y - result.inner_rect.top() - 8.0).max(0.0));
-                            ui.ctx().request_repaint();
-                        }
-                    }
-                    out.opens = result.inner.opens;
-                    let (opens, written) = crate::vuesbody::take_embedded();
-                    out.opens.extend(opens);
-                    out.db_written |= written;
-                }
+                // the Properties block of the front matter, then the body in the WYSIWYG editor
+                let _ = notes.show(ui, text);
+                ui.add_space(notes.edit_gap(dark));
+                notes.edit_body(ui, text, core, &mut out.opens);
+                scroll = notes.scroll();
+                let (opens, written) = crate::vuesbody::take_embedded();
+                out.opens.extend(opens);
+                out.db_written |= written;
             }
         }
         Body::Code { text, lang } => markdown::code_view(ui, text, lang, true, "viewer-code"),
@@ -766,7 +725,7 @@ mod tests {
         let mut body = crate::vuesbody::VuesBody::new(&path);
         body.set_mode(NoteMode::Source);
         body.source.as_mut().unwrap().text = "views: [bad".into();
-        let mut viewer = Viewer { path: path.clone(), body: Body::Vues(Box::new(body)), scroll: 0.0, set_scroll: None, toc: Default::default(), requested: None };
+        let mut viewer = Viewer { path: path.clone(), body: Body::Vues(Box::new(body)), scroll: 0.0, set_scroll: None, requested: None };
         let _ = take_left_messages();
         viewer.finish(); // what `on_exit` calls through `finish_notes`
         assert!(take_left_messages().iter().any(|l| l.contains("gardée")));

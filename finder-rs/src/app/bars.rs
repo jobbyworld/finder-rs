@@ -131,14 +131,16 @@ impl FinderApp {
                 }
                 if let Some(current) = note_mode {
                     use crate::model::NoteMode;
-                    let mut cells = vec![glyphs::cell(glyphs::by_name("eye"), current == NoteMode::Render, "Vue")];
-                    if !base_open {
-                        cells.push(glyphs::cell(glyphs::by_name("pencil"), current == NoteMode::Edit, "Édition"));
-                    }
-                    cells.push(glyphs::cell(glyphs::by_name("code"), current == NoteMode::Source, "Source"));
+                    // a `.vues`: Vue / Source; a note: Édition (WYSIWYG) / Source
+                    let first = if base_open {
+                        (glyphs::cell(glyphs::by_name("eye"), current == NoteMode::Render, "Vue"), NoteMode::Render)
+                    } else {
+                        (glyphs::cell(glyphs::by_name("pencil"), current == NoteMode::Edit, "Édition"), NoteMode::Edit)
+                    };
+                    let cells = vec![first.0, glyphs::cell(glyphs::by_name("code"), current == NoteMode::Source, "Source")];
                     let modes = glyphs::segmented(ui, "note-modes", 16.0, &cells);
                     // the click only asks: the viewer applies it at the start of its frame
-                    let all = if base_open { vec![NoteMode::Render, NoteMode::Source] } else { vec![NoteMode::Render, NoteMode::Edit, NoteMode::Source] };
+                    let all = [first.1, NoteMode::Source];
                     let wanted = modes.clicked.map(|i| all[i]);
                     if let (Some(mode), Some(v)) = (wanted, self.viewer.as_mut()) {
                         v.requested = Some(mode);

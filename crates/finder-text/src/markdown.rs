@@ -361,7 +361,6 @@ pub fn show(ui: &mut egui::Ui, text: &str, options: &MarkdownOptions) -> Option<
         }
         let viewer = viewers.entry(key).or_insert_with(|| {
             let mut editor = egui_md::MarkdownEditor::new(text);
-            editor.set_read_only(true);
             editor.set_slash_menu(false);
             editor.set_emoji_completion(false);
             Viewer { editor, seen: pass, folds: Vec::new() }
@@ -384,10 +383,24 @@ pub fn show(ui: &mut egui::Ui, text: &str, options: &MarkdownOptions) -> Option<
         if options.fold_sections {
             folds_before(editor, options.fold_key.as_deref(), options.numbering_start.count, &mut viewer.folds);
         }
-        let output = if options.scrollable {
-            editor.show(ui)
+        // a rendering that cannot be typed in (egui-md has no read-only mode): the static rendering, the links
+        // found by their rectangles
+        let mut draw = |ui: &mut egui::Ui| {
+            let layout = editor.show_static(ui);
+            let pointer = ui.input(|i| i.pointer.interact_pos());
+            let over = pointer.and_then(|p| layout.links.iter().find(|l| l.rect.contains(p)));
+            if let Some(link) = over {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                if ui.input(|i| i.pointer.primary_clicked()) {
+                    return Some(link.url.clone());
+                }
+            }
+            None
+        };
+        let clicked = if options.scrollable {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| draw(ui)).inner
         } else {
-            editor.show_flow(ui)
+            draw(ui)
         };
         if options.fold_sections {
             folds_after(editor, options.fold_key.as_deref(), options.numbering_start.count, &mut viewer.folds);
@@ -396,10 +409,10 @@ pub fn show(ui: &mut egui::Ui, text: &str, options: &MarkdownOptions) -> Option<
         if options.floating_toc && !options.scrollable {
             TOC_ITEMS.with_borrow_mut(|v| v.extend(editor.toc_items()));
         }
-        output
+        clicked
     });
 
-    let url = output.link_clicked.or(output.wikilink_clicked)?;
+    let url = output?;
     if options.open_links {
         finder_style::links::open_link(ui.ctx(), &url);
     }
