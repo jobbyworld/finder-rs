@@ -102,7 +102,7 @@ impl FinderApp {
                         }
                         ui.separator();
                         if let Some(tree) = self.dock.as_mut() {
-                            dock::menu(tree, ui);
+                            dock::menu(tree, &mut self.side, ui);
                         }
                     });
                 ui.add_space(8.0);
@@ -320,6 +320,11 @@ impl FinderApp {
         }
         self.keep_section(title, open);
         (open, header.rect)
+    }
+
+    /// Whether the section called `title` is open
+    pub(crate) fn section_open(&self, title: &str) -> bool {
+        !self.closed_sections.contains(title)
     }
 
     pub(crate) fn keep_section(&mut self, title: &str, open: bool) {

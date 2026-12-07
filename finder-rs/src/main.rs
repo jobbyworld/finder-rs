@@ -17,6 +17,7 @@ mod openapps;
 mod tagsui;
 mod search;
 mod sheets;
+mod sidepanel;
 mod sqlpane;
 #[cfg_attr(not(feature = "terminal"), path = "terminals_off.rs")]
 mod terminals;
