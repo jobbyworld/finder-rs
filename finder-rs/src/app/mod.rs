@@ -224,6 +224,8 @@ struct Saved {
     /// reload the style sheet when its file changes
     watch_sheet: bool,
     dock: Option<String>,
+    /// the sections of the panel on the right and its width
+    side: Option<String>,
     open_folders: Vec<PathBuf>,
     /// the sections of the sidebar that are folded (Favoris, Emplacements, Étiquettes)
     closed_sections: Vec<String>,
@@ -279,6 +281,7 @@ impl Default for Saved {
             blue_folders: !cfg!(target_os = "macos"),
             watch_sheet: false,
             dock: None,
+            side: None,
             open_folders: Vec::new(),
             closed_sections: Vec::new(),
             index_ignore: Default::default(),
@@ -403,6 +406,8 @@ pub struct FinderApp {
     /// the walk of "Indexer le dossier" running in a thread: the folder, the count so far, the result when done
     indexing: Option<(PathBuf, Arc<finder_store::tagstore::IndexProgress>, Arc<Mutex<Option<Option<usize>>>>)>,
     dock: Option<egui_tiles::Tree<Pane>>,
+    /// the panel on the right: the panes that are not folders nor terminals, in sections that fold
+    pub side: crate::sidepanel::SidePanel,
     /// what the system told about the disk, newest last
     pub activity: std::collections::VecDeque<String>,
     select_after: Vec<PathBuf>,
@@ -634,6 +639,7 @@ impl FinderApp {
             .or(saved.folder.filter(|p| is_dir_within(p, 1.5)))
             .unwrap_or(home);
         let folder_for_terminal = folder.clone();
+        let first_panel = saved.side.is_none();
         finder_widgets::icons::set_blue(saved.blue_folders);
         // the icon of the .vues files, instead of the generic one
         finder_widgets::icons::set_extension_icon("vues", Some(include_bytes!("../../../assets/app_icon/vues.svg").to_vec()));
@@ -721,6 +727,7 @@ impl FinderApp {
             note_create: None,
             indexing: None,
             dock: Some(dock::restore(saved.dock.as_deref())),
+            side: crate::sidepanel::SidePanel::restore(saved.side.as_deref()),
             activity: Default::default(),
             select_after: Vec::new(),
             tags: TagStore::open(None).ok(),
@@ -761,6 +768,12 @@ impl FinderApp {
             #[cfg(feature = "pdf")]
             preview_pdf: None,
         };
+        if first_panel {
+            // the first time the panel is there, only the preview is open: the other sections are one click away
+            for pane in dock::SIDE.into_iter().filter(|p| *p != Pane::Preview) {
+                app.keep_section(&crate::sidepanel::SidePanel::key(pane), false);
+            }
+        }
         app.apply_theme(ctx);
         app
     }
@@ -802,6 +815,7 @@ impl eframe::App for FinderApp {
             blue_folders: self.blue_folders,
             watch_sheet: self.watch_sheet,
             dock: self.dock.as_ref().and_then(|d| serde_json::to_string(d).ok()),
+            side: serde_json::to_string(&self.side).ok(),
             open_folders: self.open_folders.iter().cloned().collect(),
             closed_sections: self.closed_sections.iter().cloned().collect(),
             index_ignore: self.index_ignore.clone(),
@@ -973,10 +987,25 @@ impl FinderApp {
         self.hide_new_properties();
         if let Some(mut tree) = self.dock.take() {
             if let Some(pane) = self.pending_pane.take() {
-                dock::reveal(&mut tree, pane);
+                if pane.is_side() {
+                    // its section is added if it was taken away, and opened
+                    self.side.add(pane);
+                    self.keep_section(&crate::sidepanel::SidePanel::key(pane), true);
+                } else {
+                    dock::reveal(&mut tree, pane);
+                }
                 self.show_dock = true;
             }
-            dock::show(self, &mut tree, ui);
+            // the panel on the right takes its share of the body when it is shown, the dock keeps the rest
+            let area = ui.max_rect();
+            let (dock_rect, panel_rect) = match self.show_dock {
+                true => crate::sidepanel::split(ui, area, &mut self.side),
+                false => (area, None),
+            };
+            ui.scope_builder(egui::UiBuilder::new().max_rect(dock_rect), |ui| dock::show(self, &mut tree, ui));
+            if let Some(rect) = panel_rect {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| crate::sidepanel::show(self, ui));
+            }
             self.dock = Some(tree);
         }
     }

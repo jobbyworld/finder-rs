@@ -1,5 +1,6 @@
-//! The dock on the right: panes in tabs that can be closed, moved by their tab and brought back
-//! from the + menu. The layout is kept between runs.
+//! The dock: the folders, the files and the terminals in tabs that can be closed, moved by their tab and brought
+//! back from the + menu. The layout is kept between runs. The other panes are the sections of the panel on the
+//! right (`sidepanel.rs`); their content is drawn by [`side_content`].
 
 use eframe::egui::{self, RichText};
 use egui_tiles::{Container, Tile, TileId, Tiles, Tree, UiResponse};
@@ -34,10 +35,10 @@ pub enum Pane {
     Properties,
 }
 
-/// the panes that are not terminals, in the order of the menu of the panes
-const MENU: [Pane; 9] = [Pane::Preview, Pane::Actions, Pane::Tags, Pane::Properties, Pane::Recent, Pane::Search, Pane::Index, Pane::Activity, Pane::Sql];
-/// the panes of the first dock at the right of the folder, and those of the terminals below
-const SIDE: [Pane; 8] = [Pane::Preview, Pane::Actions, Pane::Tags, Pane::Properties, Pane::Recent, Pane::Search, Pane::Index, Pane::Activity];
+/// the panes of the panel on the right (the ones that are not folders nor terminals), in the order of the menu; the SQL base is with the terminals
+pub const MENU: [Pane; 8] = [Pane::Preview, Pane::Actions, Pane::Tags, Pane::Properties, Pane::Recent, Pane::Search, Pane::Index, Pane::Activity];
+/// the sections the panel has at first
+pub const SIDE: [Pane; 8] = [Pane::Preview, Pane::Actions, Pane::Tags, Pane::Properties, Pane::Recent, Pane::Search, Pane::Index, Pane::Activity];
 /// the shell and the Python prompt (the feature `python`, which needs the feature `terminal`)
 #[cfg(feature = "python")]
 const TERMINALS: [Pane; 2] = [Pane::Shell, Pane::Python];
@@ -50,6 +51,11 @@ const TERMINALS: [Pane; 0] = [];
 
 
 impl Pane {
+    /// A pane that is a section of the panel on the right
+    pub fn is_side(self) -> bool {
+        MENU.contains(&self)
+    }
+
     /// The icon of the tab of a pane
     pub fn icon(self, app: &FinderApp) -> crate::glyphs::Glyph {
         let name = match self {
@@ -88,17 +94,10 @@ impl Pane {
     }
 }
 
-/// The folder with the panes in tabs at its right, and the terminals in tabs below
+/// The folder, and the terminals in tabs below
 fn default_tree() -> Tree<Pane> {
     let mut tiles = Tiles::default();
-    let central = tiles.insert_pane(Pane::Central(0));
-    let side: Vec<TileId> = SIDE.iter().map(|p| tiles.insert_pane(*p)).collect();
-    let side = tiles.insert_tab_tile(side);
-    let top = tiles.insert_horizontal_tile(vec![central, side]);
-    if let Some(Tile::Container(Container::Linear(linear))) = tiles.get_mut(top) {
-        linear.shares.set_share(central, 3.0);
-        linear.shares.set_share(side, 1.0);
-    }
+    let top = tiles.insert_pane(Pane::Central(0));
     if TERMINALS.is_empty() {
         return Tree::new(egui::Id::unique("finder-dock"), top, tiles);
     }
@@ -116,8 +115,16 @@ fn default_tree() -> Tree<Pane> {
 pub fn restore(saved: Option<&str>) -> Tree<Pane> {
     let mut tree = saved.and_then(|s| serde_json::from_str::<Tree<Pane>>(s).ok()).filter(|t| t.root().is_some() && t.tiles.find_pane(&Pane::Central(0)).is_some() && (TERMINALS.is_empty() || TERMINALS.iter().any(|p| t.tiles.find_pane(p).is_some()))).unwrap_or_else(default_tree);
     // the other tabs of folders are not kept between runs: their state is not
-    // (a layout saved by a build with the terminals has panes of them: without the feature they are dropped)
-    let others: Vec<TileId> = tree.tiles.iter().filter_map(|(id, t)| (matches!(t, Tile::Pane(Pane::Central(n)) if *n != 0) || matches!(t, Tile::Pane(Pane::Appearance)) || (matches!(t, Tile::Pane(pane @ (Pane::Shell | Pane::Python)) if !TERMINALS.contains(pane)))).then_some(*id)).collect();
+    // (a layout saved by a build with the terminals has panes of them: without the feature they are dropped);
+    // the panes of the panel on the right were tabs of the dock in the layouts saved before it existed
+    let others: Vec<TileId> = tree.tiles.iter().filter_map(|(id, t)| match t {
+        Tile::Pane(Pane::Central(n)) => (*n != 0).then_some(*id),
+        Tile::Pane(Pane::Appearance) => Some(*id),
+        Tile::Pane(Pane::Sql) => (!with_terminals(&tree.tiles, *id)).then_some(*id),
+        Tile::Pane(pane @ (Pane::Shell | Pane::Python)) => (!TERMINALS.contains(pane)).then_some(*id),
+        Tile::Pane(pane) => pane.is_side().then_some(*id),
+        _ => None,
+    }).collect();
     for id in others {
         tree.remove_recursively(id);
     }
@@ -134,7 +141,7 @@ pub fn restore(saved: Option<&str>) -> Tree<Pane> {
 const INACTIVE_SHEET: f32 = 0.45;
 
 /// The sheet of the dock: what the panes and their active tab are filled with
-fn sheet(visuals: &egui::Visuals) -> egui::Color32 {
+pub(crate) fn sheet(visuals: &egui::Visuals) -> egui::Color32 {
     // the active tab and its pane are one piece; the rest (bars, inactive tabs, gaps) is the tint of the bands
     // the glass of the active content
     // like finder.py (set_glass_style(dock=...)): the glass level of the docks, else the glass of the active layer
@@ -177,11 +184,11 @@ fn rest_tint(visuals: &egui::Visuals) -> egui::Color32 {
 
 /// The corners of the outline of the panes: the rules of the dock (`layout.dock.rounding`; without it `dock_rounding`
 /// of the sheet, see `apply_dock_defaults`)
-fn pane_radius(_dark: bool) -> f32 {
+pub(crate) fn pane_radius(_dark: bool) -> f32 {
     finder_shell::layout::dock_rules().map_or(0.0, |rules| rules.rounding)
 }
 /// Space between the outline of a pane and its contents (`layout.dock.inner_margin`, else `pane_margin`)
-fn pane_margin(dark: bool) -> i8 {
+pub(crate) fn pane_margin(dark: bool) -> i8 {
     finder_shell::layout::dock_inner_margin().unwrap_or_else(|| crate::sheets::number("pane_margin", dark)).round().clamp(0.0, 127.0) as i8
 }
 /// Gap between the panes of the dock (`layout.dock.gap`, else `unified_gap`)
@@ -539,22 +546,28 @@ impl Behavior<'_> {
             self.app.terminal_pane(ui, *pane == Pane::Shell);
             return UiResponse::None;
         }
-        egui::Frame::NONE.inner_margin(egui::Margin::same(pane_margin(ui.visuals().dark_mode))).show(ui, |ui| egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match pane {
-            Pane::Preview => self.app.preview(ui),
-            Pane::Actions => actions_pane(self.app, ui),
-            Pane::Appearance => {}
-            Pane::Activity => activity_pane(self.app, ui),
-            Pane::Sql => crate::sqlpane::pane(&mut self.app.sql, ui),
-            Pane::Tags => crate::tagsui::pane(self.app, ui),
-            Pane::Properties => crate::metaui::pane(self.app, ui),
-            Pane::Recent => crate::tagsui::recent_pane(self.app, ui),
-            Pane::Search => crate::search::pane(self.app, ui),
-            Pane::Index => crate::indexsearch::pane(self.app, ui),
-            Pane::Central(_) | Pane::Shell | Pane::Python => {}
-        }));
+        // a pane of the panel on the right in a tab: only in a layout that could not be read, see `restore`
+        egui::Frame::NONE.inner_margin(egui::Margin::same(pane_margin(ui.visuals().dark_mode))).show(ui, |ui| egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| side_content(self.app, ui, *pane)));
         UiResponse::None
     }
 
+}
+
+/// The content of a pane of the panel on the right, drawn in its section
+pub(crate) fn side_content(app: &mut FinderApp, ui: &mut egui::Ui, pane: Pane) {
+    match pane {
+        Pane::Preview => app.preview(ui),
+        Pane::Actions => actions_pane(app, ui),
+        Pane::Appearance => {}
+        Pane::Activity => activity_pane(app, ui),
+        Pane::Sql => crate::sqlpane::pane(&mut app.sql, ui),
+        Pane::Tags => crate::tagsui::pane(app, ui),
+        Pane::Properties => crate::metaui::pane(app, ui),
+        Pane::Recent => crate::tagsui::recent_pane(app, ui),
+        Pane::Search => crate::search::pane(app, ui),
+        Pane::Index => crate::indexsearch::pane(app, ui),
+        Pane::Central(_) | Pane::Shell | Pane::Python => {}
+    }
 }
 
 pub fn show(app: &mut FinderApp, tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
@@ -578,7 +591,7 @@ pub fn show(app: &mut FinderApp, tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
     let (shown, terminals) = (app.dock_shown(), app.terminals_shown());
     let want: Vec<(TileId, bool)> = tree.tiles.iter().filter_map(|(id, t)| match t {
         Tile::Pane(Pane::Central(_)) => None,
-        Tile::Pane(Pane::Shell | Pane::Python) => Some((*id, terminals)),
+        Tile::Pane(Pane::Shell | Pane::Python | Pane::Sql) => Some((*id, terminals)),
         Tile::Pane(_) => Some((*id, shown)),
         _ => None,
     }).collect();
@@ -627,8 +640,14 @@ pub fn show(app: &mut FinderApp, tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
 }
 
 /// The menu of the panes: a check box for each, to show it or close it, and the first layout
-pub fn menu(tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
-    for pane in MENU.into_iter().chain(TERMINALS) {
+pub fn menu(tree: &mut Tree<Pane>, side: &mut crate::sidepanel::SidePanel, ui: &mut egui::Ui) {
+    ui.label(RichText::new("Panneau de droite").small().weak());
+    side.menu(ui);
+    {
+        ui.separator();
+        ui.label(RichText::new("Terminaux et base").small().weak());
+    }
+    for pane in TERMINALS.into_iter().chain([Pane::Sql]) {
         let found = tree.tiles.find_pane(&pane);
         let mut on = found.is_some();
         if ui.checkbox(&mut on, pane.title()).changed() {
@@ -643,6 +662,7 @@ pub fn menu(tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
     ui.separator();
     if ui.button("Réinitialiser la disposition").clicked() {
         *tree = default_tree();
+        *side = crate::sidepanel::SidePanel::default();
         ui.close();
     }
 }
@@ -663,7 +683,7 @@ pub fn reveal(tree: &mut Tree<Pane>, pane: Pane) {
 fn add(tree: &mut Tree<Pane>, pane: Pane) {
     let id = tree.tiles.insert_pane(pane);
     // next to the panes of its kind: a terminal with the terminals, any other with the panes
-    let kind = |p: &Pane| TERMINALS.contains(p);
+    let kind = |p: &Pane| TERMINALS.contains(p) || *p == Pane::Sql;
     let tabs = tree.tiles.iter().find_map(|(tid, t)| match t {
         Tile::Container(Container::Tabs(tabs)) if tabs.children.iter().any(|c| matches!(tree.tiles.get(*c), Some(Tile::Pane(p)) if !matches!(p, Pane::Central(_)) && kind(p) == kind(&pane))) => Some(*tid),
         _ => None,
@@ -856,4 +876,10 @@ mod tests {
         finder_shell::layout::with_rules(|rules| *rules = previous_rules);
         assert_eq!(actual, expected);
     }
+}
+
+/// Whether the pane of `id` is in the tabs of the terminals (the SQL base of a layout saved before it moved is not)
+fn with_terminals(tiles: &Tiles<Pane>, id: TileId) -> bool {
+    let Some(Tile::Container(Container::Tabs(tabs))) = tiles.parent_of(id).and_then(|p| tiles.get(p)) else { return false };
+    tabs.children.iter().any(|c| matches!(tiles.get(*c), Some(Tile::Pane(p)) if TERMINALS.contains(p)))
 }

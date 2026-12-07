@@ -35,6 +35,7 @@ pub const ZOOM_IN: Glyph = glyph!("zoom-in");
 pub const ZOOM_OUT: Glyph = glyph!("zoom-out");
 pub const COPY: Glyph = glyph!("copy");
 pub const CHEVRON_DOWN: Glyph = glyph!("chevron-down");
+pub const PIN: Glyph = glyph!("pin");
 pub const TAG: Glyph = glyph!("tag");
 pub const PROPERTY: Glyph = glyph!("property");
 pub const TRASH: Glyph = glyph!("trash");

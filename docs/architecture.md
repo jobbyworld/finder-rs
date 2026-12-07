@@ -33,7 +33,8 @@ A new module goes in the crate of its theme and must not import a crate above it
 | `app/mod.rs` | the state (`FinderApp`, `Saved`, `Look`), construction, saving, the frame |
 | `app/*.rs` | the methods of `FinderApp` by theme: `tabs`, `navigation`, `indexing`, `file_ops`, `appearance`, `bars`, `tags_ui`, `preview`, `dialogs`, `docks` |
 | `actions.rs` | one registry of actions, read by the pane, the context menu, the palette and the shortcuts |
-| `dock.rs` | the dock (`egui_tiles`): panes, tabs, layout saved |
+| `dock.rs` | the dock (`egui_tiles`): folders, files and terminals in tabs, layout saved; `side_content` draws the pane of a section |
+| `sidepanel.rs` | the panel on the right: the other panes as sections that fold (`SidePanel`: sections and width saved; the folding is `closed_sections` under `volet:<title>`) |
 | `views.rs`, `viewer.rs` | the file views fed with the folder, selection and sort; the viewer (markdown, code, image, PDF) |
 | `notes.rs`, `notelinks.rs` | the notes: properties, body edited through a guarded queue, links asked of the database (the watcher and the sheet around `finder_store::notelinks`) |
 | `tagsui.rs`, `metaui.rs`, `search.rs`, `indexsearch.rs`, `sqlpane.rs`, `vuesbody.rs` | the panes of tags, properties, search, index, SQL, and a `.vues` in the viewer (the criteria and queries are in `finder-store`) |
