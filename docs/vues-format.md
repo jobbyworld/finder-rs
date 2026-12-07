@@ -353,3 +353,5 @@ returned as a `VuesEdit` for `vues::apply` and shows at once; a change of view t
 
 See [assets/vues/projets.vues](../assets/vues/projets.vues) and
 [assets/vues/factures.vues](../assets/vues/factures.vues).
+
+![[../assets/vues/projets.vues]]

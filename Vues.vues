@@ -1,0 +1,40 @@
+# Vues : un modèle à corriger (un tableau, un calendrier et un kanban sur les fichiers de ce dossier)
+# Le format est décrit dans docs/vues-format.md
+version: 1
+target:
+  roots: ["."]       # le dossier de ce fichier ; "~/Documents" ou un chemin absolu marchent aussi
+  kind: files        # files, folders ou all
+  recursive: true
+  filters:
+    and:
+      - file.ext=="md"
+  # filters: 'file.ext == "pdf"'
+views:
+  - type: table
+    name: Tableau
+    order:
+      - file.name
+      - file.mtime
+      - file.ownTags
+      - file.folder
+      - file.lastOpened
+      - file.ext
+    sort:
+      - property: file.mtime
+        direction: desc
+    # groupBy:
+    #   property: file.ext
+    columnSize:
+      file.ext: 78
+  - type: calendar
+    name: Calendrier
+    date: file.mtime
+  - type: kanban
+    name: Kanban
+    # column: meta.Statut   # une propriété à choix, créée dans le panneau Propriétés
+    column: meta.Statut
+    card:
+      fields:
+        - file.lastOpened
+        - file.icon
+        - file.folder
