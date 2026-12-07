@@ -342,8 +342,12 @@ pub fn show(app: &mut FinderApp, ui: &mut egui::Ui) {
         let icons = app.view == ViewMode::Icons;
         let mut view = if icons { app.views.icons.take() } else { app.views.list.take() }.expect("view in use");
         feed_folder(&mut view, app, &paths);
+        if icons {
+            view.kind_filter = app.icon_filter.clone();
+            view.group_by = app.icon_group;
+        }
         let shape = if icons {
-            Shape::Icons { icon: app.icon_view_size.unwrap_or(ICON_SIZE), tile: Vec2Size { w: 1.0, h: 1.0 }, per_row: 1 }
+            Shape::Icons { icon: app.icon_view_size.unwrap_or(ICON_SIZE), tile: Vec2Size { w: 1.0, h: 1.0 }, per_row: 1, groups: vec![] }
         } else {
             use SortBy::*;
             let mut columns: Vec<(Column, f32)> = [Name, Modified, Size, Kind].into_iter().map(|s| (Column::Sort(s), 0.0)).collect();

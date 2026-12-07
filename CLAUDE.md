@@ -21,7 +21,7 @@ PDF metadata read, mermaid diagrams drawn) to the terminal and to `~/.local/shar
 `crates/finder-style/src/debuglog.rs` (`dlog!`). `FINDER_TAGS=path` changes the database, `FINDER_OPEN=file` opens a
 file at the start (for checks of the look), `FINDER_SHEETS=dir` adds style sheets, `FINDER_DROP_LOG` logs the drops.
 
-**Cargo features** (all in `default`): `pdf`, `mermaid`, `terminal`, `python` (needs `terminal`), `wgpu`, `http-images`.
+**Cargo features** (all in `default`): `pdf`, `mermaid`, `terminal`, `python` (needs `terminal`), `wgpu`, `http-images`, `heic` (HEIC pictures, pure Rust).
 A feature changes what is compiled in every crate that has it, so check the combinations:
 
 ```bash

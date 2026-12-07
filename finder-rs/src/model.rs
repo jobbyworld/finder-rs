@@ -152,6 +152,10 @@ pub fn kind_of(e: &Entry) -> String {
 }
 
 pub fn is_image(path: &Path) -> bool {
+    #[cfg(feature = "heic")]
+    if crate::heic::is_heic(path) {
+        return true;
+    }
     let ext = path.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
     matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "svg")
 }

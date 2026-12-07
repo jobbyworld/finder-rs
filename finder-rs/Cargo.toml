@@ -25,10 +25,11 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 egui_tiles = "0.19.0"
-egui-md = { git = "https://github.com/jobbyworld/egui-md", rev = "08ade35728a1d2381fbd2c649072570bdedf77d3", default-features = false, features = ["syntect", "emoji", "svg-text"] }
+egui-md = { git = "https://github.com/jobbyworld/egui-md", rev = "6fc2bdadaaafb3b6da2b2fe71110dc3531ca40a7", default-features = false, features = ["syntect", "emoji", "svg-text"] }
 chrono = "0.4.45"
 rusqlite = { version = "0.32", features = ["bundled", "functions"] }
 fs4 = { version = "1.1.0", features = ["sync"] }
+zune-heic = { version = "0.5", optional = true }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 trash = "5"
@@ -37,10 +38,11 @@ trash = "5"
 winresource = "0.1"
 
 [features]
-default = ["pdf", "mermaid", "terminal", "python", "wgpu", "http-images"]
+default = ["pdf", "mermaid", "terminal", "python", "wgpu", "http-images", "heic"]
 mermaid = ["finder-text/mermaid", "egui-md/mermaid"]
 pdf = ["dep:finder-pdf", "finder-text/pdf", "finder-store/pdf"]
 terminal = ["dep:finder-terminal"]
 python = ["terminal"]   # the Python prompt pane of the dock (it looks for the interpreter of the system when it opens)
 wgpu = ["eframe/wgpu"]
 http-images = ["egui_extras/http"]
+heic = ["dep:zune-heic"]   # reads the HEIC / HEIF pictures (pure Rust decoder), see `heic.rs`

@@ -8,6 +8,8 @@ mod app;
 mod cards;
 mod dock;
 mod glyphs;
+#[cfg(feature = "heic")]
+mod heic;
 mod indexsearch;
 mod metaui;
 mod model;

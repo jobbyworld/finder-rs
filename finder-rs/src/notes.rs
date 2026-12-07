@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Color32};
 use finder_notes::embed::body_with_front;
 use finder_notes::frontmatter::{self, PropType, Value};
-use finder_notes::note_view::{NoteBodyState, OpenRequest};
+use finder_notes::note_view::OpenRequest;
 use finder_files::watcher::Core;
 use finder_notes::note_properties::{self, NoteChange, NotePropertiesOptions, NotePropertiesState};
 use finder_store::guarded_write::{read_twice, write_atomic};
@@ -182,11 +182,14 @@ pub struct NoteEditor {
     md_text: String,
     /// the disk changed under the typing: the body waits for the person to choose
     conflict: bool,
-    /// the embeds resolved for the body drawn
-    pub body_state: NoteBodyState,
     /// the "Source" mode: the whole file as a text (LF), the text of the disk it started from, what was typed and
     /// is not written yet, and whether the disk changed under it
     src: Option<String>,
+    /// the editor of the Source mode: egui-md in source mode, on the whole file (front matter included)
+    src_md: Option<egui_md::MarkdownEditor>,
+    /// the scroll offset to give back to the editor (the history), and the last one read from it
+    pending_scroll: Option<f32>,
+    scroll: f32,
     src_base: String,
     src_pending: Option<String>,
     src_conflict: bool,
@@ -291,8 +294,10 @@ impl NoteEditor {
             md: None,
             md_text: String::new(),
             conflict: false,
-            body_state: NoteBodyState::new(),
             src: None,
+            src_md: None,
+            pending_scroll: None,
+            scroll: 0.0,
             src_base: String::new(),
             src_pending: None,
             src_conflict: false,
@@ -478,9 +483,21 @@ impl NoteEditor {
     }
 
     /// Enters the "Édition" mode: the body typed so far (if a change waits) or the one of the disk
+    /// The vertical scroll offset of the editor (kept by the history)
+    pub fn scroll(&self) -> f32 {
+        self.scroll
+    }
+
+    /// Gives a scroll offset back to the editor at its next frame (a return in the history)
+    pub fn set_scroll(&mut self, y: f32) {
+        self.pending_scroll = Some(y);
+        self.scroll = y;
+    }
+
     pub fn edit_start(&mut self, text: &str) {
         self.md = None;
         self.src = None;
+        self.src_md = None;
         if !self.conflict {
             self.base = norm(frontmatter::split(text).body); // a conflict keeps the base the typing started from
         }
@@ -565,14 +582,24 @@ impl NoteEditor {
         }
         let mut buffer = self.src.take().unwrap_or_default();
         let before = buffer.clone();
-        egui::ScrollArea::both().id_salt(id.to_owned()).auto_shrink([false, false]).show(ui, |ui| {
-            let size = ui.available_size();
-            let rows = (size.y / ui.text_style_height(&egui::TextStyle::Monospace)).floor().max(4.0) as usize;
-            ui.add_sized(
-                [size.x, size.y],
-                egui::TextEdit::multiline(&mut buffer).code_editor().desired_width(f32::INFINITY).desired_rows(rows).lock_focus(true),
-            );
+        // egui-md in source mode: every mark visible, the same undo, search and line moves as the Édition
+        let editor = self.src_md.get_or_insert_with(|| {
+            let mut e = egui_md::MarkdownEditor::new(&buffer).id_salt(id.to_owned());
+            e.set_source_mode(true);
+            e.set_slash_menu(false);
+            e
         });
+        if editor.text() != buffer {
+            editor.set_markdown(&buffer); // the text changed outside the editor (a reload, a conflict resolved)
+        }
+        if let Some(y) = self.pending_scroll.take() {
+            editor.set_scroll_offset(y);
+        }
+        let changed = editor.show(ui).changed;
+        self.scroll = editor.scroll_offset();
+        if changed {
+            buffer = editor.to_markdown();
+        }
         if buffer != before {
             self.src_pending = if buffer != self.src_base { Some(buffer.clone()) } else { None };
             self.since = Instant::now();
@@ -664,7 +691,11 @@ impl NoteEditor {
         if fold_sections() {
             finder_text::markdown::folds_before(editor, Some(&fold_key), 0, &mut self.folds);
         }
+        if let Some(y) = self.pending_scroll.take() {
+            editor.set_scroll_offset(y);
+        }
         let out = editor.show(ui);
+        self.scroll = editor.scroll_offset();
         if fold_sections() {
             finder_text::markdown::folds_after(editor, Some(&fold_key), 0, &mut self.folds);
         }
@@ -756,16 +787,6 @@ impl NoteEditor {
     /// The space between the bar of the note and what follows
     pub fn edit_gap(&self, dark: bool) -> f32 {
         number("note_edit_gap", EDIT_GAP, dark)
-    }
-
-    /// The text to draw when the block of the properties is not shown (the Rendu mode): what waits is still written
-    pub fn show_without_properties(&mut self, ctx: &egui::Context, text: &mut String) -> String {
-        let dark = ctx.global_style().visuals.dark_mode;
-        self.tick(ctx, dark, text);
-        if !text.trim().is_empty() {
-            self.seen = true;
-        }
-        self.shown(text)
     }
 
     /// Draws the block of the properties above the body and returns the text to draw (the whole file, with what waits to

@@ -19,4 +19,5 @@ pub mod tab_paint;
 pub mod tab_style;
 pub mod table;
 pub mod tabs;
+pub mod thumbnails;
 pub mod view_input;

@@ -12,6 +12,7 @@ use finder_files::watcher::{default_core, expand, lock, Core, Entry};
 use serde::{Deserialize, Serialize};
 
 use crate::actions;
+pub(crate) use palette::{PaletteOptions, PaletteState};
 use crate::dock::{self, Pane};
 use crate::glyphs;
 use finder_files::path::{breadcrumb, combo, BreadcrumbOptions, ComboOptions};
@@ -32,6 +33,7 @@ mod bars;
 mod tags_ui;
 mod preview;
 mod dialogs;
+mod palette;
 mod docks;
 
 const STATE_KEY: &str = "finder-state";
@@ -206,6 +208,11 @@ struct Saved {
     tree_icon_size: Option<f32>,
     /// the side of the icons of the icon view (56 by default)
     pub icon_view_size: Option<f32>,
+    /// the icon view and the `.vues` show the thumbnail of a picture, an SVG or a PDF instead of its icon
+    pub icon_thumbnails: bool,
+    /// the kinds kept by the icon view (`Kind::key`, joined by commas, empty: all) and its grouping (`GroupBy::key`)
+    pub icon_filter: String,
+    pub icon_group: String,
     /// the widths of the columns of the list and of the tree, by view and column key
     column_widths: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f32>>,
     /// the meta properties shown as columns (ids of `meta_defs`)
@@ -271,6 +278,9 @@ impl Default for Saved {
             list_icon_size: None,
             tree_icon_size: None,
             icon_view_size: None,
+            icon_thumbnails: false,
+            icon_filter: String::new(),
+            icon_group: String::new(),
             column_widths: Default::default(),
             meta_columns: Vec::new(),
             hidden_columns: Default::default(),
@@ -330,6 +340,12 @@ pub struct FinderApp {
     tree_icon_size: Option<f32>,
     /// the side of the icons of the icon view (56 by default)
     pub icon_view_size: Option<f32>,
+    pub icon_thumbnails: bool,
+    /// the icon view shows one kind of item only (None: all), and groups its items
+    pub icon_filter: Vec<finder_files::kinds::Kind>,
+    pub icon_group: finder_files::kinds::GroupBy,
+    /// the settings menu of the icon view is open (it stays open until the pointer leaves it or its cross is clicked)
+    pub icon_menu_open: bool,
     pub column_widths: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f32>>,
     pub meta_columns: Vec<i64>,
     pub meta_seen: Vec<i64>,
@@ -391,13 +407,10 @@ pub struct FinderApp {
     confirm_tag_delete: Option<(i64, String)>,
     /// the name of the tag being edited in the title of its view (the tag, the text)
     tag_title: Option<(i64, String)>,
-    /// the action palette: (query, highlighted row)
-    palette: Option<(String, usize)>,
-    /// the palette shows the tree of the tags (the page that slides in) and its highlighted row
-    palette_tags: bool,
-    palette_cursor: usize,
-    /// what is typed in the field of the page of the tags (a name or a path a/b/c)
-    palette_tag_query: String,
+    /// the popup of the action palette (None: closed)
+    palette: Option<PaletteState>,
+    /// the palette of the Actions section of the panel on the right (its own state)
+    pub(crate) palette_pane: PaletteState,
     /// the Base SQL pane
     pub sql: crate::sqlpane::SqlState,
     pub notice: Option<String>,
@@ -550,6 +563,13 @@ impl FinderApp {
         // the system fonts of the diagrams are loaded on a thread now, not on the first note that has one
         finder_text::markdown::preload_fonts();
         egui_extras::install_image_loaders(&cc.egui_ctx);
+        #[cfg(feature = "heic")]
+        crate::heic::install(&cc.egui_ctx);
+        #[cfg(feature = "pdf")]
+        finder_widgets::thumbnails::set_pdf_renderer(|path, width| {
+            let mut doc = finder_pdf::pdf_view::PdfDocument::open(path.to_string_lossy().into_owned(), None, true);
+            doc.render_png(1, Some(width), 1.0, false)?.ok()
+        });
         let mut saved: Saved = cc
             .storage
             .and_then(|s| s.get_string(STATE_KEY))
@@ -610,6 +630,9 @@ impl FinderApp {
             list_icon_size: self.list_icon_size,
             tree_icon_size: self.tree_icon_size,
             icon_view_size: self.icon_view_size,
+            icon_thumbnails: self.icon_thumbnails,
+            icon_filter: self.icon_filter.iter().map(|k| k.key()).collect::<Vec<_>>().join(","),
+            icon_group: self.icon_group.key().to_owned(),
             column_widths: self.column_widths.clone(),
             meta_columns: self.meta_columns.clone(),
             meta_seen: self.meta_seen.clone(),
@@ -674,6 +697,10 @@ impl FinderApp {
             list_icon_size: saved.list_icon_size.filter(|v| v.is_finite()).map(|v| v.clamp(12.0, 64.0)),
             tree_icon_size: saved.tree_icon_size.filter(|v| v.is_finite()).map(|v| v.clamp(12.0, 64.0)),
             icon_view_size: saved.icon_view_size.filter(|v| v.is_finite()).map(|v| v.clamp(16.0, 256.0)),
+            icon_thumbnails: saved.icon_thumbnails,
+            icon_filter: saved.icon_filter.split(',').filter_map(finder_files::kinds::Kind::from_key).collect(),
+            icon_menu_open: false,
+            icon_group: finder_files::kinds::GroupBy::from_key(&saved.icon_group),
             column_widths: saved.column_widths.clone(),
             meta_columns: saved.meta_columns.clone(),
             meta_seen: saved.meta_seen.clone(),
@@ -719,9 +746,7 @@ impl FinderApp {
             confirm_tag_delete: None,
             tag_title: None,
             palette: None,
-            palette_tags: false,
-            palette_cursor: 0,
-            palette_tag_query: String::new(),
+            palette_pane: PaletteState::default(),
             sql: Default::default(),
             notice: None,
             note_create: None,
@@ -805,6 +830,9 @@ impl eframe::App for FinderApp {
             list_icon_size: self.list_icon_size,
             tree_icon_size: self.tree_icon_size,
             icon_view_size: self.icon_view_size,
+            icon_thumbnails: self.icon_thumbnails,
+            icon_filter: self.icon_filter.iter().map(|k| k.key()).collect::<Vec<_>>().join(","),
+            icon_group: self.icon_group.key().to_owned(),
             column_widths: self.column_widths.clone(),
             meta_columns: self.meta_columns.clone(),
             meta_seen: self.meta_seen.clone(),
@@ -860,6 +888,7 @@ impl eframe::App for FinderApp {
             self.apply_theme(&ctx);
         }
         self.reload_sheet_if_changed(ui.ctx());
+        finder_widgets::thumbnails::set_enabled(self.icon_thumbnails);
         if std::env::var_os("FINDER_TAB2").is_some() && ui.ctx().cumulative_frame_nr() == 20 {
             self.open_in_new_tab(self.folder().to_path_buf()); // for the checks with two tabs of folder
         }
