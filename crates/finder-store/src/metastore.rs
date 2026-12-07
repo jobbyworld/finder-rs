@@ -277,6 +277,15 @@ impl TagStore {
 mod tests {
     use super::*;
 
+    /// A path of the fixtures, written with `/` and no drive, as the one of the platform (an absolute path with a drive, in lower case like `tagstore::key`, on Windows)
+    fn native(path: &str) -> String {
+        if cfg!(windows) { format!("c:{}", path.replace('/', "\\")).to_lowercase() } else { path.to_owned() }
+    }
+
+    fn np(path: &str) -> std::path::PathBuf {
+        std::path::PathBuf::from(native(path))
+    }
+
     fn store() -> TagStore {
         TagStore::open(Some(Path::new(":memory:"))).unwrap()
     }
@@ -312,7 +321,7 @@ mod tests {
     fn values_are_set_read_and_removed_and_follow_their_property() {
         let mut s = store();
         let def = s.create_meta("Prix", MetaType::Number).unwrap();
-        let file = Path::new("/tmp/a.txt");
+        let file = &np("/tmp/a.txt");
         assert_eq!(s.meta_value(file, def), None);
         s.set_meta_value(file, def, Some("12"));
         s.set_meta_value(file, def, Some("15"));
@@ -335,7 +344,7 @@ mod tests {
         assert!(s.update_meta(&d));
         let (a, b, c) = (s.add_choice_option(def, "a").unwrap(), s.add_choice_option(def, "b").unwrap(), s.add_choice_option(def, "c").unwrap());
         assert_eq!(s.add_choice_option(def, "A"), Some(a));
-        let (f1, f2, f3) = (Path::new("/tmp/1"), Path::new("/tmp/2"), Path::new("/tmp/3"));
+        let (f1, f2, f3) = (&np("/tmp/1"), &np("/tmp/2"), &np("/tmp/3"));
         s.set_meta_value(f1, def, Some(&encode_ids(&[a, b], true)));
         s.set_meta_value(f2, def, Some(&encode_ids(&[b], true)));
         s.set_meta_value(f3, def, Some(&encode_ids(&[a, c], true)));
@@ -354,13 +363,13 @@ mod tests {
         use finder_notes::meta::{resolve, Resolved};
         let mut s = store();
         let def = s.create_meta("Client", MetaType::Text).unwrap();
-        s.set_meta_value(Path::new("/tmp/p"), def, Some("ACME"));
-        s.set_meta_value(Path::new("/tmp/q/x"), def, Some("Zed"));
+        s.set_meta_value(&np("/tmp/p"), def, Some("ACME"));
+        s.set_meta_value(&np("/tmp/q/x"), def, Some("Zed"));
         let all = s.meta_all(def);
         assert_eq!(all.len(), 2);
-        let found = resolve(&all, &crate::tagstore::key(Path::new("/tmp/p/a/b.txt")), std::path::MAIN_SEPARATOR, || false);
+        let found = resolve(&all, &crate::tagstore::key(&np("/tmp/p/a/b.txt")), std::path::MAIN_SEPARATOR, || false);
         assert!(matches!(found, Resolved::Inherited { ref value, .. } if value == "ACME"));
-        assert!(matches!(resolve(&all, &crate::tagstore::key(Path::new("/tmp/q")), std::path::MAIN_SEPARATOR, || true), Resolved::Summary(_)));
+        assert!(matches!(resolve(&all, &crate::tagstore::key(&np("/tmp/q")), std::path::MAIN_SEPARATOR, || true), Resolved::Summary(_)));
     }
 
     #[test]
@@ -372,27 +381,28 @@ mod tests {
         s.update_meta(&d);
         let year = s.create_meta("Year", MetaType::Number).unwrap();
         for (path, dir) in [("/data/Alpha", true), ("/data/Alpha/2024", true), ("/data/Alpha/2024/f.txt", false), ("/data/Beta", true), ("/data/Beta/xx", true), ("/other/Gamma", true)] {
-            s.db.execute("INSERT INTO files (path, is_dir) VALUES (?, ?)", params![path, dir as i64]).unwrap();
+            s.db.execute("INSERT INTO files (path, is_dir) VALUES (?, ?)", params![native(path), dir as i64]).unwrap();
         }
-        let rule = s.add_meta_rule(Path::new("/data"), "{project}/{year}").unwrap();
-        assert_eq!(s.add_meta_rule(Path::new("/data"), "no names"), None);
-        s.set_meta_value(Path::new("/data/Beta"), project, Some("1"));
+        let rule = s.add_meta_rule(&np("/data"), "{project}/{year}").unwrap();
+        assert_eq!(s.add_meta_rule(&np("/data"), "no names"), None);
+        s.set_meta_value(&np("/data/Beta"), project, Some("1"));
         let (written, unknown) = s.apply_meta_rules();
         assert!(unknown.is_empty());
         assert_eq!(written, 2, "Alpha and Alpha/2024; Beta is typed and Beta/xx is not a number");
-        let label = |p: &str| s.meta_value(Path::new(p), project).and_then(|v| finder_notes::meta::decode_ids(&v).first().copied()).and_then(|id| s.meta_def(project).unwrap().config.label_of(id).map(str::to_owned));
-        assert_eq!(label("/data/Alpha").as_deref(), Some("Alpha"));
-        assert_eq!(s.meta_value(Path::new("/data/Alpha/2024"), year).as_deref(), Some("2024"));
-        assert_eq!(s.meta_value(Path::new("/other/Gamma"), project), None, "outside the root");
-        assert_eq!(s.meta_value(Path::new("/data/Beta"), project).as_deref(), Some("1"), "typed value kept");
+        let label = |p: &str| s.meta_value(&np(p), project).and_then(|v| finder_notes::meta::decode_ids(&v).first().copied()).and_then(|id| s.meta_def(project).unwrap().config.label_of(id).map(str::to_owned));
+        // the keys of the paths are in lower case on Windows, and so are the names read from them
+        assert_eq!(label("/data/Alpha").map(|l| l.to_lowercase()).as_deref(), Some("alpha"));
+        assert_eq!(s.meta_value(&np("/data/Alpha/2024"), year).as_deref(), Some("2024"));
+        assert_eq!(s.meta_value(&np("/other/Gamma"), project), None, "outside the root");
+        assert_eq!(s.meta_value(&np("/data/Beta"), project).as_deref(), Some("1"), "typed value kept");
         // applying again changes nothing; disabling a rule takes its values away
         assert_eq!(s.apply_meta_rules().0, 2);
         let mut r = s.meta_rules()[0].clone();
         r.enabled = false;
         s.update_meta_rule(&r);
         s.apply_meta_rules();
-        assert_eq!(s.meta_value(Path::new("/data/Alpha/2024"), year), None);
-        assert_eq!(s.meta_value(Path::new("/data/Beta"), project).as_deref(), Some("1"));
+        assert_eq!(s.meta_value(&np("/data/Alpha/2024"), year), None);
+        assert_eq!(s.meta_value(&np("/data/Beta"), project).as_deref(), Some("1"));
         s.delete_meta_rule(rule);
         assert!(s.meta_rules().is_empty());
     }
@@ -400,7 +410,7 @@ mod tests {
     #[test]
     fn a_pattern_that_names_a_missing_property_is_reported() {
         let mut s = store();
-        s.add_meta_rule(Path::new("/data"), "{Client}/{x}").unwrap();
+        s.add_meta_rule(&np("/data"), "{Client}/{x}").unwrap();
         s.create_meta("client", MetaType::Text).unwrap();
         assert_eq!(s.apply_meta_rules(), (0, vec!["x".to_owned()]));
     }
@@ -415,13 +425,13 @@ mod tests {
         let (perso, pro) = (d.config.add_option("perso").unwrap(), d.config.add_option("pro").unwrap());
         s.update_meta(&d);
         for (path, dir) in [("/V", true), ("/V/Github", true), ("/V/Github/a", true), ("/V/Github/a/x", false), ("/V/Github-pro", true), ("/V/Github-pro/b", true)] {
-            s.db.execute("INSERT INTO files (path, is_dir) VALUES (?, ?)", params![path, dir as i64]).unwrap();
+            s.db.execute("INSERT INTO files (path, is_dir) VALUES (?, ?)", params![native(path), dir as i64]).unwrap();
         }
-        s.add_meta_rule(Path::new("/V"), "github[privacy=perso]/{repo}").unwrap();
-        s.add_meta_rule(Path::new("/V"), "github-pro[privacy=pro]/{repo}").unwrap();
+        s.add_meta_rule(&np("/V"), "github[privacy=perso]/{repo}").unwrap();
+        s.add_meta_rule(&np("/V"), "github-pro[privacy=pro]/{repo}").unwrap();
         let (_, unknown) = s.apply_meta_rules();
         assert!(unknown.is_empty());
-        let get = |p: &str, def| s.meta_value(Path::new(p), def);
+        let get = |p: &str, def| s.meta_value(&np(p), def);
         assert_eq!(get("/V/Github", privacy), Some(perso.to_string()));
         assert_eq!(get("/V/Github-pro", privacy), Some(pro.to_string()));
         assert_eq!(get("/V/Github/a", 1).as_deref(), Some("a"));

@@ -469,6 +469,17 @@ pub fn open() -> rusqlite::Result<Connection> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A path of the fixtures, written with `/` and no drive, as the one of the platform (an absolute path with a drive,
+    /// in lower case like `tagstore::key`, on Windows)
+    fn native(path: &str) -> String {
+        if cfg!(windows) { format!("c:{}", path.replace('/', "\\")).to_lowercase() } else { path.to_owned() }
+    }
+
+    /// A script of SQL whose quoted strings that start with `/` are paths of the fixtures
+    fn native_sql(sql: &str) -> String {
+        sql.split('\x27').enumerate().map(|(i, part)| if i % 2 == 1 && part.starts_with('/') { native(part) } else { part.to_owned() }).collect::<Vec<_>>().join("'")
+    }
+
 
     const NOW: f64 = 1_800_000_000.0;
     const DAY: f64 = 86_400.0;
@@ -479,7 +490,7 @@ mod tests {
         db.execute_batch(crate::tagstore::SCHEMA).unwrap();
         crate::tagstore::add_index_columns(&db);
         let file = |path: &str, name: &str, parent: &str, is_dir: i64, size: i64, modified: f64| {
-            db.execute("INSERT INTO files (path, name, parent, is_dir, size, modified) VALUES (?, ?, ?, ?, ?, ?)", rusqlite::params![path, name, parent, is_dir, size, modified]).unwrap();
+            db.execute("INSERT INTO files (path, name, parent, is_dir, size, modified) VALUES (?, ?, ?, ?, ?, ?)", rusqlite::params![native(path), name, native(parent), is_dir, size, modified]).unwrap();
         };
         file("/a", "a", "/", 1, 0, NOW);
         file("/a/École.pdf", "École.pdf", "/a", 0, 5_000_000, NOW - 2.0 * DAY);
@@ -490,7 +501,7 @@ mod tests {
         let pdf = |path: &str, pages: i64, encrypted: i64, can_copy: i64, title: &str, author: &str, producer: &str, version: &str, created: f64| {
             db.execute(
                 "INSERT INTO pdf_info (path, pages, encrypted, needs_password, can_copy, can_print, can_modify, title, author, producer, pdf_version, created, error) VALUES (?, ?, ?, 0, ?, 1, 1, ?, ?, ?, ?, ?, NULL)",
-                rusqlite::params![path, pages, encrypted, can_copy, title, author, producer, version, created],
+                rusqlite::params![native(path), pages, encrypted, can_copy, title, author, producer, version, created],
             )
             .unwrap();
         };
@@ -583,11 +594,11 @@ mod tests {
     #[test]
     fn a_meta_property_is_read_on_the_item_or_its_nearest_folder() {
         let db = index();
-        db.execute_batch(
+        db.execute_batch(&native_sql(
             "INSERT INTO meta_defs (id, name, type, config) VALUES (1, 'Client', 'text', '{}'), (2, 'Pages', 'number', '{}'), (3, 'Statut', 'choice', '{\"multiple\":true}'), (4, 'Revu', 'bool', '{}');
              INSERT INTO meta_values (path, def_id, value) VALUES ('/a', 1, 'Écoles du Sud'), ('/a/notes.txt', 1, 'Autre'), ('/ab/Rapport.pdf', 2, '12'),
                 ('/ab/Rapport.pdf', 3, '[2,5]'), ('/ab/Secret.pdf', 3, '5'), ('/a', 4, '1'), ('/a/notes.txt', 4, '0');",
-        )
+        ))
         .unwrap();
         let c = |def, ty, op, text: &str| MetaCriterion { def, ty, op, text: text.into() };
         let with = |m: Vec<MetaCriterion>| IndexFilters { meta: m, kind: Kind::Files, ..Default::default() };
