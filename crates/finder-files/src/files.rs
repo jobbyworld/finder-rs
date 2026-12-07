@@ -482,6 +482,11 @@ pub struct FolderView {
     pub folder_changed: bool,
     /// the size of the icons of the icon view
     pub icon_size: f32,
+    /// the icon view shows one kind of item only, and groups its items (`kinds`)
+    pub kind_filter: Vec<crate::kinds::Kind>,
+    /// the titles of the groups that are folded
+    pub collapsed_groups: HashSet<String>,
+    pub group_by: crate::kinds::GroupBy,
     /// the items shown instead of the folder, e.g. the result of a search
     pub paths: Option<Vec<PathBuf>>,
     /// takes the keyboard focus back at every frame, unless a text field is being edited
@@ -526,6 +531,9 @@ impl FolderView {
             band: None,
             folder_changed: false,
             icon_size: 48.0,
+            kind_filter: Vec::new(),
+            collapsed_groups: HashSet::new(),
+            group_by: crate::kinds::GroupBy::None,
             paths: None,
             keep_focus: false,
         }
@@ -668,6 +676,11 @@ impl FolderView {
         self.values.refresh();
         let visible: Vec<Entry> = all.iter().filter(|e| self.show_hidden || !e.hidden).cloned().collect();
         let entries = arrange(visible, |e| e, &rules, hooks, &mut self.values, true, true);
+        let entries = if !self.kind_filter.is_empty() || self.group_by != crate::kinds::GroupBy::None {
+            crate::kinds::filter_and_group(entries, &self.kind_filter, self.group_by, std::time::SystemTime::now())
+        } else {
+            entries
+        };
         self.shown = entries.iter().map(|e| e.path.clone()).collect();
         entries
     }
@@ -759,8 +772,26 @@ pub enum Shape {
         icon: f32,
         tile: Vec2Size,
         per_row: usize,
+        /// the groups of the items, with a title row before each (empty: no groups)
+        groups: Vec<IconGroup>,
     },
 }
+
+/// A group of the icon view: its title, the items it holds (a range of the entries) and where it starts
+#[derive(Clone, Debug, PartialEq)]
+pub struct IconGroup {
+    pub label: String,
+    pub start: usize,
+    /// the items shown (none when the group is folded)
+    pub count: usize,
+    /// the items of the group, folded or not
+    pub total: usize,
+    /// from the top of the content
+    pub top: f32,
+}
+
+/// The height of the title row of a group
+pub const GROUP_HEADER_H: f32 = 30.0;
 
 #[derive(Clone, Copy)]
 pub struct Vec2Size {
@@ -775,6 +806,12 @@ impl Shape {
             Shape::List { row_height, .. } => {
                 Rect::from_min_size(pos2(0.0, i as f32 * row_height), vec2(width, *row_height))
             }
+            Shape::Icons { tile, per_row, groups, .. } if !groups.is_empty() => {
+                let g = &groups[groups.partition_point(|g| g.start <= i).saturating_sub(1)];
+                let local = i - g.start;
+                let (col, row) = (local % per_row, local / per_row);
+                Rect::from_min_size(pos2(col as f32 * tile.w, g.top + GROUP_HEADER_H + row as f32 * tile.h), vec2(tile.w, tile.h))
+            }
             Shape::Icons { tile, per_row, .. } => {
                 let (col, row) = (i % per_row, i / per_row);
                 Rect::from_min_size(pos2(col as f32 * tile.w, row as f32 * tile.h), vec2(tile.w, tile.h))
@@ -785,12 +822,36 @@ impl Shape {
     pub fn content_height(&self, n: usize) -> f32 {
         match self {
             Shape::List { row_height, .. } => n as f32 * row_height,
+            Shape::Icons { tile, per_row, groups, .. } if !groups.is_empty() => {
+                let last = &groups[groups.len() - 1];
+                last.top + GROUP_HEADER_H + last.count.div_ceil(*per_row) as f32 * tile.h
+            }
             Shape::Icons { tile, per_row, .. } => n.div_ceil(*per_row) as f32 * tile.h,
         }
     }
 
     /// The items that can be seen in this part of the content
     pub fn visible(&self, viewport: Rect, n: usize) -> std::ops::Range<usize> {
+        if let Shape::Icons { tile, per_row, groups, .. } = self {
+            if !groups.is_empty() {
+                // the first and the last item of the groups that the viewport touches, by whole rows
+                let mut range = n..n;
+                for g in groups {
+                    let first_row_top = g.top + GROUP_HEADER_H;
+                    let bottom = first_row_top + g.count.div_ceil(*per_row) as f32 * tile.h;
+                    if bottom < viewport.top() || g.top > viewport.bottom() {
+                        continue;
+                    }
+                    let first = ((viewport.top() - first_row_top) / tile.h).floor().max(0.0) as usize * per_row;
+                    let end = ((((viewport.bottom() - first_row_top) / tile.h).ceil().max(0.0) as usize) * per_row).min(g.count);
+                    if range.start == n {
+                        range.start = g.start + first.min(g.count);
+                    }
+                    range.end = g.start + end.max(first.min(g.count));
+                }
+                return range.start.min(n)..range.end.min(n);
+            }
+        }
         let (row_h, per_row) = match self {
             Shape::List { row_height, .. } => (*row_height, 1),
             Shape::Icons { tile, per_row, .. } => (tile.h, *per_row),
@@ -986,7 +1047,10 @@ pub fn paint_tile(ui: &egui::Ui, e: &Entry, rect: Rect, icon: f32, badges: &[Col
     } else if hovered {
         ui.painter().rect_filled(rect.shrink(2.0), finder_style::style::fit_radius(ui.visuals(), 6.0), ui.visuals().widgets.hovered.weak_bg_fill.gamma_multiply(0.5));
     }
-    paint_icon(ui, e, icon_rect);
+    // a picture, an SVG or a PDF shows its thumbnail when the views are set to (`finder_widgets::thumbnails`)
+    if e.is_dir || !finder_widgets::thumbnails::paint(ui, &e.path, icon_rect) {
+        paint_icon(ui, e, icon_rect);
+    }
     // the badges on the top left corner of the icon
     paint_dots(ui, badges, icon_rect.left() + 2.0, icon_rect.top() + 2.0 + 4.5, 9.0);
 
@@ -1004,6 +1068,37 @@ pub fn paint_tile(ui: &egui::Ui, e: &Entry, rect: Rect, icon: f32, badges: &[Col
         ui.painter().rect_filled(text_rect, finder_style::style::fit_radius(ui.visuals(), 4.0), fill);
     }
     ui.painter().galley(pos, galley, color);
+}
+
+/// The title rows of the groups of the icon view that are in sight: a chevron, the name and the count, a line
+/// under. A click on a title is told (the group is folded or opened)
+fn paint_group_titles(ui: &egui::Ui, id: Id, groups: &[IconGroup], folded: &HashSet<String>, viewport: Rect, origin: Pos2, width: f32) -> Option<String> {
+    let ink = ui.visuals().text_color();
+    let look = finder_style::grid_style::look(ui.visuals());
+    let mut clicked = None;
+    for g in groups {
+        let rect = Rect::from_min_size(origin + vec2(0.0, g.top), vec2(width, GROUP_HEADER_H));
+        if rect.bottom() < origin.y + viewport.top() || rect.top() > origin.y + viewport.bottom() {
+            continue;
+        }
+        let response = ui.interact(rect, id.with(("group-title", &g.label)), Sense::click());
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if response.clicked() {
+            clicked = Some(g.label.clone());
+        }
+        let middle = rect.bottom() - 6.0 - 8.0;
+        finder_widgets::grid::draw_chevron(ui.painter(), pos2(rect.left() + 18.0, middle), !folded.contains(&g.label), &look, response.hovered());
+        let galley = ui.painter().layout_no_wrap(g.label.clone(), TextStyle::Body.resolve(ui.style()), ink);
+        let pos = pos2(rect.left() + 32.0, middle - galley.size().y / 2.0);
+        let after = pos.x + galley.size().x + 8.0;
+        ui.painter().galley(pos, galley, ink);
+        let count = ui.painter().layout_no_wrap(g.total.to_string(), TextStyle::Small.resolve(ui.style()), ui.visuals().weak_text_color());
+        ui.painter().galley(pos2(after, middle - count.size().y / 2.0), count, ui.visuals().weak_text_color());
+        ui.painter().hline(rect.left() + 12.0..=rect.right() - 12.0, rect.bottom() - 2.5, Stroke::new(1.0, ink.gamma_multiply(0.15)));
+    }
+    clicked
 }
 
 /// Draws a list or icon view. Returns the context menus to open once the view is released
@@ -1030,7 +1125,7 @@ pub fn draw_folder_in(
     let mut menus = Menus::new();
 
     let width = viewport;
-    if let Shape::Icons { icon, tile, per_row } = &mut shape {
+    if let Shape::Icons { icon, tile, per_row, .. } = &mut shape {
         let line = ui.text_style_height(&TextStyle::Body);
         let min_w = (*icon + 44.0).max(84.0);
         *per_row = ((width / min_w).floor() as usize).max(1);
@@ -1065,7 +1160,36 @@ pub fn draw_folder_in(
         }
     }
     // the header may have changed the sort or the filters
-    let entries = view.entries(&ctx, hooks);
+    let mut entries = view.entries(&ctx, hooks);
+    // the groups of the icon view: a title row before the items of each, and the rows start again in each
+    if let Shape::Icons { tile, per_row, groups, .. } = &mut shape {
+        groups.clear();
+        if view.group_by != crate::kinds::GroupBy::None {
+            let today = chrono::Local::now().date_naive();
+            // the items of a folded group are not drawn and not reached by the keys: only its title stays
+            let mut kept = Vec::with_capacity(entries.len());
+            for e in entries {
+                let label = crate::kinds::group_of(&e, view.group_by, today).1;
+                let folded = view.collapsed_groups.contains(label);
+                if groups.last().is_none_or(|g: &IconGroup| g.label != label) {
+                    groups.push(IconGroup { label: label.to_owned(), start: kept.len(), count: 0, total: 0, top: 0.0 });
+                }
+                let g = groups.last_mut().expect("group");
+                g.total += 1;
+                if !folded {
+                    g.count += 1;
+                    kept.push(e);
+                }
+            }
+            entries = kept;
+            view.shown = entries.iter().map(|e| e.path.clone()).collect();
+            let mut top = 0.0;
+            for g in groups.iter_mut() {
+                g.top = top;
+                top += GROUP_HEADER_H + g.count.div_ceil(*per_row) as f32 * tile.h;
+            }
+        }
+    }
     let zones = match &shape {
         Shape::List { columns, .. } => list_zones(&view.columns, columns, hooks, width),
         Shape::Icons { .. } => Zones::new(&[], &[], &view.columns, width, None),
@@ -1129,6 +1253,13 @@ pub fn draw_folder_in(
             let pointer = if files_over { native_pointer() } else { None };
             if files_over {
                 ctx.request_repaint(); // the window gets no pointer event while the files are dragged
+            }
+            if let Shape::Icons { groups, .. } = &shape {
+                if let Some(label) = paint_group_titles(ui, id, groups, &view.collapsed_groups, viewport, origin, width) {
+                    if !view.collapsed_groups.remove(&label) {
+                        view.collapsed_groups.insert(label);
+                    }
+                }
             }
             for i in shape.visible(viewport, n) {
                 let e = &entries[i];
@@ -2157,6 +2288,7 @@ fn grid_rows(nodes: &[Node], parent: Option<&str>, ctx: &egui::Context, columns:
             expandable: e.is_dir,
             badges: node.badges.clone(),
             dim: e.hidden,
+            indent: 0.0,
         });
         if let Some(children) = &node.children {
             grid_rows(children, Some(&node.id), ctx, columns, date_format, out);

@@ -9,7 +9,6 @@ use crate::app::{FinderApp, ThemeChoice, ViewMode};
 use crate::openapps;
 
 pub struct Action {
-    pub category: &'static str,
     pub label: &'static str,
     pub icon: &'static str,
     pub shortcut: Option<KeyboardShortcut>,
@@ -85,111 +84,107 @@ fn claude_available(_: &FinderApp) -> bool {
 }
 
 pub static ACTIONS: &[Action] = &[
-    Action { category: "Fichier", label: "Ouvrir", icon: "open", shortcut: cmd(Key::ArrowDown), enabled: has_selection, run: |app, _| {
+    Action { label: "Ouvrir", icon: "open", shortcut: cmd(Key::ArrowDown), enabled: has_selection, run: |app, _| {
         for path in app.selected_paths() { app.open(&path); }
     }},
-    Action { category: "Fichier", label: "Ouvrir avec l'app système", icon: "open", shortcut: None, enabled: |a| a.system_target().is_some(), run: |app, _| app.open_in_system() },
-    Action { category: "Fichier", label: "Ouvrir avec Zed", icon: "zed", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z)), enabled: zed_available, run: |app, _| {
+    Action { label: "Ouvrir avec l'app système", icon: "open", shortcut: None, enabled: |a| a.system_target().is_some(), run: |app, _| app.open_in_system() },
+    Action { label: "Ouvrir avec Zed", icon: "zed", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z)), enabled: zed_available, run: |app, _| {
         if let Some(command) = openapps::zed_command() {
             let targets = if app.selected.is_empty() { vec![app.folder().to_path_buf()] } else { app.selected_paths() };
             openapps::launch(command, &targets);
         }
     }},
-    Action { category: "Fichier", label: "Ouvrir avec Typora", icon: "document", shortcut: None, enabled: typora_available, run: |app, _| {
+    Action { label: "Ouvrir avec Typora", icon: "document", shortcut: None, enabled: typora_available, run: |app, _| {
         if let Some(command) = openapps::typora_command() { openapps::launch(command, &typora_targets(app)); }
     }},
-    Action { category: "Fichier", label: "Ouvrir avec Claude (Code)", icon: "claude", shortcut: None, enabled: claude_available, run: |app, _ctx| {
+    Action { label: "Ouvrir avec Claude (Code)", icon: "claude", shortcut: None, enabled: claude_available, run: |app, _ctx| {
         openapps::open_url(&openapps::claude_url("code", &target_directory(app)));
     }},
-    Action { category: "Fichier", label: "Ouvrir avec Claude (Cowork)", icon: "claude", shortcut: None, enabled: claude_available, run: |app, _ctx| {
+    Action { label: "Ouvrir avec Claude (Cowork)", icon: "claude", shortcut: None, enabled: claude_available, run: |app, _ctx| {
         openapps::open_url(&openapps::claude_url("cowork", &target_directory(app)));
     }},
-    Action { category: "Fichier", label: "Ajouter aux favoris", icon: "bookmark", shortcut: None, enabled: always, run: |app, _| app.add_favorites() },
-    Action { category: "Fichier", label: "Nouvelle fenêtre", icon: "dock", shortcut: cmd(Key::N), enabled: always, run: |app, _| app.new_window = Some(app.new_target()) },
-    Action { category: "Fichier", label: "Nouvel onglet", icon: "dock", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::T)), enabled: always, run: |app, _| app.open_in_new_tab(app.new_target()) },
-    Action { category: "Fichier", label: "Nouveau dossier", icon: "folder-plus", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::N)), enabled: always, run: |app, _| app.new_folder() },
-    Action { category: "Affichage", label: "Numéroter les titres des notes (oui/non)", icon: "document", shortcut: None, enabled: always, run: |_, _| {
+    Action { label: "Ajouter aux favoris", icon: "bookmark", shortcut: None, enabled: always, run: |app, _| app.add_favorites() },
+    Action { label: "Nouvelle fenêtre", icon: "dock", shortcut: cmd(Key::N), enabled: always, run: |app, _| app.new_window = Some(app.new_target()) },
+    Action { label: "Nouvel onglet", icon: "dock", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::T)), enabled: always, run: |app, _| app.open_in_new_tab(app.new_target()) },
+    Action { label: "Nouveau dossier", icon: "folder-plus", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::N)), enabled: always, run: |app, _| app.new_folder() },
+    Action { label: "Numéroter les titres des notes (oui/non)", icon: "document", shortcut: None, enabled: always, run: |_, _| {
         crate::notes::set_heading_numbers(!crate::notes::heading_numbers());
     }},
-    Action { category: "Affichage", label: "Replier les sections des notes (oui/non)", icon: "document", shortcut: None, enabled: always, run: |_, _| {
+    Action { label: "Replier les sections des notes (oui/non)", icon: "document", shortcut: None, enabled: always, run: |_, _| {
         crate::notes::set_fold_sections(!crate::notes::fold_sections());
     }},
-    Action { category: "Affichage", label: "Sommaire flottant des notes (oui/non)", icon: "document", shortcut: None, enabled: always, run: |_, _| {
+    Action { label: "Sommaire flottant des notes (oui/non)", icon: "document", shortcut: None, enabled: always, run: |_, _| {
         crate::notes::set_floating_toc(!crate::notes::floating_toc());
     }},
-    Action { category: "Fichier", label: "Nouvelle note", icon: "document", shortcut: None, enabled: always, run: |app, _| app.new_note() },
-    Action { category: "Fichier", label: "Regrouper dans un dossier", icon: "group", shortcut: Some(KeyboardShortcut::new(GROUP_MODIFIERS, Key::N)), enabled: can_group, run: |app, _| app.group_selection() },
-    Action { category: "Fichier", label: "Renommer", icon: "rename", shortcut: Some(KeyboardShortcut::new(Modifiers::NONE, Key::F2)), enabled: one_selected, run: |app, _| {
+    Action { label: "Nouvelle note", icon: "document", shortcut: None, enabled: always, run: |app, _| app.new_note() },
+    Action { label: "Regrouper dans un dossier", icon: "group", shortcut: Some(KeyboardShortcut::new(GROUP_MODIFIERS, Key::N)), enabled: can_group, run: |app, _| app.group_selection() },
+    Action { label: "Renommer", icon: "rename", shortcut: Some(KeyboardShortcut::new(Modifiers::NONE, Key::F2)), enabled: one_selected, run: |app, _| {
         if let Some(p) = app.selected_paths().first() { app.start_rename(p.clone()); }
     }},
-    Action { category: "Fichier", label: "Dupliquer", icon: "duplicate", shortcut: cmd(Key::D), enabled: has_selection, run: |app, _| {
+    Action { label: "Dupliquer", icon: "duplicate", shortcut: cmd(Key::D), enabled: has_selection, run: |app, _| {
         let folder = app.folder().to_path_buf();
         app.transfer.start(app.selected_paths(), folder, false);
     }},
     // the Finder of macOS: Option+Cmd+Delete deletes at once; elsewhere it is Shift+Delete, read by the app itself
-    Action { category: "Fichier", label: "Supprimer définitivement", icon: "trash", shortcut: if cfg!(target_os = "macos") { Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::Backspace)) } else { None }, enabled: has_selection, run: |app, _| app.ask_delete_for_good() },
-    Action { category: "Fichier", label: "Mettre à la corbeille", icon: "trash", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND, Key::Backspace)), enabled: has_selection, run: |app, _| app.ask_delete() },
-    Action { category: "Édition", label: "Copier", icon: "copy", shortcut: cmd(Key::C), enabled: has_selection, run: |app, _| {
+    Action { label: "Supprimer définitivement", icon: "trash", shortcut: if cfg!(target_os = "macos") { Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::Backspace)) } else { None }, enabled: has_selection, run: |app, _| app.ask_delete_for_good() },
+    Action { label: "Mettre à la corbeille", icon: "trash", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND, Key::Backspace)), enabled: has_selection, run: |app, _| app.ask_delete() },
+    Action { label: "Copier", icon: "copy", shortcut: cmd(Key::C), enabled: has_selection, run: |app, _| {
         app.copy_files(false);
     }},
-    Action { category: "Édition", label: "Couper", icon: "cut", shortcut: cmd(Key::X), enabled: has_selection, run: |app, _| {
+    Action { label: "Couper", icon: "cut", shortcut: cmd(Key::X), enabled: has_selection, run: |app, _| {
         app.copy_files(true);
     }},
-    Action { category: "Édition", label: "Coller", icon: "paste", shortcut: cmd(Key::V), enabled: can_paste, run: |app, _| app.paste() },
-    Action { category: "Édition", label: "Tout sélectionner", icon: "checkbox-on", shortcut: cmd(Key::A), enabled: always, run: |app, _| app.select_all() },
+    Action { label: "Coller", icon: "paste", shortcut: cmd(Key::V), enabled: can_paste, run: |app, _| app.paste() },
+    Action { label: "Tout sélectionner", icon: "checkbox-on", shortcut: cmd(Key::A), enabled: always, run: |app, _| app.select_all() },
     #[cfg(feature = "pdf")]
-    Action { category: "Outils", label: "Exporter en PDF", icon: "page", shortcut: None, enabled: |a| a.markdown_target().is_some(), run: |app, _| {
+    Action { label: "Exporter en PDF", icon: "page", shortcut: None, enabled: |a| a.markdown_target().is_some(), run: |app, _| {
         if let Some(source) = app.markdown_target() { export_markdown_pdf(source); }
     }},
-    Action { category: "Outils", label: "Indexer le dossier", icon: "search", shortcut: None, enabled: |a| !a.is_indexing(), run: |app, _| {
+    Action { label: "Indexer le dossier", icon: "search", shortcut: None, enabled: |a| !a.is_indexing(), run: |app, _| {
         let folder = target_directory(app);
         app.index_folder(folder);
     }},
     // the target folder is in no vault yet (neither it nor a folder above holds a `.obsidian`)
-    Action { category: "Outils", label: "Créer un coffre Obsidian", icon: "folder-plus", shortcut: None, enabled: |a| finder_notes::frontmatter::find_vault(&target_directory(a).join("x")).is_none(), run: |app, _| {
+    Action { label: "Créer un coffre Obsidian", icon: "folder-plus", shortcut: None, enabled: |a| finder_notes::frontmatter::find_vault(&target_directory(a).join("x")).is_none(), run: |app, _| {
         let folder = target_directory(app);
         app.make_vault(&folder);
     }},
-    Action { category: "Outils", label: "Créer une vue (.vues)", icon: "folder-plus", shortcut: None, enabled: always, run: |app, _| {
+    Action { label: "Créer une vue (.vues)", icon: "folder-plus", shortcut: None, enabled: always, run: |app, _| {
         let folder = target_directory(app);
         app.make_vues(&folder);
     }},
-    Action { category: "Outils", label: "Dossiers ignorés par l'indexation…", icon: "gear", shortcut: None, enabled: always, run: |app, _| app.index_ignore_edit = Some(String::new()) },
-    Action { category: "Chemin", label: "Copier le chemin", icon: "copy", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::C)), enabled: has_selection, run: |app, ctx| {
+    Action { label: "Dossiers ignorés par l'indexation…", icon: "gear", shortcut: None, enabled: always, run: |app, _| app.index_ignore_edit = Some(String::new()) },
+    Action { label: "Copier le chemin", icon: "copy", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::C)), enabled: has_selection, run: |app, ctx| {
         let text = app.selected_paths().iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>().join("\n");
         ctx.copy_text(text);
     }},
-    Action { category: "Chemin", label: "Afficher dans le gestionnaire", icon: "reveal", shortcut: None, enabled: has_selection, run: |app, _| {
+    Action { label: "Afficher dans le gestionnaire", icon: "reveal", shortcut: None, enabled: has_selection, run: |app, _| {
         if let Some(p) = app.selected_paths().first() { reveal(p); }
     }},
-    Action { category: "Navigation", label: "Précédent", icon: "chevron-left", shortcut: cmd(Key::ArrowLeft), enabled: |a| a.history.can_back(), run: |app, _| app.back() },
-    Action { category: "Navigation", label: "Suivant", icon: "chevron-right", shortcut: cmd(Key::ArrowRight), enabled: |a| a.history.can_forward(), run: |app, _| app.forward() },
-    Action { category: "Navigation", label: "Saisir un chemin", icon: "rename", shortcut: cmd(Key::L), enabled: always, run: |app, _| app.path_edit_request = true },
-    Action { category: "Navigation", label: "Dossier parent", icon: "folder-up", shortcut: cmd(Key::ArrowUp), enabled: |a| a.folder().parent().is_some(), run: |app, _| app.parent() },
-    Action { category: "Affichage", label: "Arbre", icon: "tree", shortcut: cmd(Key::Num1), enabled: always, run: |app, _| app.view = ViewMode::Tree },
-    Action { category: "Affichage", label: "Liste", icon: "list", shortcut: cmd(Key::Num2), enabled: always, run: |app, _| app.view = ViewMode::List },
-    Action { category: "Affichage", label: "Icônes", icon: "grid", shortcut: cmd(Key::Num3), enabled: always, run: |app, _| app.view = ViewMode::Icons },
-    Action { category: "Affichage", label: "Thème clair", icon: "sun", shortcut: cmd(Key::Num7), enabled: always, run: |app, ctx| { app.theme = ThemeChoice::Light; app.apply_theme(ctx) } },
-    Action { category: "Affichage", label: "Thème sombre", icon: "moon", shortcut: cmd(Key::Num8), enabled: always, run: |app, ctx| { app.theme = ThemeChoice::Dark; app.apply_theme(ctx) } },
-    Action { category: "Affichage", label: "Thème du système", icon: "theme-system", shortcut: cmd(Key::Num9), enabled: always, run: |app, ctx| { app.theme = ThemeChoice::System; app.apply_theme(ctx) } },
-    Action { category: "Affichage", label: "Fichiers cachés", icon: "eye", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Period)), enabled: always, run: |app, _| app.show_hidden = !app.show_hidden },
-    Action { category: "Affichage", label: "Barre latérale", icon: "sidebar", shortcut: cmd(Key::B), enabled: always, run: |app, _| app.toggle_sidebar() },
+    Action { label: "Précédent", icon: "chevron-left", shortcut: cmd(Key::ArrowLeft), enabled: |a| a.history.can_back(), run: |app, _| app.back() },
+    Action { label: "Suivant", icon: "chevron-right", shortcut: cmd(Key::ArrowRight), enabled: |a| a.history.can_forward(), run: |app, _| app.forward() },
+    Action { label: "Saisir un chemin", icon: "rename", shortcut: cmd(Key::L), enabled: always, run: |app, _| app.path_edit_request = true },
+    Action { label: "Dossier parent", icon: "folder-up", shortcut: cmd(Key::ArrowUp), enabled: |a| a.folder().parent().is_some(), run: |app, _| app.parent() },
+    Action { label: "Arbre", icon: "tree", shortcut: cmd(Key::Num1), enabled: always, run: |app, _| app.view = ViewMode::Tree },
+    Action { label: "Liste", icon: "list", shortcut: cmd(Key::Num2), enabled: always, run: |app, _| app.view = ViewMode::List },
+    Action { label: "Icônes", icon: "grid", shortcut: cmd(Key::Num3), enabled: always, run: |app, _| app.view = ViewMode::Icons },
+    Action { label: "Thème clair", icon: "sun", shortcut: cmd(Key::Num7), enabled: always, run: |app, ctx| { app.theme = ThemeChoice::Light; app.apply_theme(ctx) } },
+    Action { label: "Thème sombre", icon: "moon", shortcut: cmd(Key::Num8), enabled: always, run: |app, ctx| { app.theme = ThemeChoice::Dark; app.apply_theme(ctx) } },
+    Action { label: "Thème du système", icon: "theme-system", shortcut: cmd(Key::Num9), enabled: always, run: |app, ctx| { app.theme = ThemeChoice::System; app.apply_theme(ctx) } },
+    Action { label: "Fichiers cachés", icon: "eye", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Period)), enabled: always, run: |app, _| app.show_hidden = !app.show_hidden },
+    Action { label: "Barre latérale", icon: "sidebar", shortcut: cmd(Key::B), enabled: always, run: |app, _| app.toggle_sidebar() },
     #[cfg(feature = "terminal")]
-    Action { category: "Affichage", label: "Terminal", icon: "terminal", shortcut: cmd(Key::T), enabled: always, run: |app, _| app.toggle_terminal() },
-    Action { category: "Affichage", label: "Volets", icon: "panes", shortcut: cmd(Key::J), enabled: always, run: |app, _| app.toggle_dock() },
+    Action { label: "Terminal", icon: "terminal", shortcut: cmd(Key::T), enabled: always, run: |app, _| app.toggle_terminal() },
+    Action { label: "Volets", icon: "panes", shortcut: cmd(Key::J), enabled: always, run: |app, _| app.toggle_dock() },
     #[cfg(feature = "terminal")]
-    Action { category: "Terminal", label: "Suivre le dossier du Finder (oui/non)", icon: "link", shortcut: None, enabled: terminal_shown, run: |app, _| app.toggle_follow_terminal() },
+    Action { label: "Suivre le dossier du Finder (oui/non)", icon: "link", shortcut: None, enabled: terminal_shown, run: |app, _| app.toggle_follow_terminal() },
     #[cfg(feature = "terminal")]
-    Action { category: "Terminal", label: "cd ici : aller au dossier affiché", icon: "folder-enter", shortcut: None, enabled: terminal_shown, run: |app, _| app.terminal_cd_here() },
+    Action { label: "cd ici : aller au dossier affiché", icon: "folder-enter", shortcut: None, enabled: terminal_shown, run: |app, _| app.terminal_cd_here() },
     #[cfg(feature = "terminal")]
-    Action { category: "Terminal", label: "Redémarrer le shell", icon: "refresh", shortcut: None, enabled: terminal_shown, run: |app, _| app.restart_shell() },
+    Action { label: "Redémarrer le shell", icon: "refresh", shortcut: None, enabled: terminal_shown, run: |app, _| app.restart_shell() },
     #[cfg(feature = "python")]
-    Action { category: "Terminal", label: "Redémarrer Python", icon: "refresh", shortcut: None, enabled: terminal_shown, run: |app, _| app.restart_python() },
+    Action { label: "Redémarrer Python", icon: "refresh", shortcut: None, enabled: terminal_shown, run: |app, _| app.restart_python() },
 ];
-
-pub fn enabled_flags(app: &FinderApp) -> Vec<bool> {
-    ACTIONS.iter().map(|a| (a.enabled)(app)).collect()
-}
 
 /// The shortcuts pressed this frame run their action. Not while a text field has the focus
 /// The shortcut pressed: by the key it types, or by its place on the keyboard (on an AZERTY keyboard the

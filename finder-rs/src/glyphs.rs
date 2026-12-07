@@ -81,6 +81,7 @@ pub fn by_name(name: &str) -> Glyph {
         "home" => glyph!("home"),
         "image" => glyph!("image"),
         "list" => glyph!("list"),
+        "sliders" => glyph!("sliders"),
         "maximize" => glyph!("maximize"),
         "minimize" => glyph!("minimize"),
         "moon" => glyph!("moon"),
@@ -167,11 +168,6 @@ pub fn segmented(ui: &mut egui::Ui, id: &str, size: f32, cells: &[Cell]) -> Segm
         })
         .collect();
     finder_widgets::segmented::segmented(ui, id, size, &cells)
-}
-
-/// A menu or pane button: the icon of an action followed by its label
-pub fn action_button(ui: &egui::Ui, icon: &str, label: &str) -> egui::Button<'static> {
-    egui::Button::image_and_text(image(by_name(icon), 16.0, ui.visuals().text_color()), label.to_string())
 }
 
 /// A dialog: the `dialog_fill` and the `dialog_rounding` of the style sheet (the

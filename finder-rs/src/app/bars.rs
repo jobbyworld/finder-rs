@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The room of the button of the settings of the icon view in the bottom band
+const ICON_CONTROLS_W: f32 = 40.0;
+
 impl FinderApp {
     /// The toggle of the sidebar, just on the right of the window buttons
     pub(crate) fn sidebar_button(&mut self, ui: &mut egui::Ui) {
@@ -181,7 +184,9 @@ impl FinderApp {
         let row = ui.max_rect();
         let height = BOTTOM_H;
         ui.spacing_mut().interact_size.y = glyphs::CONTROL_H;
-        let right_width = 380.0_f32.min(row.width() * 0.5);
+        // the icon view has its size and its thumbnails at the right
+        let sizes = self.view == ViewMode::Icons && self.viewer.is_none();
+        let right_width = (380.0 + if sizes { ICON_CONTROLS_W } else { 0.0 }).min(row.width() * 0.5);
         ui.allocate_ui_with_layout(egui::vec2(row.width(), height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             let left = egui::vec2((row.width() - right_width).max(60.0), height);
             ui.allocate_ui_with_layout(left, egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -191,9 +196,93 @@ impl FinderApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 self.theme_control(ui);
                 ui.add_space(4.0);
+                if sizes {
+                    self.icon_controls(ui);
+                    ui.add_space(8.0);
+                }
                 self.status_bar(ui);
             });
         });
+    }
+
+    /// The settings of the icon view, in a popup of the bottom band: the size of the icons, what is drawn in place of
+    /// them (the icon of the system, or the thumbnail of a picture, an SVG or a PDF), the kinds shown (several can be
+    /// checked) and the grouping. The popup stays open until the pointer leaves it or its cross is clicked. The
+    /// `.vues` that show icons follow the choice of the thumbnails
+    pub(crate) fn icon_controls(&mut self, ui: &mut egui::Ui) {
+        let button = glyphs::button(ui, glyphs::by_name("sliders"), 14.0, self.icon_menu_open, "Réglages de la vue en icônes").on_hover_cursor(egui::CursorIcon::PointingHand);
+        if button.clicked() {
+            self.icon_menu_open = !self.icon_menu_open;
+        }
+        if !self.icon_menu_open {
+            return;
+        }
+        let mut open = true;
+        let shown = egui::Popup::from_response(&button)
+            .open_bool(&mut open)
+            .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
+            .style(finder_style::style::menu_style())
+            .show(|ui| {
+                ui.set_min_width(260.0);
+                ui.horizontal(|ui| {
+                    if glyphs::button(ui, glyphs::CLOSE, 12.0, false, "Fermer").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        self.icon_menu_open = false;
+                    }
+                    ui.label(RichText::new("Vue en icônes").strong());
+                });
+                ui.separator();
+                ui.label(RichText::new("Taille des icônes").strong().small());
+                let mut size = self.icon_view_size.unwrap_or(crate::views::ICON_SIZE);
+                let (min, max) = finder_files::files::ICON_SIZES;
+                let slider = egui::Slider::new(&mut size, min..=max).step_by(4.0).suffix(" px").trailing_fill(true);
+                if ui.add(slider).changed() {
+                    self.icon_view_size = Some(size);
+                }
+                ui.separator();
+                ui.label(RichText::new("Afficher").strong().small());
+                if ui.radio(!self.icon_thumbnails, "Les icônes").clicked() {
+                    self.icon_thumbnails = false;
+                }
+                if ui.radio(self.icon_thumbnails, "Les miniatures (images, SVG, PDF)").clicked() {
+                    self.icon_thumbnails = true;
+                }
+                ui.separator();
+                ui.label(RichText::new("Filtrer par type").strong().small());
+                ui.horizontal_wrapped(|ui| {
+                    if ui.selectable_label(self.icon_filter.is_empty(), "Tout").clicked() {
+                        self.icon_filter.clear();
+                    }
+                    for (kind, _, label) in finder_files::kinds::KINDS {
+                        let on = self.icon_filter.contains(&kind);
+                        if ui.selectable_label(on, label).clicked() {
+                            if on {
+                                self.icon_filter.retain(|k| *k != kind);
+                            } else {
+                                self.icon_filter.push(kind);
+                            }
+                        }
+                    }
+                });
+                ui.separator();
+                ui.label(RichText::new("Grouper par").strong().small());
+                for (group, label) in [(finder_files::kinds::GroupBy::None, "Aucun"), (finder_files::kinds::GroupBy::Kind, "Type"), (finder_files::kinds::GroupBy::Modified, "Date de modification")] {
+                    if ui.radio(self.icon_group == group, label).clicked() {
+                        self.icon_group = group;
+                    }
+                }
+            });
+        // out of the popup (and of its button): closed, unless a button of the mouse is held (a slider being dragged)
+        if let Some(shown) = shown {
+            let zone = shown.response.rect.expand(14.0);
+            let (pointer, held) = ui.input(|i| (i.pointer.hover_pos(), i.pointer.any_down()));
+            let inside = pointer.is_some_and(|p| zone.contains(p) || button.rect.expand(4.0).contains(p));
+            if !inside && !held && pointer.is_some() && !button.clicked() {
+                self.icon_menu_open = false;
+            }
+        }
+        if !open {
+            self.icon_menu_open = false;
+        }
     }
 
     /// The path of the file open in the viewer (the folder shown when none is), with the breadcrumb of finder-files: a click

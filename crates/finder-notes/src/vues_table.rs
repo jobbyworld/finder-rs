@@ -30,6 +30,9 @@ use finder_widgets::grid::{self, GridColumn, GridOptions, GridRow, GridState};
 use crate::meta::{self, MetaDef, MetaType};
 use crate::vues::{field, Field, Layout, Vues, VuesEdit};
 use crate::vues_group::{groups_of, Group, GROUP_PREFIX};
+
+/// the room given to the rows under a group header: the chevron of the header and its gap
+const GROUP_INDENT: f32 = 20.0;
 use crate::vues_query::{Evaluator, RowData, TagNode};
 
 /// The texts of the view, in French by default
@@ -622,14 +625,14 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
             g
         })
         .collect();
-    let grid_row = |r: usize| {
+    let grid_row = |r: usize, indent: f32| {
         let row = &input.rows[r];
         let cells = (0..order.len()).map(|c| state.shown.get(&(row.path.clone(), c)).map_or_else(|| state.texts[r][c].clone(), |s| s.1.clone())).collect();
-        GridRow { id: row.path.clone(), cells, ..Default::default() }
+        GridRow { id: row.path.clone(), cells, indent, ..Default::default() }
     };
     // with a `groupBy`: a header row per group (its label and its count), then its rows unless it is folded
     let rows: Vec<GridRow> = if state.groups.is_empty() {
-        (0..input.rows.len()).map(grid_row).collect()
+        (0..input.rows.len()).map(|r| grid_row(r, 0.0)).collect()
     } else {
         let mut v = vec![];
         for g in &state.groups {
@@ -637,7 +640,7 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
             cells[0] = format!("{} ({})", g.label, g.rows.len());
             v.push(GridRow { id: format!("{GROUP_PREFIX}{}", g.label), cells, readonly: true, ..Default::default() });
             if !state.collapsed.contains(&g.label) {
-                v.extend(g.rows.iter().map(|&r| grid_row(r)));
+                v.extend(g.rows.iter().map(|&r| grid_row(r, GROUP_INDENT)));
             }
         }
         v
@@ -687,8 +690,12 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
         // the icon of the system, drawn from the path
         if spec.id == "file.icon" {
             let item = &input.rows[r];
+            let spot = egui::Rect::from_center_size(rect.center(), egui::vec2(16.0, 16.0));
+            // the thumbnail of a picture, an SVG or a PDF when the views are set to show them
+            if !item.is_dir && finder_widgets::thumbnails::paint(ui, std::path::Path::new(&item.path), spot) {
+                return true;
+            }
             if let Some(uri) = finder_widgets::icons::entry_icon_uri(ui.ctx(), std::path::Path::new(&item.path), item.is_dir, 16.0) {
-                let spot = egui::Rect::from_center_size(rect.center(), egui::vec2(16.0, 16.0));
                 if spot.intersects(ui.clip_rect()) {
                     egui::Image::new(uri.as_str()).fit_to_exact_size(egui::vec2(16.0, 16.0)).paint_at(ui, spot);
                 }

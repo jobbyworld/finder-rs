@@ -53,6 +53,8 @@ pub struct GridRow {
     pub badges: Vec<egui::Color32>,
     /// the row is drawn faded (a hidden file)
     pub dim: bool,
+    /// extra room left of the content of the first column, in points (the rows under a group header)
+    pub indent: f32,
 }
 
 /// The cell being edited
@@ -589,6 +591,12 @@ pub fn show(
                 }
                 let mut left = cell_rect.left() + 8.0;
                 let is_first = Some(&column.key) == first_key.as_ref();
+                let cell_rect = if is_first && row.indent > 0.0 {
+                    left += row.indent;
+                    Rect::from_min_max(pos2((cell_rect.left() + row.indent).min(cell_rect.right()), cell_rect.top()), cell_rect.max)
+                } else {
+                    cell_rect
+                };
                 if options.tree && is_first {
                     // the guide lines of the tree: a vertical line under the chevron of each ancestor that goes on while it has
                     // later children, and an elbow to this row
@@ -867,7 +875,7 @@ mod tests {
     use super::*;
 
     fn rows() -> Vec<GridRow> {
-        let r = |id: &str, parent: Option<&str>, name: &str, n: &str| GridRow { id: id.into(), cells: vec![name.into(), n.into()], parent: parent.map(String::from), readonly: false, icon: None, expandable: false, badges: vec![], dim: false };
+        let r = |id: &str, parent: Option<&str>, name: &str, n: &str| GridRow { id: id.into(), cells: vec![name.into(), n.into()], parent: parent.map(String::from), readonly: false, icon: None, expandable: false, badges: vec![], dim: false, indent: 0.0 };
         vec![r("a", None, "Alpha", "3"), r("b", None, "Bravo", "10"), r("a1", Some("a"), "Child 1", "2"), r("a2", Some("a"), "Child 2", "1"), r("b1", Some("b"), "Kid", "5")]
     }
 

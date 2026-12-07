@@ -6,7 +6,7 @@ use eframe::egui::{self, RichText};
 use egui_tiles::{Container, Tile, TileId, Tiles, Tree, UiResponse};
 use serde::{Deserialize, Serialize};
 
-use crate::actions::{self, ACTIONS};
+use crate::actions::ACTIONS;
 use crate::app::FinderApp;
 use finder_widgets::dock_draw::{corner_mesh, dedup, minus, pane_outline, snap};
 use finder_widgets::tab_style::{TabArgs, TabState, TabStyle};
@@ -708,33 +708,24 @@ fn add(tree: &mut Tree<Pane>, pane: Pane) {
     }
 }
 
-/// The widest a button of the Actions pane gets, so that the buttons of a wide dock keep the same width
-const ACTION_BUTTON_MAX_WIDTH: f32 = 230.0;
-
+/// The Actions pane is the palette of the popup (`FinderApp::palette_view`): the search field, the actions with
+/// their shortcuts, the page of the tags. It fills the height of its section.
 fn actions_pane(app: &mut FinderApp, ui: &mut egui::Ui) {
-    let enabled = actions::enabled_flags(app);
-    let mut run = None;
-    let mut category = "";
-    for (index, action) in ACTIONS.iter().enumerate() {
-        if action.category != category {
-            category = action.category;
-            ui.add_space(4.0);
-            ui.label(RichText::new(category).strong().small());
-        }
-        ui.horizontal(|ui| {
-            let button = crate::glyphs::action_button(ui, action.icon, action.label).min_size(egui::vec2((ui.available_width() - 90.0).min(ACTION_BUTTON_MAX_WIDTH), 0.0));
-            if ui.add_enabled(enabled[index], button).clicked() {
-                run = Some(index);
-            }
-            if let Some(shortcut) = &action.shortcut {
-                ui.weak(ui.ctx().format_shortcut(shortcut));
-            }
-        });
+    let size = egui::vec2(ui.available_width(), ui.clip_rect().height().max(160.0));
+    let options = crate::app::PaletteOptions { id: egui::Id::unique("actions-pane-palette"), size, grab_keys: false, autofocus: false };
+    let mut state = std::mem::take(&mut app.palette_pane);
+    let out = app.palette_view(ui, &mut state, &options);
+    if out.escape {
+        state.query.clear();
+        state.index = 0;
     }
-    if let Some(index) = run {
+    if let Some(index) = out.chosen {
+        state.query.clear();
+        state.index = 0;
         let ctx = ui.ctx().clone();
         (ACTIONS[index].run)(app, &ctx);
     }
+    app.palette_pane = state;
 }
 
 fn activity_pane(app: &mut FinderApp, ui: &mut egui::Ui) {
