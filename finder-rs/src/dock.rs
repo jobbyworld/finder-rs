@@ -145,7 +145,11 @@ pub(crate) fn sheet(visuals: &egui::Visuals) -> egui::Color32 {
     // the active tab and its pane are one piece; the rest (bars, inactive tabs, gaps) is the tint of the bands
     // the glass of the active content
     // like finder.py (set_glass_style(dock=...)): the glass level of the docks, else the glass of the active layer
-    crate::sheets::layout_sheet("dock", visuals.dark_mode)
+    // with the opacity of the region, like the bars (`Resolved::sheet_fill`): the transparency of the shell lightens
+    // them all, else in Split the top bar and the bottom bar would not have the color of the docks
+    let dock = finder_shell::layout::resolve_for("dock", Some(visuals.dark_mode));
+    dock.sheet_set(visuals.dark_mode)
+        .map(|sheet| sheet.gamma_multiply(dock.opacity))
         .or_else(|| finder_style::style::surface_fill(visuals, finder_style::style::Surface::Dock))
         .unwrap_or_else(|| crate::app::region_fill(finder_style::style::Layer::Active, "dock", visuals))
 }

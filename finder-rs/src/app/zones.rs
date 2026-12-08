@@ -214,6 +214,8 @@ fn window_schema(ui: &mut egui::Ui, dark: bool, self_outline: &dyn Fn(bool) -> (
         back = color(Block::Side);
     }
     ui.painter().rect_filled(area, CornerRadius::same(unit(window_radius).round().min(255.0) as u8), back);
+    // a light window would melt into the page: its edge is drawn
+    ui.painter().rect_stroke(area, CornerRadius::same(unit(window_radius).round().min(255.0) as u8), Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color), StrokeKind::Inside);
     let hovered = ui.input(|i| i.pointer.hover_pos()).and_then(|pos| Block::ALL.into_iter().find(|b| slot(*b).contains(pos)));
     let highlight = Color32::from_rgba_unmultiplied(255, 196, 0, 110);
     for b in Block::ALL {
@@ -228,9 +230,12 @@ fn window_schema(ui: &mut egui::Ui, dark: bool, self_outline: &dyn Fn(bool) -> (
         if b.is_dock() {
             let tab = Rect::from_min_size(rect.min + egui::vec2(unit(12.0), 0.0), egui::vec2(unit(62.0), unit(22.0)));
             let tab_round = unit(dock_round).round().min(unit(11.0)) as u8;
-            painter.rect_filled(tab, CornerRadius { nw: tab_round, ne: tab_round, se: 0, sw: 0 }, Color32::from_white_alpha(38));
+            painter.rect_filled(tab, CornerRadius { nw: tab_round, ne: tab_round, se: 0, sw: 0 }, { let f = color(b); if 0.299 * f32::from(f.r()) + 0.587 * f32::from(f.g()) + 0.114 * f32::from(f.b()) > 150.0 { Color32::from_black_alpha(28) } else { Color32::from_white_alpha(38) } });
         }
-        painter.text(rect.center(), Align2::CENTER_CENTER, b.label(), FontId::proportional(10.5), Color32::WHITE);
+        // the label stays readable on a light block as on a dark one
+        let fill = color(b);
+        let light = 0.299 * f32::from(fill.r()) + 0.587 * f32::from(fill.g()) + 0.114 * f32::from(fill.b()) > 150.0;
+        painter.text(rect.center(), Align2::CENTER_CENTER, b.label(), FontId::proportional(10.5), if light { Color32::from_gray(60) } else { Color32::WHITE });
         if hovered == Some(b) {
             painter.rect_filled(slot(b), 0.0, highlight.gamma_multiply(0.5));
             painter.rect_filled(rect, r, highlight);
@@ -265,8 +270,6 @@ impl FinderApp {
         if before != self.theme {
             self.apply_theme(ui.ctx());
         }
-        ui.add_space(8.0);
-        self.settings_rows_by(ui, &["accent", "shell.window_shadow"]);
         ui.add_space(12.0);
 
         // the three icons
@@ -289,91 +292,52 @@ impl FinderApp {
             Disposition::Disjoint => "Séparé : barre latérale, barres et docks sont des blocs séparés par le même espace.",
         }).small().weak());
 
-        // the schema
-        ui.add_space(10.0);
-        let visuals = ui.visuals().clone();
-        let outline = |active: bool| self.outline(&visuals, active);
-        window_schema(ui, dark, &outline);
+        // every setting of the page in one card, by group
+        let effects = self.window_effects(ui);
 
         // the colors depend on the disposition
         ui.add_space(12.0);
-        ui.label(RichText::new("COULEURS").small().weak());
-        ui.add_space(2.0);
-        match current {
-            Disposition::Split => self.settings_rows_by(ui, &["color.window", "color.split_side", "color.split_body"]),
-            _ => self.settings_rows_by(ui, &["color.window", "color.bars", "color.docks"]),
-        }
+        let colors: &[&str] = match current {
+            Disposition::Split => &["color.window", "color.split_side", "color.split_body", "color.controls", "color.popups"],
+            _ => &["color.window", "color.bars", "color.docks", "color.controls", "color.popups"],
+        };
+        self.settings_groups(ui, &[
+            ("Général", &["accent", "shell.window_shadow"]),
+            ("Couleurs", colors),
+            ("Espacement et arrondi", &["block.gap", "block.round", "dock.round", "window.round"]),
+            ("Contours", &["bars.line.width", "bars.line.color", "line.width", "line.color", "focus.width", "focus.color"]),
+            ("Onglets des docks", &["dock.tab_inactive_fill"]),
+            ("Boutons de fenêtre", &["shell.controls.offset.x", "shell.controls.offset.y"]),
+            ("Fond de la fenêtre", effects),
+            ("Avancé", &["font.text_color", "adv.field_bg", "adv.hover", "adv.select", "adv.widget_round", "adv.popup_round", "shell.effect.transparency"]),
+        ]);
 
-        ui.add_space(12.0);
-        ui.label(RichText::new("ESPACEMENT, ARRONDI ET CONTOUR").small().weak());
-        ui.label(RichText::new("un espacement pour tous les blocs, un contour pour les barres, un pour les docks, un pour le panneau qui a le focus ; un arrondi pour les barres (la fenêtre le suit), un pour les docks et leurs onglets").small().weak());
+        // the schema, last
+        ui.add_space(14.0);
+        let visuals = ui.visuals().clone();
+        let outline = |active: bool| self.outline(&visuals, active);
+        ui.label(RichText::new("APERÇU").small().weak());
         ui.add_space(2.0);
-        self.settings_rows_by(ui, &["block.gap", "block.round", "dock.round", "bars.line.width", "bars.line.color", "line.width", "line.color", "focus.width", "focus.color", "dock.tab_inactive_fill"]);
-
-        ui.add_space(18.0);
-        ui.label(RichText::new("FOND DE LA FENÊTRE").small().strong());
-        ui.add_space(2.0);
-        self.window_zone(ui);
+        egui::Frame::new()
+            .fill(ui.visuals().extreme_bg_color)
+            .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+            .corner_radius(10.0)
+            .inner_margin(egui::Margin::same(14))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.vertical_centered(|ui| window_schema(ui, dark, &outline));
+            });
     }
 
-    /// The settings of the background of the window: its source (a material of the system, or a manual one: a picture
-    /// and a veil), the effects, then the rounding, the shadow and the outline. The materials of another system are
-    /// shown and cannot be chosen
-    fn window_zone(&mut self, ui: &mut egui::Ui) {
-        use finder_notes::property_set::Change;
+    /// The rows of the effects of the background, according to its source (the source and the material are rows too)
+    fn window_effects(&self, ui: &egui::Ui) -> &'static [&'static str] {
         use finder_shell::shell::Background;
         let dark = ui.visuals().dark_mode;
-        let background = finder_shell::shell::effective(dark).background;
-        let wants_image = self.looks[dark as usize].image_wanted;
-        let system = matches!(background, Background::Backdrop(_)) && !wants_image;
-        let choose = |app: &mut Self, ui: &egui::Ui, value: &str| app.apply_appearance(ui, dark, Change::Choose { id: "shell.background".into(), ids: vec![value.to_owned()] });
-        let os = if cfg!(target_os = "windows") { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "" };
-        let materials: Vec<(&str, &str, &str)> = super::WINDOWS_BACKDROP_MODES
-            .iter()
-            .map(|(name, label)| (*name, *label, "windows"))
-            .chain(super::MACOS_BACKDROP_MODES.iter().map(|(name, label)| (*name, *label, "macos")))
-            .collect();
-
-        ui.label(RichText::new("Source").small().weak());
-        ui.horizontal(|ui| {
-            if ui.add(egui::Button::selectable(system, "Système")).clicked() && !system {
-                if let Some((name, _, _)) = materials.iter().find(|(_, _, of)| *of == os) {
-                    choose(self, ui, name);
-                }
-            }
-            if ui.add(egui::Button::selectable(!system, "Manuel")).clicked() && system {
-                choose(self, ui, "image");
-                // without a picture or a veil the window would show the desktop: a base color to start from
-                if finder_shell::shell::effective(dark).tint.is_none_or(|c| c.a() == 0) {
-                    let base = if dark { "#202124ff" } else { "#f2f2f4ff" };
-                    self.apply_appearance(ui, dark, Change::Set { id: "shell.effect.tint".into(), value: base.into() });
-                }
-            }
-        });
-        ui.add_space(6.0);
-        let effects: &[&str] = if system {
-            ui.label(RichText::new("Matériau").small().weak());
-            ui.horizontal_wrapped(|ui| {
-                for (name, label, of) in &materials {
-                    let usable = *of == os;
-                    let on = matches!(&background, Background::Backdrop(current) if current == name);
-                    let button = ui.add_enabled(usable, egui::Button::selectable(on, *label));
-                    let button = if usable { button } else { button.on_disabled_hover_text(format!("Indisponible : nécessite {}", if *of == "windows" { "Windows" } else { "macOS" })) };
-                    if button.clicked() && !on {
-                        choose(self, ui, name);
-                    }
-                }
-            });
-            ui.add_space(6.0);
-            &["shell.effect.opacity", "shell.effect.blur", "shell.effect.contrast", "shell.effect.saturation"]
+        let system = matches!(finder_shell::shell::effective(dark).background, Background::Backdrop(_)) && !self.looks[dark as usize].image_wanted;
+        if system {
+            &["bg.source", "bg.material", "shell.effect.opacity", "shell.effect.blur", "shell.effect.contrast", "shell.effect.saturation"]
         } else {
-            &[
-                "shell.image", "shell.pick", "shell.effect.opacity", "shell.effect.blur", "shell.effect.luminance",
-                "shell.effect.contrast", "shell.effect.saturation",
-            ]
-        };
-        self.settings_rows_by(ui, effects);
-        ui.add_space(10.0);
-        self.settings_rows_by(ui, &["window.round"]);
+            &["bg.source", "shell.image", "shell.pick", "shell.effect.opacity", "shell.effect.blur", "shell.effect.luminance", "shell.effect.contrast", "shell.effect.saturation"]
+        }
     }
 }

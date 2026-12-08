@@ -61,6 +61,9 @@ impl Default for Settings {
 
 const WIDTH_SIDEBAR: f32 = 220.0;
 
+/// The title of the settings window (a second window of the app does not take it for its own: `claim_new_window`)
+pub(crate) const TITLE: &str = "Réglages";
+
 impl FinderApp {
     /// Opens the window when it was asked for, and draws it while it is open. Called by the first window only
     pub(crate) fn settings_window(&mut self, ctx: &egui::Context) {
@@ -80,7 +83,7 @@ impl FinderApp {
             return;
         }
         let builder = egui::ViewportBuilder::default()
-            .with_title("Réglages")
+            .with_title(TITLE)
             // the title bar is transparent: the content goes under it (the title and the buttons stay)
             .with_fullsize_content_view(true)
             .with_titlebar_shown(true)
@@ -99,6 +102,14 @@ impl FinderApp {
 
     fn settings_ui(&mut self, ui: &mut egui::Ui, state: &mut Settings) {
         let searching = !state.query.trim().is_empty();
+        // an opaque background: the panel fill of a sheet over a material of the system can be clear, and the
+        // window would show what is behind it (the fill of the windows, else the panel fill of egui for the theme)
+        let fill = {
+            let visuals = ui.visuals();
+            let default = if visuals.dark_mode { egui::Visuals::dark() } else { egui::Visuals::light() }.panel_fill;
+            [visuals.window_fill, visuals.panel_fill].into_iter().find(|c| c.a() == 255).unwrap_or(default)
+        };
+        ui.painter().rect_filled(ui.max_rect(), 0.0, fill);
         egui::Panel::left("settings-sidebar").exact_size(WIDTH_SIDEBAR).resizable(false).show(ui, |ui| {
             // room for the window buttons, which are over the content
             ui.add_space(if cfg!(target_os = "macos") { 30.0 } else { 6.0 });

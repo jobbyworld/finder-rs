@@ -389,6 +389,9 @@ pub struct FinderApp {
     /// the blur, contrast and saturation given to the native backdrop of a second window
     #[cfg(target_os = "macos")]
     native_filter: Option<(u32, f32, f32)>,
+    /// the native backdrop given to a second window ("none" without one)
+    #[cfg(target_os = "macos")]
+    native_material: Option<String>,
     corners_applied: bool,
     /// the keyboard goes back to the view (after a navigation, a search field that is still focused lets it go)
     focus_view: bool,
@@ -750,6 +753,8 @@ impl FinderApp {
             native: None,
             #[cfg(target_os = "macos")]
             native_filter: None,
+            #[cfg(target_os = "macos")]
+            native_material: None,
             corners_applied: false,
             focus_view: false,
             custom_titlebar,
@@ -923,6 +928,14 @@ impl eframe::App for FinderApp {
         finder_widgets::thumbnails::set_enabled(self.icon_thumbnails);
         if std::env::var_os("FINDER_TAB2").is_some() && ui.ctx().cumulative_frame_nr() == 20 {
             self.open_in_new_tab(self.folder().to_path_buf()); // for the checks with two tabs of folder
+        }
+        // for the checks of the look: a second window opens by itself (FINDER_WINDOW2)
+        if !self.secondary && std::env::var_os("FINDER_WINDOW2").is_some() {
+            match ui.ctx().cumulative_frame_nr() {
+                20 => self.new_window = Some(self.new_target()),
+                n if n < 60 => ui.ctx().request_repaint(),
+                _ => {}
+            }
         }
         // for the checks of the look: a pane of the dock shown by itself (FINDER_PANE=activity, tags, recent...)
         if let Some(name) = std::env::var_os("FINDER_PANE") {
@@ -1114,8 +1127,11 @@ impl FinderApp {
         finder_shell::backdrop_image::paint(&ctx, ui.max_rect());
         finder_shell::shell::paint_tint(&ctx, ui.max_rect(), &light, &dark_shell);
         let controls = if MAC_TITLEBAR {
-            if shell.controls_moved {
-                finder_shell::shell::set_buttons_wanted(finder_shell::shell::system_buttons().moved(shell.controls_offset, shell.controls_gap_given));
+            // the buttons follow the space around the blocks (computed), plus the adjustment of the settings
+            let shift = finder_shell::layout::controls_shift();
+            if shell.controls_moved || shift > 0.0 {
+                let offset = shell.controls_offset + egui::vec2(shift, shift);
+                finder_shell::shell::set_buttons_wanted(finder_shell::shell::system_buttons().moved(offset, shell.controls_gap_given));
             }
             finder_shell::shell::Controls::System
         } else if self.custom_titlebar {

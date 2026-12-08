@@ -238,7 +238,6 @@ pub fn resolve(region: &str, call: &Tokens) -> Resolved {
             "sidebar" | "topbar" | "bottombar" => {
                 tokens.rounding = Some(0.0);
                 tokens.margin = Some(Margin::ZERO);
-                tokens.inner_margin = Some(0.0);
                 tokens.outline.shown = Some(false);
                 if region != "sidebar" {
                     own_sheet = region_sheet(&rules, "sidebar", dark).or(own_sheet);
@@ -466,6 +465,17 @@ fn edge_margin(gap: f32) -> f32 {
         Disposition::Disjoint => gap,
         _ => 0.0,
     }
+}
+
+/// How far the window buttons are moved to stay in the corner of the first block: the space between the blocks and the
+/// edge of the window (the gap when the blocks are apart, none when they touch it). The sidebar open or closed does not
+/// change it: the first block of the corner (the sidebar or the top bar) has the same space either way.
+pub fn controls_shift() -> f32 {
+    if !with_rules(|rules| rules.active) {
+        return 0.0;
+    }
+    let gap = block_gap().unwrap_or_else(|| resolve("dock", &Tokens::default()).gap);
+    edge_margin(gap)
 }
 
 /// The rounding of the window follows the one of the blocks in its corners (the sidebar and the bars): their

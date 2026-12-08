@@ -67,6 +67,32 @@ impl FinderApp {
                     font.size *= scale;
                 }
             }
+            // the advanced settings: over the sheet
+            {
+                let dark = theme == egui::Theme::Dark;
+                let adv = self.looks[dark as usize].regions.get("advanced");
+                let color = |key: &str| adv.and_then(|m| m.get(key)).and_then(|v| v.as_str()).and_then(finder_notes::property_set::parse_hex_loose).map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a));
+                let number = |key: &str| adv.and_then(|m| m.get(key)).and_then(|v| v.as_f64()).map(|v| v as f32);
+                if let Some(c) = color("field_bg") {
+                    s.visuals.extreme_bg_color = c;
+                }
+                if let Some(c) = color("hover") {
+                    s.visuals.widgets.hovered.weak_bg_fill = c;
+                    s.visuals.widgets.hovered.bg_fill = c;
+                }
+                if let Some(r) = number("widget_round") {
+                    let r = egui::CornerRadius::same(r.round().clamp(0.0, 40.0) as u8);
+                    for state in [&mut s.visuals.widgets.noninteractive, &mut s.visuals.widgets.inactive, &mut s.visuals.widgets.hovered, &mut s.visuals.widgets.active, &mut s.visuals.widgets.open] {
+                        state.corner_radius = r;
+                    }
+                }
+                if let Some(r) = number("popup_round") {
+                    let r = egui::CornerRadius::same(r.round().clamp(0.0, 40.0) as u8);
+                    s.visuals.window_corner_radius = r;
+                    s.visuals.menu_corner_radius = r;
+                }
+                crate::sheets::set_user_select(dark, color("select"));
+            }
             if let Some([r, g, b, _]) = self.looks[(theme == egui::Theme::Dark) as usize].text.as_deref().and_then(finder_notes::property_set::parse_hex_loose) {
                 s.visuals.override_text_color = Some(Color32::from_rgb(r, g, b));
             }
@@ -104,7 +130,7 @@ impl FinderApp {
         finder_shell::shell::set_user(look.shell_tokens());
         finder_shell::layout::with_rules(|rules| {
             rules.active = true;
-            rules.regions = look.regions.iter().filter(|(name, _)| name.as_str() != "colors").map(|(name, values)| (name.clone(), Look::region_tokens(values))).collect();
+            rules.regions = look.regions.iter().filter(|(name, _)| name.as_str() != "colors" && name.as_str() != "advanced").map(|(name, values)| (name.clone(), Look::region_tokens(values))).collect();
             // the colors chosen for the disposition: the regions that share one take it
             let color = |key: &str| {
                 look.regions
@@ -124,6 +150,16 @@ impl FinderApp {
                 }
             }
         });
+        // the fill of the segmented controls and of the popups
+        let chosen = |key: &str| {
+            look.regions.get("colors").and_then(|m| m.get(key)).and_then(|v| v.as_str()).and_then(finder_notes::property_set::parse_hex_loose).map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a))
+        };
+        finder_widgets::segmented::set_fill(dark, chosen("controls"));
+        if let Some(fill) = chosen("popups") {
+            finder_style::popup_style::update_tokens(dark, |t| {
+                (t.dropdown_fill, t.menu_fill, t.tooltip_fill, t.window_fill) = (Some(fill), Some(fill), Some(fill), Some(fill));
+            });
+        }
         if let Some(dock) = look.regions.get("dock") {
             // the tabs have the rounding of the docks (the setting, else the one of the look, else the old radius of the tabs)
             let radius = finder_shell::layout::dock_round()
@@ -219,6 +255,11 @@ impl FinderApp {
 
     /// The rows given, in one card (the changes are returned, not applied)
     pub(crate) fn settings_card(&mut self, ui: &mut egui::Ui, rows: &[finder_notes::property_set::Property], dark: bool) -> Vec<finder_notes::property_set::Change> {
+        self.settings_card_with(ui, rows, dark, true)
+    }
+
+    /// The rows given in one card; `flat` false shows the groups of the rows under a header that folds
+    pub(crate) fn settings_card_with(&mut self, ui: &mut egui::Ui, rows: &[finder_notes::property_set::Property], dark: bool, flat: bool) -> Vec<finder_notes::property_set::Change> {
         use finder_notes::property_set::{property_set, PropertySetOptions};
         let mut options = PropertySetOptions::new(egui::Id::unique("settings-set"));
         // one key for every card of the page: they share one state, and a key that changed from one card to the next would
@@ -228,7 +269,7 @@ impl FinderApp {
         options.description = false;
         options.empty_text = "Aucun réglage".to_owned();
         options.row_height = 28.0;
-        options.flat = true;
+        options.flat = flat;
         // the page scrolls as a whole: no scroll area in a card
         options.inline = true;
         let mut changes = Vec::new();
@@ -244,18 +285,22 @@ impl FinderApp {
         changes
     }
 
-    /// The rows with these ids, in this order, in one card (a zone of the Appearance page). The color of a zone is named "Voile" there
-    pub(crate) fn settings_rows_by(&mut self, ui: &mut egui::Ui, ids: &[&str]) {
+    /// The rows of the groups given (a title and the ids of its rows), in one card: each group has its header, that folds
+    pub(crate) fn settings_groups(&mut self, ui: &mut egui::Ui, groups: &[(&str, &[&str])]) {
         let style = ui.style().clone();
         let dark = ui.visuals().dark_mode;
         let all = self.appearance_rows(dark, &style);
-        let mut rows: Vec<_> = ids.iter().filter_map(|id| all.iter().find(|r| r.id == *id).cloned()).collect();
-        for r in &mut rows {
-            if r.id.starts_with("sheet.") && r.id != "sheet.watch" {
-                r.name = "Voile".to_owned();
+        let mut rows = Vec::new();
+        for (title, ids) in groups {
+            for id in *ids {
+                if let Some(row) = all.iter().find(|r| r.id == *id) {
+                    let mut row = row.clone();
+                    row.group = (*title).to_owned();
+                    rows.push(row);
+                }
             }
         }
-        let changes = self.settings_card(ui, &rows, dark);
+        let changes = self.settings_card_with(ui, &rows, dark, false);
         for change in changes {
             self.apply_appearance(ui, dark, change);
         }
@@ -407,6 +452,7 @@ impl FinderApp {
             finder_shell::shell::Background::Image(_) => ("image", "image".to_owned()),
             finder_shell::shell::Background::None => ("none", "none".to_owned()),
         };
+        let current_material = current.clone();
         let (kind, current) = if look.image_wanted && kind != "image" { ("image", "image".to_owned()) } else { (kind, current) };
         let backdrop_modes = if cfg!(target_os = "macos") {
             MACOS_BACKDROP_MODES
@@ -426,6 +472,22 @@ impl FinderApp {
         p.selected = vec![current];
         p.description = "shell.background : la vitre du système, une image ou rien".to_owned();
         rows.push(p);
+        // the source of the background: a material of the system, or a manual one (a picture and a base color)
+        let system = kind == "backdrop";
+        let source = |id: &str, label: &str| PropOption { id: id.into(), label: label.into(), color: None };
+        let mut p = Property::new("bg.source", "Source", Kind::Choice { options: vec![source("system", "Système"), source("manual", "Manuel")], multiple: false, open: false });
+        p.group = back.clone();
+        p.selected = vec![if system { "system" } else { "manual" }.to_owned()];
+        p.description = "Un matériau du système, ou une image et une couleur de base".to_owned();
+        rows.push(p);
+        if system && !backdrop_modes.is_empty() {
+            let options = backdrop_modes.iter().map(|(id, label)| source(id, label)).collect();
+            let mut p = Property::new("bg.material", "Matériau", Kind::Choice { options, multiple: false, open: false });
+            p.group = back.clone();
+            p.selected = vec![current_material.clone()];
+            p.description = "Le matériau du système derrière la fenêtre (shell.background)".to_owned();
+            rows.push(p);
+        }
         let add = |rows: &mut Vec<Property>, id: &str, name: &str, group: &str, kind: Kind, value: String, description: &str| {
             let mut p = Property::new(id, name, kind);
             p.group = group.to_owned();
@@ -459,8 +521,8 @@ impl FinderApp {
             add(&mut rows, &format!("shell.effect.{key}"), name, &back, float(min, max), format!("{value:.2}"), &format!("shell.effect.{key}"));
         }
         add(&mut rows, "shell.window_shadow", "Ombre de la fenêtre", &back, Kind::Bool, if shell.window_shadow { "1" } else { "0" }.to_owned(), "shell.window_shadow");
-        add(&mut rows, "shell.controls.offset.x", "Boutons de fenêtre: x", &back, range(-20.0, 40.0), format!("{:.0}", shell.controls_offset.x), "shell.controls.offset");
-        add(&mut rows, "shell.controls.offset.y", "Boutons de fenêtre: y", &back, range(-10.0, 20.0), format!("{:.0}", shell.controls_offset.y), "shell.controls.offset");
+        add(&mut rows, "shell.controls.offset.x", "Boutons de fenêtre : ajustement horizontal", &back, range(-20.0, 40.0), format!("{:.0}", shell.controls_offset.x), "Ajoute à la place calculée (l'espace autour des blocs) : shell.controls.offset");
+        add(&mut rows, "shell.controls.offset.y", "Boutons de fenêtre : ajustement vertical", &back, range(-10.0, 20.0), format!("{:.0}", shell.controls_offset.y), "shell.controls.offset");
         // the blocks: one spacing, one rounding (the window and the tabs follow it), one outline, and the colors that
         // depend on the disposition (the sheet gives the ones nothing was chosen for)
         let blocks = format!("Blocs ({theme})");
@@ -499,6 +561,19 @@ impl FinderApp {
         add(&mut rows, "color.window", "Fond", &zones, Kind::Color { alpha: true }, hex(shell.tint.unwrap_or(Color32::TRANSPARENT)), "Derrière tous les blocs, visible entre eux (shell.effect.tint) ; en Unifié, le cadre le recouvre");
         add(&mut rows, "color.bars", "Barres", &zones, Kind::Color { alpha: true }, hex(chosen("bars", "sidebar")), "Barre latérale, barre d'outils et barre d'état (le cadre en Unifié)");
         add(&mut rows, "color.docks", "Docks", &zones, Kind::Color { alpha: true }, hex(chosen("docks", "dock")), "Dock central et dock de droite");
+        let own = |key: &str, default: Color32| colors.and_then(|m| m.get(key)).and_then(|v| v.as_str()).and_then(finder_notes::property_set::parse_hex_loose).map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a)).unwrap_or(default);
+        let visuals_now = visuals_of(dark);
+        add(&mut rows, "color.controls", "Contrôles segmentés", &zones, Kind::Color { alpha: true }, hex(own("controls", finder_widgets::segmented::fill(&visuals_now))), "Le fond des contrôles à cellules de la barre d'outils et de la barre d'état");
+        add(&mut rows, "color.popups", "Popups", &zones, Kind::Color { alpha: true }, hex(own("popups", visuals_now.window_fill)), "Le fond des menus, des listes, des bulles et des fenêtres (popups.*_fill)");
+        let adv = look.regions.get("advanced");
+        let adv_color = |key: &str, default: Color32| adv.and_then(|m| m.get(key)).and_then(|v| v.as_str()).and_then(finder_notes::property_set::parse_hex_loose).map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a)).unwrap_or(default);
+        let adv_number = |key: &str, default: f32| adv.and_then(|m| m.get(key)).and_then(|v| v.as_f64()).map(|v| v as f32).unwrap_or(default);
+        let advanced = "Avancé";
+        add(&mut rows, "adv.field_bg", "Fond des champs de saisie", advanced, Kind::Color { alpha: true }, hex(adv_color("field_bg", visuals_now.extreme_bg_color)), "Les champs de recherche et de chemin, les zones de texte (colors.text_edit_bg)");
+        add(&mut rows, "adv.hover", "Couleur de survol", advanced, Kind::Color { alpha: true }, hex(adv_color("hover", visuals_now.widgets.hovered.weak_bg_fill)), "Le fond d'un bouton ou d'une cellule sous la souris");
+        add(&mut rows, "adv.select", "Fond des lignes sélectionnées", advanced, Kind::Color { alpha: true }, hex(adv_color("select", crate::sheets::select_fill(self.accent_color(), dark))), "Les lignes choisies des listes et de la barre latérale (select_fill)");
+        add(&mut rows, "adv.widget_round", "Arrondi des boutons et des champs", advanced, range(0.0, 20.0), format!("{:.0}", adv_number("widget_round", f32::from(visuals_now.widgets.inactive.corner_radius.nw))), "Les boutons, les champs et les cases du thème");
+        add(&mut rows, "adv.popup_round", "Arrondi des popups", advanced, range(0.0, 24.0), format!("{:.0}", adv_number("popup_round", f32::from(visuals_now.window_corner_radius.nw))), "Les menus, les listes et les fenêtres");
         add(&mut rows, "color.split_side", "Barre latérale", &zones, Kind::Color { alpha: true }, hex(chosen("split_side", "sidebar")), "Disposition Découpé : la barre latérale");
         add(&mut rows, "color.split_body", "Le reste", &zones, Kind::Color { alpha: true }, hex(chosen("split_body", "dock")), "Disposition Découpé : barre d'outils, docks et barre d'état");
         let dock_group = format!("Dock ({theme})");
@@ -580,9 +655,6 @@ impl FinderApp {
         let mut name = self.save_name.trim().trim_end_matches(".json").to_owned();
         if name.is_empty() {
             name = self.sheet.clone();
-        }
-        if name == "finder" {
-            name = "macshell_finder".to_owned(); // finder.json is read by older builds, which know no shell tokens
         }
         if name.is_empty() || name.contains('/') || name.contains('\\') || name.starts_with('.') {
             self.save_status = "Nom de feuille invalide".to_owned();
@@ -779,6 +851,12 @@ impl FinderApp {
                     self.apply_appearance(ui, dark, Change::Set { id: "shell.effect.tint".into(), value: value.clone() });
                     return;
                 }
+                _ if id.starts_with("adv.") => {
+                    let json = if id.ends_with("_round") { serde_json::json!(number.clamp(0.0, 40.0)) } else { serde_json::json!(hex(value)) };
+                    self.looks[d].regions.entry("advanced".to_owned()).or_default().insert(id["adv.".len()..].to_owned(), json);
+                    self.apply_theme(ui.ctx());
+                    return;
+                }
                 _ if id.starts_with("color.") => {
                     self.looks[d].regions.entry("colors".to_owned()).or_default().insert(id["color.".len()..].to_owned(), serde_json::json!(hex(value)));
                     self.apply_theme(ui.ctx());
@@ -789,6 +867,29 @@ impl FinderApp {
         }
         // the kinds of the icon view: all the options chosen
         if let Change::Choose { id, ids } = &change {
+            // the source and the material of the background go through the choice of the background
+            match (id.as_str(), ids.first().map(String::as_str)) {
+                ("bg.material", Some(name)) => {
+                    return self.apply_appearance(ui, dark, Change::Choose { id: "shell.background".into(), ids: vec![name.to_owned()] });
+                }
+                ("bg.source", Some("system")) => {
+                    let first = if cfg!(target_os = "windows") { WINDOWS_BACKDROP_MODES.first() } else if cfg!(target_os = "macos") { MACOS_BACKDROP_MODES.first() } else { None };
+                    if let Some((name, _)) = first {
+                        return self.apply_appearance(ui, dark, Change::Choose { id: "shell.background".into(), ids: vec![(*name).to_owned()] });
+                    }
+                    return;
+                }
+                ("bg.source", Some("manual")) => {
+                    self.apply_appearance(ui, dark, Change::Choose { id: "shell.background".into(), ids: vec!["image".to_owned()] });
+                    // without a picture or a color the window would show the desktop: a base color to start from
+                    if finder_shell::shell::effective(dark).tint.is_none_or(|c| c.a() == 0) {
+                        let base = if dark { "#202124ff" } else { "#f2f2f4ff" };
+                        self.apply_appearance(ui, dark, Change::Set { id: "shell.effect.tint".into(), value: base.into() });
+                    }
+                    return;
+                }
+                _ => {}
+            }
             if id == "files.icon_filter" {
                 self.icon_filter = ids.iter().filter_map(|k| finder_files::kinds::Kind::from_key(k)).collect();
                 return;
@@ -985,25 +1086,30 @@ impl FinderApp {
     }
 
     /// The native glass of a second window: found among the windows of the app (its viewport gives no handle), given
-    /// the backdrop of the shell and its blur like the first window
+    /// the backdrop of the shell and the filter of what is behind it like the first window (`shell::apply_effects`):
+    /// the blur, contrast and saturation apply with a backdrop and without one, not under a picture
     #[cfg(target_os = "macos")]
     pub(crate) fn native_backdrop(&mut self, ctx: &egui::Context, shell: &finder_shell::shell::Shell) {
-        let backdrop = match &shell.background {
-            finder_shell::shell::Background::Backdrop(name) => Some(name.clone()),
-            _ => None,
-        };
-        if self.native.is_none() && backdrop.is_some() && ctx.cumulative_frame_nr() > 2 {
-            if let Some(native) = finder_shell::window::claim_new_window() {
-                let _ = finder_shell::window::apply_backdrop(&native, backdrop.as_deref().unwrap_or("none"));
-                self.native = Some(native);
-            }
+        use finder_shell::shell::Background;
+        if self.native.is_none() && ctx.cumulative_frame_nr() > 2 {
+            self.native = finder_shell::window::claim_new_window(super::settings::TITLE);
         }
-        if let Some(native) = &self.native {
-            let filter = if backdrop.is_some() { (shell.blur.round() as u32, shell.contrast, shell.saturation) } else { (0, 1.0, 1.0) };
-            if self.native_filter != Some(filter) {
-                self.native_filter = Some(filter);
-                let _ = finder_shell::window::set_window_filter(native, filter.0, filter.1, filter.2);
-            }
+        let Some(native) = &self.native else { return };
+        let material = match &shell.background {
+            Background::Backdrop(name) => name.clone(),
+            _ => "none".to_owned(),
+        };
+        if self.native_material.as_deref() != Some(material.as_str()) {
+            let _ = finder_shell::window::apply_backdrop(native, &material);
+            self.native_material = Some(material);
+        }
+        let filter = match shell.background {
+            Background::Image(_) => (0, 1.0, 1.0),
+            _ => (shell.blur.round() as u32, shell.contrast, shell.saturation),
+        };
+        if self.native_filter != Some(filter) {
+            self.native_filter = Some(filter);
+            let _ = finder_shell::window::set_window_filter(native, filter.0, filter.1, filter.2);
         }
     }
 }
