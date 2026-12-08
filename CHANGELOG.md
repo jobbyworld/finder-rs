@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Settings window (step 4): the disposition.** A setting `Disposition` (Appearance page, saved; `FINDER_DISPOSITION=unified|split|disjoint` forces it for a check) puts the boxes of the window together in one of three ways: *Unified* (the sidebar and the two bars are one surface with the sheet of the sidebar, no gap, line or rounding between them; the content is a box inside it), *Split* (the sidebar is a box; the top bar, the content and the bottom bar are one box with the sheet of the dock, square where they join), *Disjoint* (as before). The colors by zone follow the disposition: one setting for each group of zones, the toolbar and the status bar have their own in Disjoint. In `finder_shell::layout`: `Disposition`, `set_disposition`, `Resolved::flat`.
+
 - **Settings window (step 3).** The search of the window looks in the name, the group, the description and the page of every setting (not only in the names of the pages); a result is shown under `Page › Group`. Each group of a page is a card under its title. The thumbnails, the filter by kind and the grouping of the icon view are rows like the others, so the search finds them.
 
 - **Settings window (step 2).** The rows of the former Appearance panel are spread over the pages of the settings window (General, Appearance, Fonts, Files and icon view, Notes, Terminal, Style sheet), and the settings of the icon view (thumbnails, filter by kind, grouping) are on the page Files. The sliders button of the bottom band and its popup are gone.

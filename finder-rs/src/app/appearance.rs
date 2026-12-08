@@ -116,19 +116,21 @@ impl FinderApp {
         }
     }
 
-    /// Light, dark or the system theme: the three cells of one segmented control (the other settings of the look are
-    /// in the settings window)
+    /// Light, dark or the system theme, and the gear that opens the settings window: the four cells of one segmented control
     pub(crate) fn theme_control(&mut self, ui: &mut egui::Ui) {
         let before = self.theme;
         let choice = glyphs::segmented(ui, "theme", 14.0, &[
             glyphs::cell(glyphs::SUN, self.theme == ThemeChoice::Light, "Clair (⌘7)"),
             glyphs::cell(glyphs::MOON, self.theme == ThemeChoice::Dark, "Sombre (⌘8)"),
             glyphs::cell(glyphs::THEME_SYSTEM, self.theme == ThemeChoice::System, "Thème du système (⌘9)"),
+            // not a choice of the theme: a click opens the settings window
+            glyphs::cell(glyphs::by_name("gear"), false, "Réglages… (⌘,)"),
         ]);
         match choice.clicked {
             Some(0) => self.theme = ThemeChoice::Light,
             Some(1) => self.theme = ThemeChoice::Dark,
             Some(2) => self.theme = ThemeChoice::System,
+            Some(3) => super::settings::request_open(ui.ctx()),
             _ => {}
         }
         if before != self.theme {
@@ -209,6 +211,22 @@ impl FinderApp {
         let look = &self.looks[dark as usize];
         let theme = if dark { "thème sombre" } else { "thème clair" };
         let mut rows: Vec<Property> = Vec::new();
+        {
+            use finder_shell::layout::Disposition;
+            let options = [
+                (Disposition::Unified, "Unifié : barre latérale et barres ensemble, contenu à part"),
+                (Disposition::Split, "Découpé : barre latérale, puis le reste de l'application"),
+                (Disposition::Disjoint, "Disjoint : barre latérale, barres et contenu séparés"),
+            ]
+            .into_iter()
+            .map(|(d, label)| PropOption { id: d.name().into(), label: label.into(), color: None })
+            .collect();
+            let mut p = Property::new("layout.disposition", "Disposition", Kind::Choice { options, multiple: false, open: false });
+            p.group = "Disposition".to_owned();
+            p.selected = vec![finder_shell::layout::disposition().name().to_owned()];
+            p.description = "Comment les boîtes de la fenêtre sont assemblées (les couleurs par zone suivent)".to_owned();
+            rows.push(p);
+        }
         let mut add = |id: &str, name: &str, group: &str, kind: Kind, value: String, description: &str| {
             let mut p = Property::new(id, name, kind);
             p.group = group.to_owned();
@@ -398,8 +416,27 @@ impl FinderApp {
         add(&mut rows, "box.rounding", "Rayon", &boxes, range(0.0, 40.0), format!("{:.0}", side.rounding), "layout.<région>.rounding");
         add(&mut rows, "box.outline_color", "Couleur du trait", &boxes, Kind::Color { alpha: true }, hex(side.outline.color), "layout.<région>.outline_color");
         let sheet_of = |region: &str| finder_shell::layout::resolve_for(region, Some(dark)).sheet_set(dark).unwrap_or(Color32::TRANSPARENT);
-        add(&mut rows, "sheet.sidebar", "Fond de la barre latérale", &boxes, Kind::Color { alpha: true }, hex(sheet_of("sidebar")), "layout.sidebar.sheet");
-        add(&mut rows, "sheet.bars", "Fond des barres", &boxes, Kind::Color { alpha: true }, hex(sheet_of("topbar")), "layout.topbar.sheet, layout.bottombar.sheet");
+        // one color for each group of zones of the disposition (the zones of a group share it)
+        let zones = format!("Couleurs par zone ({theme})");
+        let zone = |rows: &mut Vec<Property>, id: &str, name: &str, region: &str, help: &str| {
+            add(rows, id, name, &zones, Kind::Color { alpha: true }, hex(sheet_of(region)), help);
+        };
+        match finder_shell::layout::disposition() {
+            finder_shell::layout::Disposition::Unified => {
+                zone(&mut rows, "sheet.sidebar", "Cadre : barre latérale, barre d'outils et barre d'état", "sidebar", "layout.sidebar.sheet (les barres le suivent)");
+                zone(&mut rows, "sheet.dock", "Contenu", "dock", "layout.dock.sheet");
+            }
+            finder_shell::layout::Disposition::Split => {
+                zone(&mut rows, "sheet.sidebar", "Barre latérale", "sidebar", "layout.sidebar.sheet");
+                zone(&mut rows, "sheet.dock", "Corps : barre d'outils, contenu et barre d'état", "dock", "layout.dock.sheet (les barres le suivent)");
+            }
+            finder_shell::layout::Disposition::Disjoint => {
+                zone(&mut rows, "sheet.sidebar", "Barre latérale", "sidebar", "layout.sidebar.sheet");
+                zone(&mut rows, "sheet.toolbar", "Barre d'outils", "topbar", "layout.topbar.sheet");
+                zone(&mut rows, "sheet.dock", "Contenu", "dock", "layout.dock.sheet");
+                zone(&mut rows, "sheet.status", "Barre d'état", "bottombar", "layout.bottombar.sheet");
+            }
+        }
         let dock_group = format!("Dock ({theme})");
         let dock = finder_shell::layout::resolve_for("dock", Some(dark));
         let dock_look = look.regions.get("dock");
@@ -447,7 +484,6 @@ impl FinderApp {
             add(&mut rows, &format!("dock.tab_{kind}_color"), &format!("Contour de l'onglet {label}"), &dock_group, Kind::Color { alpha: true }, c, &format!("tabs.{kind}_stroke : couleur"));
             add(&mut rows, &format!("dock.tab_{kind}_width"), &format!("Épaisseur de l'onglet {label}"), &dock_group, float(0.0, 6.0), w, &format!("tabs.{kind}_stroke : épaisseur"));
         }
-        add(&mut rows, "sheet.dock", "Contenu du dock", &dock_group, Kind::Color { alpha: true }, hex(sheet_of("dock")), "layout.dock.sheet");
         let saving = "Feuille de style";
         let name = if self.save_name.is_empty() { self.sheet.clone() } else { self.save_name.clone() };
         add(&mut rows, "sheet.watch", "Recharger si la feuille change", saving, Kind::Bool, if self.watch_sheet { "1" } else { "0" }.to_owned(), "Relit la feuille de style quand son fichier est modifié (pour l'écrire à la main)");
@@ -662,6 +698,7 @@ impl FinderApp {
                 crate::sheets::set_current(&self.sheet);
                 self.apply_theme(&ctx);
             }
+            "layout.disposition" => finder_shell::layout::set_disposition(finder_shell::layout::Disposition::parse(&value)),
             "files.thumbnails" => self.icon_thumbnails = value == "1",
             "files.icon_group" => {
                 self.icon_group = match value.as_str() {
@@ -778,7 +815,8 @@ impl FinderApp {
             _ if id.starts_with("sheet.") => {
                 let regions: &[&str] = match &id[6..] {
                     "sidebar" => &["sidebar"],
-                    "bars" => &["topbar", "bottombar"],
+                    "toolbar" => &["topbar"],
+                    "status" => &["bottombar"],
                     _ => &["dock"],
                 };
                 for region in regions {
