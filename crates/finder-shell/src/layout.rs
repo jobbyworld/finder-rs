@@ -242,6 +242,9 @@ pub fn resolve(region: &str, call: &Tokens) -> Resolved {
         Disposition::Split => match region {
             "topbar" | "bottombar" => {
                 own_sheet = region_sheet(&rules, "dock", dark).or(own_sheet);
+                // the corners of the body are the rounding of the dock
+                let dock = rules.regions.get("dock").and_then(|t| t.rounding).or_else(|| crate::sheet::layout_rounding("dock", dark)).or(rules.global.rounding);
+                tokens.rounding = dock.or(tokens.rounding);
                 tokens.outline.shown = Some(false);
                 tokens.margin = None;
                 flat = if region == "topbar" { BOTTOM } else { TOP };
@@ -387,10 +390,21 @@ pub fn set_window_radius(radius: f32) {
     WINDOW_RADIUS.store(radius.max(0.0).to_bits(), Ordering::Relaxed);
 }
 
+/// The rounding of the window chosen in the settings: the boxes in a corner of the window are rounded at least like it
+static USER_WINDOW_RADIUS: AtomicU32 = AtomicU32::new(0);
+
+pub fn set_window_rounding(radius: f32) {
+    USER_WINDOW_RADIUS.store(radius.max(0.0).to_bits(), Ordering::Relaxed);
+}
+
+pub fn window_rounding() -> f32 {
+    f32::from_bits(USER_WINDOW_RADIUS.load(Ordering::Relaxed))
+}
+
 /// The corners of a box: a corner that lies in a corner of the window is rounded at least like
 /// the window, which clips it; a square corner there would lose its outline
 pub fn box_corners(ctx: &egui::Context, rect: egui::Rect, rounding: f32, flat: u8) -> egui::CornerRadius {
-    let window = f32::from_bits(WINDOW_RADIUS.load(Ordering::Relaxed));
+    let window = f32::from_bits(WINDOW_RADIUS.load(Ordering::Relaxed)).max(window_rounding());
     let screen = ctx.content_rect();
     let near = |a: f32, b: f32| (a - b).abs() <= 1.0;
     let corner = |x_edge: bool, y_edge: bool| {

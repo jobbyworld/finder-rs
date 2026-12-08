@@ -143,7 +143,6 @@ impl FinderApp {
     /// added by adding a row to `appearance_rows` (and its change to `apply_appearance`): the page and the search
     /// find it by itself
     pub fn settings_rows(&mut self, ui: &mut egui::Ui, page: &str, query: &str) {
-        use finder_notes::property_set::{property_set, PropertySetOptions};
         let style = ui.style().clone();
         let dark = ui.visuals().dark_mode;
         let query = query.trim().to_lowercase();
@@ -182,25 +181,51 @@ impl FinderApp {
                 ui.label(RichText::new(section.to_uppercase()).small().weak());
                 ui.add_space(2.0);
             }
-            let mut options = PropertySetOptions::new(egui::Id::unique("settings-set"));
-            options.key = format!("{page}-{query}-{}", if dark { "dark" } else { "light" });
-            options.toolbar = false;
-            options.description = false;
-            options.empty_text = "Aucun réglage".to_owned();
-            options.row_height = 28.0;
-            options.flat = true;
-            options.fit = true;
-            options.max_height = 100_000.0;
-            egui::Frame::new()
-                .fill(ui.visuals().faint_bg_color)
-                .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
-                .corner_radius(10.0)
-                .inner_margin(egui::Margin::symmetric(10, 4))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    changes.extend(property_set(ui, &mut self.appearance_set, &group, &options));
-                });
+            changes.extend(self.settings_card(ui, &group, &format!("{page}-{query}"), dark));
         }
+        for change in changes {
+            self.apply_appearance(ui, dark, change);
+        }
+    }
+
+    /// The rows given, in one card (the changes are returned, not applied)
+    fn settings_card(&mut self, ui: &mut egui::Ui, rows: &[finder_notes::property_set::Property], key: &str, dark: bool) -> Vec<finder_notes::property_set::Change> {
+        use finder_notes::property_set::{property_set, PropertySetOptions};
+        let mut options = PropertySetOptions::new(egui::Id::unique("settings-set"));
+        options.key = format!("{key}-{}", if dark { "dark" } else { "light" });
+        options.toolbar = false;
+        options.description = false;
+        options.empty_text = "Aucun réglage".to_owned();
+        options.row_height = 28.0;
+        options.flat = true;
+        options.fit = true;
+        options.max_height = 100_000.0;
+        let mut changes = Vec::new();
+        egui::Frame::new()
+            .fill(ui.visuals().faint_bg_color)
+            .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+            .corner_radius(10.0)
+            .inner_margin(egui::Margin::symmetric(10, 4))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                changes = property_set(ui, &mut self.appearance_set, rows, &options);
+            });
+        changes
+    }
+
+    /// The rows with these ids, in this order, in one card (a zone of the Appearance page). The color of a zone and the
+    /// tint of the background are named "Voile" there
+    pub(crate) fn settings_rows_by(&mut self, ui: &mut egui::Ui, ids: &[&str], key: &str) {
+        let style = ui.style().clone();
+        let dark = ui.visuals().dark_mode;
+        let all = self.appearance_rows(dark, &style);
+        let mut rows: Vec<_> = ids.iter().filter_map(|id| all.iter().find(|r| r.id == *id).cloned()).collect();
+        for r in &mut rows {
+            if r.id.starts_with("sheet.") && r.id != "sheet.watch" || r.id == "shell.effect.tint" {
+                r.name = "Voile".to_owned();
+            }
+        }
+        let changes = self.settings_card(ui, &rows, key, dark);
         for change in changes {
             self.apply_appearance(ui, dark, change);
         }
@@ -402,6 +427,15 @@ impl FinderApp {
         ] {
             add(&mut rows, &format!("shell.effect.{key}"), name, &back, float(min, max), format!("{value:.2}"), &format!("shell.effect.{key}"));
         }
+        let preset = |rows: &mut Vec<Property>, id: &str, name: &str, group: &str, current: f32, help: &str| {
+            let options = ROUND_PRESETS.iter().map(|(key, label, _)| PropOption { id: (*key).into(), label: (*label).into(), color: None }).collect();
+            let mut p = Property::new(id, name, Kind::Choice { options, multiple: false, open: false });
+            p.group = group.to_owned();
+            p.selected = ROUND_PRESETS.iter().find(|(_, _, v)| (*v - current).abs() < 0.5).map(|(key, _, _)| (*key).to_owned()).into_iter().collect();
+            p.description = help.to_owned();
+            rows.push(p);
+        };
+        preset(&mut rows, "window.round", "Arrondi de la fenêtre", &back, finder_shell::layout::window_rounding(), "Les coins de la fenêtre : les boîtes qui y touchent sont arrondies au moins autant");
         add(&mut rows, "shell.window_shadow", "Ombre de la fenêtre", &back, Kind::Bool, if shell.window_shadow { "1" } else { "0" }.to_owned(), "shell.window_shadow");
         add(&mut rows, "shell.controls.offset.x", "Boutons de fenêtre: x", &back, range(-20.0, 40.0), format!("{:.0}", shell.controls_offset.x), "shell.controls.offset");
         add(&mut rows, "shell.controls.offset.y", "Boutons de fenêtre: y", &back, range(-10.0, 20.0), format!("{:.0}", shell.controls_offset.y), "shell.controls.offset");
@@ -414,6 +448,7 @@ impl FinderApp {
         add(&mut rows, "box.outline_shown", "Trait visible", &boxes, Kind::Bool, if side.outline_parts.shown != Some(false) { "1" } else { "0" }.to_owned(), "layout.<région>.outline_shown");
         add(&mut rows, "box.outline_width", "Épaisseur du trait", &boxes, float(0.0, 8.0), format!("{:.1}", side.outline.width), "layout.<région>.outline_width");
         add(&mut rows, "box.rounding", "Rayon", &boxes, range(0.0, 40.0), format!("{:.0}", side.rounding), "layout.<région>.rounding");
+        preset(&mut rows, "box.round", "Arrondi", &boxes, side.rounding, "layout.<région>.rounding de la barre latérale et des barres");
         add(&mut rows, "box.outline_color", "Couleur du trait", &boxes, Kind::Color { alpha: true }, hex(side.outline.color), "layout.<région>.outline_color");
         let sheet_of = |region: &str| finder_shell::layout::resolve_for(region, Some(dark)).sheet_set(dark).unwrap_or(Color32::TRANSPARENT);
         // one color for each group of zones of the disposition (the zones of a group share it)
@@ -460,6 +495,7 @@ impl FinderApp {
             .map(|value| value as f32)
             .or(tab_tokens.radius)
             .unwrap_or(tab_look.radius);
+        preset(&mut rows, "dock.round", "Arrondi (dock et onglets)", &dock_group, dock.rounding, "Le rayon des panes du dock et celui des onglets");
         add(&mut rows, "dock.tab_radius", "Rayon des onglets", &dock_group, range(0.0, 40.0), format!("{tab_radius:.0}"), "tabs.radius");
         let options = [
             ("separate", "Bord droit (séparé)"),
@@ -671,6 +707,22 @@ impl FinderApp {
     pub(crate) fn apply_appearance(&mut self, ui: &egui::Ui, dark: bool, change: finder_notes::property_set::Change) {
         use finder_notes::property_set::{parse_hex_loose, Change};
         let d = dark as usize;
+        // the presets of rounding: one choice sets the radius of several rows (before the look is copied below)
+        if let Change::Choose { id, ids } = &change {
+            if let Some(radius) = ids.first().and_then(|key| ROUND_PRESETS.iter().find(|(k, _, _)| k == key)).map(|(_, _, v)| *v) {
+                let set = |app: &mut Self, row: &str| app.apply_appearance(ui, dark, Change::Set { id: row.to_owned(), value: format!("{radius}") });
+                match id.as_str() {
+                    "window.round" => finder_shell::layout::set_window_rounding(radius),
+                    "box.round" => set(self, "box.rounding"),
+                    "dock.round" => {
+                        set(self, "dock.rounding");
+                        set(self, "dock.tab_radius");
+                    }
+                    _ => {}
+                }
+                return;
+            }
+        }
         // the kinds of the icon view: all the options chosen
         if let Change::Choose { id, ids } = &change {
             if id == "files.icon_filter" {
@@ -901,3 +953,6 @@ fn settings_page_of(id: &str) -> &'static str {
         _ => "appearance",
     }
 }
+
+/// The presets of a rounding: the name, the label, the radius in points
+pub(crate) const ROUND_PRESETS: [(&str, &str, f32); 4] = [("none", "Sans", 0.0), ("small", "Petit", 6.0), ("medium", "Moyen", 12.0), ("high", "Grand", 20.0)];

@@ -51,11 +51,13 @@ pub struct Settings {
     pub open: bool,
     page: &'static str,
     query: String,
+    /// the zone of the Appearance page whose settings are shown
+    zone: super::zones::Zone,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { open: false, page: "appearance", query: String::new() }
+        Self { open: false, page: "appearance", query: String::new(), zone: Default::default() }
     }
 }
 
@@ -121,12 +123,12 @@ impl FinderApp {
                 ui.add_space(4.0);
                 egui::ScrollArea::vertical().id_salt("settings-results").auto_shrink([false, false]).show(ui, |ui| self.settings_rows(ui, "", &query));
             } else {
-                self.settings_page(ui, state.page);
+                self.settings_page(ui, state.page, &mut state.zone);
             }
         });
     }
 
-    fn settings_page(&mut self, ui: &mut egui::Ui, id: &str) {
+    fn settings_page(&mut self, ui: &mut egui::Ui, id: &str, zone: &mut super::zones::Zone) {
         let label = GROUPS.iter().flat_map(|(_, pages)| pages.iter()).find(|p| p.id == id).map_or("", |p| p.label);
         ui.heading(label);
         ui.add_space(8.0);
@@ -135,6 +137,7 @@ impl FinderApp {
                 "debug" => {
                     ui.label(RichText::new("Le journal se règle au lancement : --debug, --log FICHIER ou FINDER_DEBUG=1.").weak());
                 }
+                "appearance" => self.appearance_page(ui, zone),
                 _ => self.settings_rows(ui, id, ""),
             }
         });

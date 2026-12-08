@@ -29,6 +29,7 @@ mod navigation;
 mod indexing;
 mod file_ops;
 mod appearance;
+mod zones;
 pub mod settings;
 mod bars;
 mod tags_ui;
@@ -216,6 +217,8 @@ struct Saved {
     pub icon_group: String,
     /// how the boxes of the window are put together (`Disposition::name`)
     pub disposition: String,
+    /// the rounding of the window chosen in the settings
+    pub window_rounding: f32,
     /// the widths of the columns of the list and of the tree, by view and column key
     column_widths: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f32>>,
     /// the meta properties shown as columns (ids of `meta_defs`)
@@ -285,6 +288,7 @@ impl Default for Saved {
             icon_filter: String::new(),
             icon_group: String::new(),
             disposition: String::new(),
+            window_rounding: 0.0,
             column_widths: Default::default(),
             meta_columns: Vec::new(),
             hidden_columns: Default::default(),
@@ -638,6 +642,7 @@ impl FinderApp {
             icon_filter: self.icon_filter.iter().map(|k| k.key()).collect::<Vec<_>>().join(","),
             icon_group: self.icon_group.key().to_owned(),
             disposition: finder_shell::layout::disposition().name().to_owned(),
+            window_rounding: finder_shell::layout::window_rounding(),
             column_widths: self.column_widths.clone(),
             meta_columns: self.meta_columns.clone(),
             meta_seen: self.meta_seen.clone(),
@@ -668,7 +673,10 @@ impl FinderApp {
             .unwrap_or(home);
         let folder_for_terminal = folder.clone();
         // the disposition is a setting of the whole process: a window opened from another has the same one
-        finder_shell::layout::set_disposition(finder_shell::layout::Disposition::parse(&saved.disposition));
+        // FINDER_DISPOSITION=unified|split|disjoint forces it (for the checks of the look)
+        let disposition = std::env::var("FINDER_DISPOSITION").unwrap_or_else(|_| saved.disposition.clone());
+        finder_shell::layout::set_disposition(finder_shell::layout::Disposition::parse(&disposition));
+        finder_shell::layout::set_window_rounding(if saved.window_rounding.is_finite() { saved.window_rounding.clamp(0.0, 40.0) } else { 0.0 });
         let first_panel = saved.side.is_none();
         finder_widgets::icons::set_blue(saved.blue_folders);
         // the icon of the .vues files, instead of the generic one
@@ -841,6 +849,7 @@ impl eframe::App for FinderApp {
             icon_filter: self.icon_filter.iter().map(|k| k.key()).collect::<Vec<_>>().join(","),
             icon_group: self.icon_group.key().to_owned(),
             disposition: finder_shell::layout::disposition().name().to_owned(),
+            window_rounding: finder_shell::layout::window_rounding(),
             column_widths: self.column_widths.clone(),
             meta_columns: self.meta_columns.clone(),
             meta_seen: self.meta_seen.clone(),
