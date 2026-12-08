@@ -64,9 +64,11 @@ The application draws with the widgets, styles and tokens of the crates and take
 A value hard-coded in `finder-rs/` is a deviation: put it in the sheet, or add a token or an option to a crate.
 Deviations accepted so far: the drop overlay (`from_black_alpha(110)`), the faded row of a tag being dragged
 (`panel_fill * 0.6`), the accent strokes of the drop outline and line (2 px), the plain background colors
-(22,24,30) and (235,235,240), the base alpha 60 of the glass of the secondary windows, the accent palette, the
-fallback color of an option `from_gray(150)`, the background of the PDF viewer, the fill of the selected row of the
-file list, and the color of the error texts (220, 90, 90).
+(22,24,30) and (235,235,240), the opaque base of the glass of a secondary window that has no native backdrop, the
+accent palette, the fallback color of an option `from_gray(150)`, the background of the PDF viewer, the fill of the
+selected row of the file list, the color of the error texts (220, 90, 90), and the settings window (`app/settings.rs`,
+`app/zones.rs`): the width of its sidebar (220), its cards (rounding 10, margins 10×4, `faint_bg_color`), the
+diagram of the dispositions and the base colors of a Manual background (#202124, #f2f2f4).
 
 See also: [finder-database.md](finder-database.md) (the schema), [vues-format.md](vues-format.md) (the `.vues`),
 [stores/](stores/README.md) (a specification of other stores, not implemented), [plan-conversion.md](plan-conversion.md)

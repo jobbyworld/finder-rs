@@ -125,8 +125,9 @@ fn visuals_of(dark: bool) -> egui::Visuals {
     if dark { egui::Visuals::dark() } else { egui::Visuals::light() }
 }
 
-fn is_image(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp"))
+/// A picture the background of the app can be (the extensions of `appearance::IMAGE_EXTENSIONS`)
+pub(crate) fn is_image(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| appearance::IMAGE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// The font files installed (.ttf and .otf) by name, sorted: the choices of the fonts of the app
@@ -392,6 +393,9 @@ pub struct FinderApp {
     /// the native backdrop given to a second window ("none" without one)
     #[cfg(target_os = "macos")]
     native_material: Option<String>,
+    /// the frames a second window has looked for its window of the system (it gives up after `NATIVE_TRIES`)
+    #[cfg(target_os = "macos")]
+    native_tries: u32,
     corners_applied: bool,
     /// the keyboard goes back to the view (after a navigation, a search field that is still focused lets it go)
     focus_view: bool,
@@ -689,9 +693,10 @@ impl FinderApp {
         // FINDER_DISPOSITION=unified|split|disjoint forces it (for the checks of the look)
         let disposition = std::env::var("FINDER_DISPOSITION").unwrap_or_else(|_| saved.disposition.clone());
         finder_shell::layout::set_disposition(finder_shell::layout::Disposition::parse(&disposition));
-        finder_shell::layout::set_block_round(saved.block_round.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 40.0)));
-        finder_shell::layout::set_dock_round(saved.dock_round.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 40.0)));
-        finder_shell::layout::set_block_gap(saved.block_gap.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 60.0)));
+        // the setters keep the values in their range
+        finder_shell::layout::set_block_round(saved.block_round);
+        finder_shell::layout::set_dock_round(saved.dock_round);
+        finder_shell::layout::set_block_gap(saved.block_gap);
         let first_panel = saved.side.is_none();
         finder_widgets::icons::set_blue(saved.blue_folders);
         // the icon of the .vues files, instead of the generic one
@@ -755,6 +760,8 @@ impl FinderApp {
             native_filter: None,
             #[cfg(target_os = "macos")]
             native_material: None,
+            #[cfg(target_os = "macos")]
+            native_tries: 0,
             corners_applied: false,
             focus_view: false,
             custom_titlebar,
@@ -1008,7 +1015,7 @@ impl FinderApp {
         let mut open = std::mem::take(&mut self.windows);
         open.retain_mut(|(id, window)| {
             let builder = egui::ViewportBuilder::default()
-                .with_title("Finder")
+                .with_title(NEW_WINDOW_TITLE)
                 .with_inner_size([900.0, 600.0])
                 .with_min_inner_size([480.0, 320.0])
                 .with_transparent(true);
@@ -1020,8 +1027,9 @@ impl FinderApp {
             let mut keep = true;
             ctx.show_viewport_immediate(*id, builder, |ui, _class| {
                 ui.push_id(*id, |ui| {
-                    // no native backdrop here (no handle of the window): the layers keep their own opacity over a
-                    // light base, not over an opaque fill that hides them. A color or a picture is painted by `draw`
+                    // without the native backdrop (Windows and Linux: no handle of the window; macOS: before it is
+                    // found) an opaque base of the glass, else the transparent window would show the desktop sharp.
+                    // A color or a picture is painted by `draw`
                     let dark = ui.visuals().dark_mode;
                     let shell = finder_shell::shell::effective(dark);
                     let glass = matches!(shell.background, finder_shell::shell::Background::Backdrop(_));
@@ -1035,7 +1043,7 @@ impl FinderApp {
                     if glass && !has_native {
                         let rect = ui.ctx().content_rect();
                         let base = style::glass_base(dark, None);
-                        ui.painter().rect_filled(rect, 0.0, egui::Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), 60));
+                        ui.painter().rect_filled(rect, 0.0, egui::Color32::from_rgb(base.r(), base.g(), base.b()));
                     }
                     window.draw(ui);
                 });
@@ -1099,7 +1107,12 @@ impl FinderApp {
         let t_refresh = t0.elapsed();
         // only when it changes: a viewport command asks for another frame, so sending it every frame never lets the app sleep
         let title = self.folder().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Finder".into());
-        if self.title != title {
+        // a second window keeps the title it was created with until it found its window of the system (macOS)
+        #[cfg(target_os = "macos")]
+        let claiming = self.secondary && self.native.is_none() && self.native_tries < NATIVE_TRIES;
+        #[cfg(not(target_os = "macos"))]
+        let claiming = false;
+        if self.title != title && !claiming {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title = title;
         }
@@ -1310,6 +1323,12 @@ const SEARCH_WIDTH: f32 = 240.0;
 const SEARCH_MIN: f32 = 90.0;
 
 pub const MAC_TITLEBAR: bool = cfg!(target_os = "macos");
+
+/// The title a second window is created with, kept until it found its window of the system (`claim_new_window`)
+pub(crate) const NEW_WINDOW_TITLE: &str = "Finder";
+/// How many frames a second window looks for its window of the system before it gives up
+#[cfg(target_os = "macos")]
+pub(crate) const NATIVE_TRIES: u32 = 120;
 
 /// The `file://` uri of a path, as the image loaders of egui want it (`file:///C:/dir/a.png` on Windows,
 /// where `file://C:\dir` would be read as a network path)

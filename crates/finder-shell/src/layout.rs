@@ -378,6 +378,14 @@ pub fn fullsize() -> bool {
 /// Called before the update function of every frame
 pub fn begin_frame() {
     PLACED.store(0, Ordering::Relaxed);
+    FRAME.fetch_add(1, Ordering::Relaxed);
+}
+
+/// The number of `begin_frame` calls: what is computed once per frame from the rules can be kept under it
+static FRAME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn frame() -> u64 {
+    FRAME.load(Ordering::Relaxed)
 }
 
 /// macOS: the content goes under the title bar, with the window buttons over the top left corner
@@ -425,12 +433,18 @@ fn load_option(cell: &AtomicU32) -> Option<f32> {
     }
 }
 
-fn store_option(cell: &AtomicU32, value: Option<f32>) {
-    cell.store(value.map_or(NONE_BITS, |v| v.max(0.0).to_bits()), Ordering::Relaxed);
+/// Keeps a value between 0 and `max` (None for a value that is not a number)
+fn store_option(cell: &AtomicU32, value: Option<f32>, max: f32) {
+    let value = value.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, max));
+    cell.store(value.map_or(NONE_BITS, f32::to_bits), Ordering::Relaxed);
 }
 
+/// The largest space between the blocks and the largest rounding the settings give
+pub const MAX_GAP: f32 = 40.0;
+pub const MAX_ROUND: f32 = 40.0;
+
 pub fn set_block_gap(gap: Option<f32>) {
-    store_option(&BLOCK_GAP, gap);
+    store_option(&BLOCK_GAP, gap, MAX_GAP);
 }
 
 pub fn block_gap() -> Option<f32> {
@@ -443,7 +457,7 @@ static BLOCK_ROUND: AtomicU32 = AtomicU32::new(NONE_BITS);
 static DOCK_ROUND: AtomicU32 = AtomicU32::new(NONE_BITS);
 
 pub fn set_dock_round(round: Option<f32>) {
-    store_option(&DOCK_ROUND, round);
+    store_option(&DOCK_ROUND, round, MAX_ROUND);
 }
 
 pub fn dock_round() -> Option<f32> {
@@ -451,7 +465,7 @@ pub fn dock_round() -> Option<f32> {
 }
 
 pub fn set_block_round(round: Option<f32>) {
-    store_option(&BLOCK_ROUND, round);
+    store_option(&BLOCK_ROUND, round, MAX_ROUND);
 }
 
 pub fn block_round() -> Option<f32> {
@@ -667,6 +681,14 @@ pub fn show_region<R>(
 mod tests {
     use super::*;
 
+    /// The tests that read or change the global state of the layout (the disposition, the gap, the roundings) run one
+    /// at a time: the tests of a crate run in parallel threads
+    static GLOBALS: Mutex<()> = Mutex::new(());
+
+    fn globals() -> std::sync::MutexGuard<'static, ()> {
+        GLOBALS.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     #[test]
     fn a_disposition_keeps_its_name() {
         for d in [Disposition::Unified, Disposition::Split, Disposition::Disjoint] {
@@ -677,6 +699,7 @@ mod tests {
 
     #[test]
     fn flat_sides_are_square_and_have_no_margin() {
+        let _globals = globals();
         let ctx = egui::Context::default();
         let rect = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(50.0, 20.0));
         let corners = box_corners(&ctx, rect, 12.0, BOTTOM);
@@ -689,6 +712,7 @@ mod tests {
 
     #[test]
     fn the_window_follows_the_rounding_of_the_blocks_and_the_space_around_them() {
+        let _globals = globals();
         let before = disposition();
         set_block_gap(Some(8.0));
         set_block_round(Some(12.0));

@@ -174,11 +174,11 @@ unsafe fn mark_view(view: *mut objc2::runtime::AnyObject) -> bool {
     true
 }
 
-/// The visible window of the app that was not marked yet (a window opened since) and is not titled `other` (a window
-/// of another kind, the settings, is not taken for it): the windows of a viewport of egui have no handle in their
-/// update function. Returns it marked
+/// The visible window of the app titled `title` that was not marked yet (a window opened since): the windows of a
+/// viewport of egui have no handle in their update function. The new window keeps the title it was created with
+/// until it is claimed, so that a window of another kind (the settings) is never taken for it. Returns it marked
 #[cfg(target_os = "macos")]
-pub fn claim_new_window(other: &str) -> Option<NativeWindow> {
+pub fn claim_new_window(title: &str) -> Option<NativeWindow> {
     use objc2::msg_send;
     use objc2::runtime::{AnyClass, AnyObject, Bool as ObjcBool};
     unsafe {
@@ -194,7 +194,7 @@ pub fn claim_new_window(other: &str) -> Option<NativeWindow> {
             }
             let name: *mut AnyObject = msg_send![&*window, title];
             let utf8: *const std::ffi::c_char = if name.is_null() { std::ptr::null() } else { msg_send![&*name, UTF8String] };
-            if !utf8.is_null() && std::ffi::CStr::from_ptr(utf8).to_bytes() == other.as_bytes() {
+            if utf8.is_null() || std::ffi::CStr::from_ptr(utf8).to_bytes() != title.as_bytes() {
                 continue;
             }
             let view: *mut AnyObject = msg_send![&*window, contentView];
