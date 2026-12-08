@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Settings window (step 3).** The search of the window looks in the name, the group, the description and the page of every setting (not only in the names of the pages); a result is shown under `Page › Group`. Each group of a page is a card under its title. The thumbnails, the filter by kind and the grouping of the icon view are rows like the others, so the search finds them.
+
 - **Settings window (step 2).** The rows of the former Appearance panel are spread over the pages of the settings window (General, Appearance, Fonts, Files and icon view, Notes, Terminal, Style sheet), and the settings of the icon view (thumbnails, filter by kind, grouping) are on the page Files. The sliders button of the bottom band and its popup are gone.
 
 - **Settings window (step 1).** "Réglages…" (Ctrl/Cmd+,, in the palette and the pane) opens a window of the system of its own (a viewport: it can be moved to another screen, one instance only) with a sidebar of pages by theme and a search box. The gear of the Appearance panel is gone from the theme control (it keeps Light / Dark / System); the page Appearance shows the former panel until it is rebuilt, the other pages are empty for now. Plan: `docs/plan-settings-window.md`.

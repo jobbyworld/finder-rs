@@ -136,25 +136,69 @@ impl FinderApp {
         }
     }
 
-    /// The rows of a page of the settings window: a property set of the rows that `settings_page_of` sends to the page.
-    /// A property is added to a page by adding a row to `appearance_rows` (and its change to `apply_appearance`)
-    pub fn settings_rows(&mut self, ui: &mut egui::Ui, page: &str) {
+    /// The rows of a page of the settings window (`page`), or the rows of every page that match `query` (a search
+    /// over the name, the group and the description). One card for each group, under its title. A setting is
+    /// added by adding a row to `appearance_rows` (and its change to `apply_appearance`): the page and the search
+    /// find it by itself
+    pub fn settings_rows(&mut self, ui: &mut egui::Ui, page: &str, query: &str) {
         use finder_notes::property_set::{property_set, PropertySetOptions};
         let style = ui.style().clone();
         let dark = ui.visuals().dark_mode;
-        let rows: Vec<_> = self.appearance_rows(dark, &style).into_iter().filter(|r| settings_page_of(&r.id) == page).collect();
-        let mut options = PropertySetOptions::new(egui::Id::unique("settings-set"));
-        options.key = format!("{page}-{}", if dark { "dark" } else { "light" });
-        options.toolbar = false;
-        options.description = false;
-        options.default_group = "Général".to_owned();
-        options.empty_text = "Aucun réglage".to_owned();
-        options.row_height = 28.0;
-        // the groups only where there are several subjects
-        options.flat = page != "appearance";
-        options.fit = true;
-        options.max_height = 100_000.0;
-        let changes = property_set(ui, &mut self.appearance_set, &rows, &options);
+        let query = query.trim().to_lowercase();
+        let found = |r: &finder_notes::property_set::Property| {
+            let label = super::settings::page_label(settings_page_of(&r.id)).to_lowercase();
+            [&r.name, &r.group, &r.description].iter().any(|t| t.to_lowercase().contains(&query)) || label.contains(&query)
+        };
+        let rows: Vec<_> = self
+            .appearance_rows(dark, &style)
+            .into_iter()
+            .filter(|r| if query.is_empty() { settings_page_of(&r.id) == page } else { found(r) })
+            .collect();
+        if rows.is_empty() {
+            ui.label(RichText::new("Aucun réglage trouvé.").weak());
+            return;
+        }
+        // the sections: the group of a row, with the page in front of it in a search
+        let section_of = |r: &finder_notes::property_set::Property| {
+            let group = if r.group.trim().is_empty() { "Général" } else { r.group.trim() };
+            if query.is_empty() { group.to_owned() } else { format!("{} › {group}", super::settings::page_label(settings_page_of(&r.id))) }
+        };
+        let mut sections: Vec<String> = Vec::new();
+        for r in &rows {
+            let name = section_of(r);
+            if !sections.contains(&name) {
+                sections.push(name);
+            }
+        }
+        // a page of one group needs no title
+        let titled = sections.len() > 1 || !query.is_empty();
+        let mut changes = Vec::new();
+        for section in &sections {
+            let group: Vec<_> = rows.iter().filter(|r| &section_of(r) == section).cloned().collect();
+            if titled {
+                ui.add_space(10.0);
+                ui.label(RichText::new(section.to_uppercase()).small().weak());
+                ui.add_space(2.0);
+            }
+            let mut options = PropertySetOptions::new(egui::Id::unique("settings-set"));
+            options.key = format!("{page}-{query}-{}", if dark { "dark" } else { "light" });
+            options.toolbar = false;
+            options.description = false;
+            options.empty_text = "Aucun réglage".to_owned();
+            options.row_height = 28.0;
+            options.flat = true;
+            options.fit = true;
+            options.max_height = 100_000.0;
+            egui::Frame::new()
+                .fill(ui.visuals().faint_bg_color)
+                .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                .corner_radius(10.0)
+                .inner_margin(egui::Margin::symmetric(10, 4))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    changes.extend(property_set(ui, &mut self.appearance_set, &group, &options));
+                });
+        }
         for change in changes {
             self.apply_appearance(ui, dark, change);
         }
@@ -257,6 +301,31 @@ impl FinderApp {
         icon_rows("files.tree_icon_size", "Icônes de l’arbre", self.tree_icon_size.unwrap_or_else(|| finder_files::files::tree_icon_size(dark)), 12.0, 64.0);
         icon_rows("files.list_icon_size", "Icônes de la liste", self.list_icon_size.unwrap_or_else(|| finder_files::files::list_icon_size(dark)), 12.0, 64.0);
         icon_rows("files.icon_view_size", "Icônes de la vue en icônes", self.icon_view_size.unwrap_or(crate::views::ICON_SIZE), 16.0, 256.0);
+        let icon_view = "Vue en icônes";
+        let mut p = Property::new("files.thumbnails", "Miniatures", Kind::Bool);
+        p.group = icon_view.to_owned();
+        p.value = on(self.icon_thumbnails);
+        p.description = "Les miniatures des images, des SVG et des PDF à la place de l'icône du système (les .vues aussi)".to_owned();
+        rows.push(p);
+        let filter_options = finder_files::kinds::KINDS.iter().map(|(kind, _, label)| PropOption { id: kind.key().into(), label: (*label).into(), color: None }).collect();
+        let mut p = Property::new("files.icon_filter", "Filtrer par type", Kind::Choice { options: filter_options, multiple: true, open: false });
+        p.group = icon_view.to_owned();
+        p.selected = self.icon_filter.iter().map(|k| k.key().to_owned()).collect();
+        p.description = "N'affiche que ces types (aucun coché : tout)".to_owned();
+        rows.push(p);
+        let group_options = [("none", "Aucun"), ("kind", "Type"), ("modified", "Date de modification")]
+            .into_iter()
+            .map(|(id, label)| PropOption { id: id.into(), label: label.into(), color: None })
+            .collect();
+        let mut p = Property::new("files.icon_group", "Grouper par", Kind::Choice { options: group_options, multiple: false, open: false });
+        p.group = icon_view.to_owned();
+        p.selected = vec![match self.icon_group {
+            finder_files::kinds::GroupBy::None => "none",
+            finder_files::kinds::GroupBy::Kind => "kind",
+            finder_files::kinds::GroupBy::Modified => "modified",
+        }
+        .to_owned()];
+        rows.push(p);
         // the shell and the boxes of the theme shown, with the names of the tokens
         let shell = finder_shell::shell::effective(dark);
         let back = format!("Fond ({theme})");
@@ -566,6 +635,13 @@ impl FinderApp {
     pub(crate) fn apply_appearance(&mut self, ui: &egui::Ui, dark: bool, change: finder_notes::property_set::Change) {
         use finder_notes::property_set::{parse_hex_loose, Change};
         let d = dark as usize;
+        // the kinds of the icon view: all the options chosen
+        if let Change::Choose { id, ids } = &change {
+            if id == "files.icon_filter" {
+                self.icon_filter = ids.iter().filter_map(|k| finder_files::kinds::Kind::from_key(k)).collect();
+                return;
+            }
+        }
         let (id, value) = match &change {
             Change::Set { id, value } => (id.as_str(), value.clone()),
             Change::Choose { id, ids } => (id.as_str(), ids.first().cloned().unwrap_or_default()),
@@ -585,6 +661,14 @@ impl FinderApp {
                 self.sheet = if value == "-" { String::new() } else { value.clone() };
                 crate::sheets::set_current(&self.sheet);
                 self.apply_theme(&ctx);
+            }
+            "files.thumbnails" => self.icon_thumbnails = value == "1",
+            "files.icon_group" => {
+                self.icon_group = match value.as_str() {
+                    "kind" => finder_files::kinds::GroupBy::Kind,
+                    "modified" => finder_files::kinds::GroupBy::Modified,
+                    _ => finder_files::kinds::GroupBy::None,
+                }
             }
             "blue" => {
                 self.blue_folders = value == "1";

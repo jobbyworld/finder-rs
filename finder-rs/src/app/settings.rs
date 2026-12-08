@@ -1,6 +1,7 @@
 //! The settings window: a window of the system of its own (a viewport of egui) that can be moved to another screen.
 //! A page is a function of `FinderApp`; the sidebar lists the pages by theme and a search box filters them.
-//! Step 2: the rows of the former panel of the appearance and the settings of the icon view are spread over the pages.
+//! The rows come from `appearance_rows` (one registry): a page shows the rows that belong to it, the search the rows
+//! of every page that match, each group in a card.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -20,31 +21,29 @@ pub fn request_open(ctx: &egui::Context) {
 struct Page {
     id: &'static str,
     label: &'static str,
-    /// the words the search finds besides the label
-    keywords: &'static str,
 }
 
 /// The pages by group, in the order of the sidebar
 const GROUPS: &[(&str, &[Page])] = &[
     ("Général", &[
-        Page { id: "general", label: "Général", keywords: "onglets dossiers bleus fenêtre" },
-        Page { id: "appearance", label: "Apparence", keywords: "thème clair sombre accent disposition arrondi fond teinte flou luminance transparence acrylic mica verre" },
-        Page { id: "fonts", label: "Polices", keywords: "police taille texte couleur" },
+        Page { id: "general", label: "Général" },
+        Page { id: "appearance", label: "Apparence" },
+        Page { id: "fonts", label: "Polices" },
     ]),
     ("Contenu", &[
-        Page { id: "files", label: "Fichiers et vue en icônes", keywords: "icônes miniatures taille grouper filtrer type arbre liste" },
-        Page { id: "notes", label: "Notes", keywords: "markdown titres numéroter sections colonne sommaire" },
-        Page { id: "terminal", label: "Terminal", keywords: "terminal opacité police python" },
+        Page { id: "files", label: "Fichiers et vue en icônes" },
+        Page { id: "notes", label: "Notes" },
+        Page { id: "terminal", label: "Terminal" },
     ]),
     ("Avancé", &[
-        Page { id: "sheet", label: "Feuille de style", keywords: "feuille style jetons enregistrer recharger" },
-        Page { id: "debug", label: "Débogage", keywords: "debug journal log" },
+        Page { id: "sheet", label: "Feuille de style" },
+        Page { id: "debug", label: "Débogage" },
     ]),
 ];
 
-fn matches(page: &Page, query: &str) -> bool {
-    let query = query.to_lowercase();
-    page.label.to_lowercase().contains(&query) || page.keywords.to_lowercase().contains(&query)
+/// The name of a page, for the titles of the search results
+pub(super) fn page_label(id: &str) -> &'static str {
+    GROUPS.iter().flat_map(|(_, pages)| pages.iter()).find(|p| p.id == id).map_or("", |p| p.label)
 }
 
 /// The state of the window: open or not, the page shown, the search
@@ -103,13 +102,9 @@ impl FinderApp {
             ui.add_space(6.0);
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 for (group, pages) in GROUPS {
-                    let shown: Vec<&Page> = pages.iter().filter(|p| !searching || matches(p, state.query.trim())).collect();
-                    if shown.is_empty() {
-                        continue;
-                    }
                     ui.add_space(8.0);
                     ui.label(RichText::new(group.to_uppercase()).small().weak());
-                    for page in shown {
+                    for page in *pages {
                         let on = !searching && state.page == page.id;
                         if ui.add_sized([ui.available_width(), 24.0], egui::Button::selectable(on, page.label)).clicked() {
                             state.page = page.id;
@@ -121,25 +116,14 @@ impl FinderApp {
         });
         egui::CentralPanel::default().show(ui, |ui| {
             if searching {
-                self.settings_results(ui, state);
+                let query = state.query.clone();
+                ui.heading("Résultats");
+                ui.add_space(4.0);
+                egui::ScrollArea::vertical().id_salt("settings-results").auto_shrink([false, false]).show(ui, |ui| self.settings_rows(ui, "", &query));
             } else {
                 self.settings_page(ui, state.page);
             }
         });
-    }
-
-    /// The pages that match the search (until the settings have their own entries, a page is the result)
-    fn settings_results(&mut self, ui: &mut egui::Ui, state: &mut Settings) {
-        let query = state.query.trim().to_owned();
-        let found: Vec<&Page> = GROUPS.iter().flat_map(|(_, pages)| pages.iter()).filter(|p| matches(p, &query)).collect();
-        ui.heading(format!("{} résultat(s) pour « {query} »", found.len()));
-        ui.add_space(8.0);
-        for page in found {
-            if ui.link(page.label).clicked() {
-                state.page = page.id;
-                state.query.clear();
-            }
-        }
     }
 
     fn settings_page(&mut self, ui: &mut egui::Ui, id: &str) {
@@ -151,52 +135,8 @@ impl FinderApp {
                 "debug" => {
                     ui.label(RichText::new("Le journal se règle au lancement : --debug, --log FICHIER ou FINDER_DEBUG=1.").weak());
                 }
-                _ => self.settings_rows(ui, id),
-            }
-            if id == "files" {
-                self.icon_view_settings(ui);
+                _ => self.settings_rows(ui, id, ""),
             }
         });
-    }
-
-    /// The settings of the icon view (they were in a popup of the bottom band): what is drawn in place of the icons
-    /// (the icon of the system, or the thumbnail of a picture, an SVG or a PDF), the kinds shown (several can be
-    /// checked) and the grouping. The size of the icons is a row of the page. The `.vues` that show icons follow the
-    /// choice of the thumbnails
-    fn icon_view_settings(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(12.0);
-        ui.label(RichText::new("Vue en icônes").strong());
-        ui.add_space(4.0);
-        ui.label(RichText::new("Afficher").small().weak());
-        if ui.radio(!self.icon_thumbnails, "Les icônes").clicked() {
-            self.icon_thumbnails = false;
-        }
-        if ui.radio(self.icon_thumbnails, "Les miniatures (images, SVG, PDF)").clicked() {
-            self.icon_thumbnails = true;
-        }
-        ui.add_space(6.0);
-        ui.label(RichText::new("Filtrer par type").small().weak());
-        ui.horizontal_wrapped(|ui| {
-            if ui.selectable_label(self.icon_filter.is_empty(), "Tout").clicked() {
-                self.icon_filter.clear();
-            }
-            for (kind, _, label) in finder_files::kinds::KINDS {
-                let on = self.icon_filter.contains(&kind);
-                if ui.selectable_label(on, label).clicked() {
-                    if on {
-                        self.icon_filter.retain(|k| *k != kind);
-                    } else {
-                        self.icon_filter.push(kind);
-                    }
-                }
-            }
-        });
-        ui.add_space(6.0);
-        ui.label(RichText::new("Grouper par").small().weak());
-        for (group, label) in [(finder_files::kinds::GroupBy::None, "Aucun"), (finder_files::kinds::GroupBy::Kind, "Type"), (finder_files::kinds::GroupBy::Modified, "Date de modification")] {
-            if ui.radio(self.icon_group == group, label).clicked() {
-                self.icon_group = group;
-            }
-        }
     }
 }
