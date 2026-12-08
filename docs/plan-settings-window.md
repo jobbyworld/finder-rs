@@ -37,7 +37,7 @@ l'apparence : à décider s'ils restent aussi accessibles dans la barre (voir qu
 - *Disjoint* : barre latérale, barre du haut et barre du bas sont des boîtes séparées (comportement actuel).
 
 **Couleurs par zone** : un réglage (couleur + opacité) par groupe de zones, selon la disposition. Le **fond de fenêtre** est
-toujours nommé et réglable à part (section Fond).
+toujours nommé ; sa couleur est le même paramètre que la *teinte* de la section Fond (`shell.effect.tint`), réglable depuis les deux endroits.
 
 | Disposition | Réglages |
 |---|---|
