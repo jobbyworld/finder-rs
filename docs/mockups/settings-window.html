@@ -18,7 +18,7 @@ section{margin-bottom:18px}section>h2{font-size:11px;color:var(--mut);text-trans
 .seg{display:flex;background:#1b1c1f;border-radius:8px;padding:2px}.seg b{font-weight:500;padding:4px 12px;border-radius:6px;cursor:pointer;color:var(--mut)}.seg b.on{background:#4a4d54;color:#fff}
 .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:12px}
 .mode{border:2px solid transparent;border-radius:10px;padding:8px;cursor:pointer;background:#2b2d31;text-align:center}.mode.on{border-color:var(--acc)}
-.mini{height:84px;margin-bottom:6px;background:#1a1b1e;border-radius:6px;position:relative;padding:4px}
+.mini{height:84px;margin-bottom:6px;background:#3a5a8c;border-radius:6px;position:relative;padding:4px}
 .mini div{position:absolute;background:#5b5f68}
 .pill{font-size:10px;padding:1px 6px;border-radius:9px;background:#ffffff1c;color:var(--mut);margin-left:6px}
 .sys{display:flex;gap:8px;padding:12px;flex-wrap:wrap}.sys span{padding:6px 12px;border-radius:8px;background:#2b2d31;border:1px solid var(--line);cursor:pointer}
@@ -26,7 +26,10 @@ section{margin-bottom:18px}section>h2{font-size:11px;color:var(--mut);text-trans
 .hide{display:none!important}
 #live{height:150px;margin:12px;border-radius:calc(var(--ro)*1px);background:linear-gradient(135deg,#3a5a8c,#7a3a8c);position:relative;overflow:hidden;padding:8px}
 #live div{position:absolute;background:#ffffff26;backdrop-filter:blur(6px);border-radius:calc(var(--ri)*1px);color:#fff;font-size:11px;padding:6px 8px}
-</style></head><body>
+.cap{margin:10px 12px 0;color:var(--mut);font-size:11px;display:flex;align-items:center;gap:6px}.sw{width:12px;height:12px;border-radius:3px;border:1px solid #fff4}
+#live b{display:block;font-size:11px}#live em{font-style:normal;font-size:9px;opacity:.7}
+.mini div{font-size:8px;color:#fff;overflow:hidden;padding:2px 4px}.mini::after{content:'fond de fenêtre';position:absolute;right:6px;bottom:2px;font-size:8px;color:#8a8d95}
+.zr input[type=range]{width:120px}</style></head><body>
 <div class="win" style="--ro:14;--ri:8">
 <div class="nav"><div class="dots"><i></i><i></i><i></i></div>
 <input id="q" placeholder="🔍 Rechercher un réglage">
@@ -45,6 +48,7 @@ const S=[
  ['apparence','Thème','Thème','Clair, sombre, système','seg:Clair|Sombre|Système'],
  ['apparence','Thème','Accent','Sélection, liens, onglets actifs','color'],
  ['apparence','Disposition','Disposition','','modes'],
+ ['apparence','Couleurs par zone','','','zones'],
  ['apparence','Arrondis','Arrondi de la fenêtre','Les coins extérieurs','range:0:30:14:ro'],
  ['apparence','Arrondis','Arrondi intérieur','Panneaux, barres, onglets (selon la disposition)','range:0:24:8:ri'],
  ['apparence','Fond','Fond','','bg'],
@@ -72,13 +76,26 @@ function ctl(t){
  if(t.startsWith('seg')){const o=t.slice(4).split('|');return '<div class=seg>'+o.map((x,i)=>`<b class="${i?'':'on'}" onclick="this.parentNode.querySelectorAll('b').forEach(b=>b.classList.remove('on'));this.classList.add('on')">${x}</b>`).join('')+'</div>'}
  if(t.startsWith('range')){const[,a,b,v,k]=t.split(':');return `<input type=range min=${a} max=${b} value=${v} oninput="this.nextSibling.textContent=this.value;${k?`document.querySelector('.win').style.setProperty('--${k}',this.value)`:''}"><span class=val>${v}</span>`}
  return ''}
-const miniDiv=m=>({
- unifie:'<div style="inset:4px;border-radius:8px;background:linear-gradient(135deg,#3a5a8c88,#7a3a8c88)"></div><div style="left:30%;right:4px;top:20px;bottom:20px;background:#6a6e78;border-radius:4px"></div>',
- macos:'<div style="left:4px;top:4px;bottom:4px;width:26%;background:linear-gradient(135deg,#3a5a8c88,#7a3a8c88);border-radius:8px 0 0 8px"></div><div style="left:30%;right:4px;top:4px;bottom:4px;background:#6a6e78;border-radius:0 8px 8px 0"></div>',
- disjoint:'<div style="left:4px;top:4px;bottom:4px;width:24%;border-radius:8px"></div><div style="left:29%;right:4px;top:4px;height:14px;border-radius:6px"></div><div style="left:29%;right:4px;top:22px;bottom:22px;border-radius:6px"></div><div style="left:29%;right:4px;bottom:4px;height:14px;border-radius:6px"></div>'})[m];
+const miniDiv=m=>{const z=ZM[m],b=k=>`background:${rgba(...ZS[k])}`;return ({
+ unifie:`<div style="inset:4px;border-radius:8px;${b('frame')}">cadre</div><div style="left:30%;right:8px;top:20px;bottom:20px;border-radius:4px;${b('content')}">contenu</div>`,
+ macos:`<div style="left:4px;top:4px;bottom:4px;width:26%;border-radius:8px 0 0 8px;${b('side')}">latérale</div><div style="left:30%;right:4px;top:4px;bottom:4px;border-radius:0 8px 8px 0;${b('body')}">corps</div>`,
+ disjoint:`<div style="left:4px;top:4px;bottom:4px;width:24%;border-radius:8px;${b('side')}">latérale</div><div style="left:29%;right:4px;top:4px;height:14px;border-radius:6px;${b('toolbar')}">outils</div><div style="left:29%;right:4px;top:22px;bottom:22px;border-radius:6px;${b('content')}">contenu</div><div style="left:29%;right:4px;bottom:4px;height:14px;border-radius:6px;${b('status')}">état</div>`})[m]};
+
+const ZG={window:'Fond de fenêtre',frame:'Cadre : barre latérale + barre d’outils + barre d’état',content:'Contenu',side:'Barre latérale',body:'Corps : barre d’outils + contenu + barre d’état',toolbar:'Barre d’outils',status:'Barre d’état'};
+const ZS={window:['#3a5a8c',1],frame:['#ffffff',.10],content:['#4a4d56',1],side:['#ffffff',.10],body:['#4a4d56',1],toolbar:['#ffffff',.15],status:['#ffffff',.15]};
+const ZM={unifie:['frame','frame','content','frame'],macos:['side','body','body','body'],disjoint:['side','toolbar','content','status']};
+const ZN=['Barre latérale','Barre d’outils','Contenu','Barre d’état'];
+const rgba=(h,a)=>{const n=parseInt(h.slice(1),16);return `rgba(${n>>16},${n>>8&255},${n&255},${a})`};
+function zset(k,i,v){ZS[k][i]=i?+v:v;applyLive();const l=document.getElementById('zv-'+k);if(l)l.textContent=Math.round(ZS[k][1]*100)+' %'}
+function applyLive(){const L=$('#live');if(!L)return;const w=ZS.window[0];L.style.background=`radial-gradient(circle at 20% 20%,#ffffff40,transparent 60%),${w}`;
+ [...L.children].forEach((x,i)=>{const[c,a]=ZS[ZM[mode][i]];x.style.background=rgba(c,a);x.style.backdropFilter=a<1?'blur(14px)':'none'});
+ const sw=$('#capsw');if(sw)sw.style.background=w}
+function zones(){const keys=['window',...new Set(ZM[mode])];
+ return keys.map(k=>`<div class="row zr"><div>${ZG[k]}<small>${k=='window'?'Couleur du fond (voir aussi la section Fond)':'Un seul réglage pour : '+(k=='frame'||k=='body'?ZG[k].split(': ')[1]:ZG[k].toLowerCase())}</small></div><div style="display:flex;gap:8px;align-items:center"><input type=color value="${ZS[k][0]}" oninput="zset('${k}',0,this.value)">${k=='window'?'':`<input type=range min=0 max=1 step=.05 value="${ZS[k][1]}" oninput="zset('${k}',1,this.value)"><span class=val id="zv-${k}" style="width:42px">${Math.round(ZS[k][1]*100)} %</span>`}</div></div>`).join('')}
 function special(t){
  if(t=='modes')return '<div class=modes>'+[['unifie','Unifié','Barre latérale, barre d’outils et barre d’état : même transparence, plutôt transparentes ; contenu plutôt opaque'],['macos','Découpé (macOS)','Barre latérale plutôt transparente ; barre d’outils, contenu et barre d’état plutôt opaques'],['disjoint','Disjoint','Barre latérale, haut et bas indépendants']].map(([k,l,h])=>`<div class="mode ${mode==k?'on':''}" onclick="mode='${k}';draw()"><div class=mini>${miniDiv(k)}</div><b>${l}</b><small style="display:block;color:var(--mut)">${h}</small></div>`).join('')+'</div>'
-  +`<div id=live><div style="left:8px;top:8px;bottom:8px;width:26%">Barre latérale</div><div style="left:30%;right:8px;top:8px;height:24px">Barre d’outils</div><div style="left:30%;right:8px;top:40px;bottom:40px">Contenu</div><div style="left:30%;right:8px;bottom:8px;height:24px">Barre d’état</div></div>`;
+  +`<div class=cap><i class=sw id=capsw></i>Fond de fenêtre (fenêtre entière, derrière toutes les zones)</div><div id=live>${ZN.map((n,i)=>`<div style="${['left:8px;top:8px;bottom:8px;width:26%','left:30%;right:8px;top:8px;height:34px','left:30%;right:8px;top:48px;bottom:48px','left:30%;right:8px;bottom:8px;height:34px'][i]}"><b>${n}</b><em>→ ${ZG[ZM[mode][i]].split(' :')[0]}</em></div>`).join('')}</div>`;
+ if(t=='zones')return zones();
  if(t=='bg'){const sys=[['acrylic','Acrylic','windows'],['mica','Mica','windows'],['liquid','Liquid Glass','macos'],['vibrancy','Vibrancy','macos']];
   return `<div class=row><div>Source<small>Manuel : votre image ou teinte. Système : matériau de l’OS.</small></div><div class=seg>${['manuel','systeme'].map(k=>`<b class="${bgmode==k?'on':''}" onclick="bgmode='${k}';draw()">${k=='manuel'?'Manuel':'Système'}</b>`).join('')}</div></div>`
   +(bgmode=='manuel'?`<div class=row><div>Image</div><div><button>Choisir…</button> <button>Utiliser la sélection</button></div></div><div class=row><div>Teinte</div><input type=color value="#1e3a5f"></div>`
@@ -86,7 +103,7 @@ function special(t){
    :`<div class=sys>${sys.map(([k,l,o])=>`<span class="${o==OS?(sysmode==k?'on':''):'off'}" title="${o==OS?'':'Indisponible sur cet OS (nécessite '+o+')'}" onclick="${o==OS?`sysmode='${k}';draw()`:''}">${l}<i class=pill>${o}</i></span>`).join('')}</div>`)
   +`<div class=row><div>Ombre de la fenêtre</div><input type=checkbox checked></div>`}
  return ''}
-function rowHTML(r){const t=r[4];return ['modes','bg'].includes(t)?special(t):`<div class=row><div>${r[2]}${r[3]?`<small>${r[3]}</small>`:''}</div>${ctl(t)}</div>`}
+function rowHTML(r){const t=r[4];return ['modes','bg','zones'].includes(t)?special(t):`<div class=row><div>${r[2]}${r[3]?`<small>${r[3]}</small>`:''}</div>${ctl(t)}</div>`}
 function draw(){nav();const q=$('#q').value.trim().toLowerCase();let rows=S,title;
  if(q){rows=S.filter(r=>(r[2]+r[3]+r[1]).toLowerCase().includes(q));title=`${rows.length} résultat(s) pour « ${q} »`}
  else{rows=S.filter(r=>r[0]==page);title=pages.flatMap(p=>p[1]).find(p=>p[0]==page)[2]}
@@ -94,10 +111,7 @@ function draw(){nav();const q=$('#q').value.trim().toLowerCase();let rows=S,titl
  let html=`<h1>${title}</h1>`,secs=[...new Set(rows.map(r=>r[1]))];
  for(const s of secs){html+=`<section><h2>${s}</h2><div class=card>`+rows.filter(r=>r[1]==s).map(r=>{let h=rowHTML(r);if(q)h=h.replace('<div>','<div><span class=pill style="margin:0 6px 0 0">'+pages.flatMap(p=>p[1]).find(p=>p[0]==r[0])[2]+'</span>');return h}).join('')+'</div></section>'}
  $('#main').innerHTML=html||'<p>Aucun réglage trouvé.</p>';
- const L=$('#live');if(L){const d=L.children;const o=mode;L.style.background='linear-gradient(135deg,#3a5a8c,#7a3a8c)';
-  [...d].forEach(x=>{x.style.background='#ffffff26'});
-  if(o=='unifie'){[d[0],d[1],d[3]].forEach(x=>{x.style.background='#ffffff1a';x.style.backdropFilter='blur(14px)'});d[2].style.background='#4a4d56';d[2].style.backdropFilter='none'}
-  if(o=='macos'){d[0].style.background='#ffffff1a';d[0].style.backdropFilter='blur(14px)';[d[1],d[2],d[3]].forEach(x=>{x.style.background='#4a4d56';x.style.backdropFilter='none'})}}
+ applyLive()
 }
 $('#q').oninput=draw;draw();
 </script></body></html>

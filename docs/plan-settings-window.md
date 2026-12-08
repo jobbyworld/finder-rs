@@ -36,6 +36,17 @@ l'apparence : à décider s'ils restent aussi accessibles dans la barre (voir qu
 - *Découpé (macOS)* : barre latérale plutôt **transparente** (le fond / matériau système la traverse) ; barre d'outils, contenu et barre d'état plutôt **opaques**.
 - *Disjoint* : barre latérale, barre du haut et barre du bas sont des boîtes séparées (comportement actuel).
 
+**Couleurs par zone** : un réglage (couleur + opacité) par groupe de zones, selon la disposition. Le **fond de fenêtre** est
+toujours nommé et réglable à part (section Fond).
+
+| Disposition | Réglages |
+|---|---|
+| Unifié | *Cadre* (barre latérale + barre d'outils + barre d'état partagent le même), *Contenu* |
+| Découpé | *Barre latérale*, *Corps* (barre d'outils + contenu + barre d'état partagent le même) |
+| Disjoint | *Barre latérale*, *Barre d'outils*, *Contenu*, *Barre d'état* |
+
+Jetons de feuille : `layout.<région>.sheet` existe déjà ; les régions d'un même groupe écrivent la même valeur.
+
 **Arrondis** : deux seulement.
 
 - *Arrondi de la fenêtre* : coins extérieurs.
