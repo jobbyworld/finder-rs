@@ -116,23 +116,14 @@ impl FinderApp {
         }
     }
 
-    /// Light, dark or the system theme, and the settings of the look: the four cells of one segmented
-    /// control, the last one opens the popup of the appearance
+    /// Light, dark or the system theme: the three cells of one segmented control (the other settings of the look are
+    /// in the settings window)
     pub(crate) fn theme_control(&mut self, ui: &mut egui::Ui) {
         let before = self.theme;
-        // the panel is not a popup of egui (only one is open at a time: the picker of a color would close
-        // it): it stays open until the gear or its cross is clicked
-        let open_id = egui::Id::unique("appearance-open");
-        let mut open = ui.ctx().data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
-        // for the checks of the look (FINDER_SHOT): the panel opened by itself
-        if std::env::var_os("FINDER_APPEARANCE").is_some() && ui.ctx().cumulative_frame_nr() == 20 {
-            open = true;
-        }
         let choice = glyphs::segmented(ui, "theme", 14.0, &[
             glyphs::cell(glyphs::SUN, self.theme == ThemeChoice::Light, "Clair (⌘7)"),
             glyphs::cell(glyphs::MOON, self.theme == ThemeChoice::Dark, "Sombre (⌘8)"),
             glyphs::cell(glyphs::THEME_SYSTEM, self.theme == ThemeChoice::System, "Thème du système (⌘9)"),
-            glyphs::cell(glyphs::GEAR, open, if open { "" } else { "Apparence" }),
         ]);
         match choice.clicked {
             Some(0) => self.theme = ThemeChoice::Light,
@@ -143,38 +134,14 @@ impl FinderApp {
         if before != self.theme {
             self.apply_theme(ui.ctx());
         }
-        let gear = &choice.responses[3];
-        let mut open = open ^ gear.clicked();
-        if open {
-            let pos = egui::pos2(gear.rect.right(), gear.rect.top() - 8.0);
-            egui::Area::new(egui::Id::unique("appearance-panel"))
-                .order(egui::Order::Foreground)
-                .pivot(egui::Align2::RIGHT_BOTTOM)
-                .fixed_pos(pos)
-                .show(ui.ctx(), |ui| {
-                    glyphs::popup_frame(ui.ctx()).show(ui, |ui| {
-                        glyphs::modal_visuals(ui);
-                        ui.horizontal(|ui| {
-                            if glyphs::button(ui, glyphs::CLOSE, 12.0, false, "Fermer").clicked() {
-                                open = false;
-                            }
-                            ui.label(RichText::new("Apparence").heading());
-                        });
-                        ui.separator();
-                        self.appearance_menu(ui);
-                    });
-                });
-        }
-        ui.ctx().data_mut(|d| d.insert_temp(open_id, open));
     }
 
-    /// The popup of the appearance: a property set with a group for each subject (the accent, the fonts, then for
+    /// The page Appearance of the settings window: a property set with a group for each subject (the accent, the fonts, then for
     /// the theme shown the background; light and dark are kept apart; the rest is the style sheet). A
     /// property is added to the panel by adding a row to `appearance_rows` and its change to `apply_appearance`
     pub fn appearance_menu(&mut self, ui: &mut egui::Ui) {
         use finder_notes::property_set::{property_set, PropertySetOptions};
-        // wider and in a smaller text
-        ui.set_width(460.0);
+        // in a smaller text
         let appearance_style = ui.style().clone();
         finder_style::style::scale_text(ui, 0.85);
         let dark = ui.visuals().dark_mode;
@@ -190,7 +157,7 @@ impl FinderApp {
         options.row_height = 28.0;
         let mut changes = Vec::new();
         // as tall as the window allows (the title of the popup and the margins taken off)
-        let height = (ui.ctx().content_rect().height() - 140.0).max(200.0);
+        let height = (ui.ctx().content_rect().height() - 120.0).max(200.0);
         egui::ScrollArea::vertical().id_salt("appearance-scroll").min_scrolled_height(height).max_height(height).auto_shrink([false, false]).show(ui, |ui| {
             changes = property_set(ui, &mut self.appearance_set, &rows, &options);
         });

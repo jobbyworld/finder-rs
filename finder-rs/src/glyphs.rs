@@ -24,7 +24,6 @@ pub const TERMINAL: Glyph = glyph!("terminal");
 pub const SUN: Glyph = glyph!("sun");
 pub const MOON: Glyph = glyph!("moon");
 pub const THEME_SYSTEM: Glyph = glyph!("theme-system");
-pub const GEAR: Glyph = glyph!("gear");
 pub const FOLDER_ENTER: Glyph = glyph!("folder-enter");
 pub const CLOSE: Glyph = glyph!("close");
 pub const DRIVE: Glyph = glyph!("drive");

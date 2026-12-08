@@ -156,6 +156,7 @@ pub static ACTIONS: &[Action] = &[
         let folder = target_directory(app);
         app.make_vues(&folder);
     }},
+    Action { label: "Réglages…", icon: "gear", shortcut: cmd(Key::Comma), enabled: always, run: |_, ctx| crate::app::settings::request_open(ctx) },
     Action { label: "Dossiers ignorés par l'indexation…", icon: "gear", shortcut: None, enabled: always, run: |app, _| app.index_ignore_edit = Some(String::new()) },
     Action { label: "Copier le chemin", icon: "copy", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::C)), enabled: has_selection, run: |app, ctx| {
         let text = app.selected_paths().iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>().join("\n");

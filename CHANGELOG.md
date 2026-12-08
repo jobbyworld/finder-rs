@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Settings window (step 1).** "Réglages…" (Ctrl/Cmd+,, in the palette and the pane) opens a window of the system of its own (a viewport: it can be moved to another screen, one instance only) with a sidebar of pages by theme and a search box. The gear of the Appearance panel is gone from the theme control (it keeps Light / Dark / System); the page Appearance shows the former panel until it is rebuilt, the other pages are empty for now. Plan: `docs/plan-settings-window.md`.
+
 - **Action "Ouvrir avec le terminal système".** Opens a new window of the terminal of the system in the selected folder (the folder of the selected file, or the current folder): Windows Terminal (`wt`, default profile) on Windows, PowerShell if it is missing, Terminal on macOS, the first terminal found elsewhere. In the pane, the context menu and the palette.
 
 - **HEIC and HEIF pictures (feature `heic`, in `default`).** An image loader for egui (`heic.rs`) decodes `.heic` / `.heif` files in a thread with the pure Rust decoder `zune-heic` (no C library; MIT / Apache / Zlib) and brings them down to 2048 pixels (two files decoded at a time at most). Every place that shows a picture by its `file://` uri reads them: the viewer, the preview, the notes, and the thumbnails of the icon view and of the `.vues`. Without the feature the files keep their system icon. The rotation of the camera is not applied. Build without it with `--no-default-features` (and the other features you want).

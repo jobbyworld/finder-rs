@@ -29,6 +29,7 @@ mod navigation;
 mod indexing;
 mod file_ops;
 mod appearance;
+pub mod settings;
 mod bars;
 mod tags_ui;
 mod preview;
@@ -352,6 +353,8 @@ pub struct FinderApp {
     pub looks: [Look; 2],
     /// the look of the panel of the appearance: the groups folded, the filter
     appearance_set: finder_notes::property_set::PropertySetState,
+    /// the settings window (state kept by the first window)
+    settings: settings::Settings,
     /// the name of the style sheet the Appearance panel writes, and what happened at the last write
     save_name: String,
     save_status: String,
@@ -709,6 +712,7 @@ impl FinderApp {
             sheet_modified: None,
             sheet_checked: 0.0,
             appearance_set: Default::default(),
+            settings: Default::default(),
             save_name: String::new(),
             save_status: String::new(),
             accent_custom: saved.accent_custom,
@@ -941,6 +945,7 @@ impl eframe::App for FinderApp {
             }
         }
         self.other_windows(ui.ctx());
+        self.settings_window(ui.ctx());
     }
 }
 
