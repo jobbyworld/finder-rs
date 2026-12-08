@@ -219,6 +219,9 @@ pub struct PropertySetOptions {
     /// the scroll area is as tall as its rows, up to `max_height` (a block above a text, not a pane)
     pub fit: bool,
     pub max_height: f32,
+    /// no scroll area of its own: the rows are drawn in the ui given, which is as tall as they are (a page that
+    /// scrolls as a whole; a scroll area in it would show a second scroll bar when its height was a little short)
+    pub inline: bool,
 }
 
 impl PropertySetOptions {
@@ -239,6 +242,7 @@ impl PropertySetOptions {
             flat: false,
             fit: false,
             max_height: 360.0,
+            inline: false,
         }
     }
 }
@@ -347,6 +351,22 @@ pub fn property_set(ui: &mut Ui, state: &mut PropertySetState, props: &[Property
     if o.fit {
         let rows: f32 = items.iter().map(|i| match i { Item::Header { .. } => o.row_height, Item::Row(p) => row_height(p, o.row_height) }).sum();
         body_height = rows.max(o.row_height).min(o.max_height);
+    }
+    if o.inline {
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            if items.is_empty() {
+                ui.add_space(6.0);
+                ui.weak(&o.empty_text);
+            }
+            for item in &items {
+                match item {
+                    Item::Header { group, count } => header(ui, state, group, *count, o),
+                    Item::Row(p) => row(ui, state, p, o, &mut changes),
+                }
+            }
+        });
+        return changes;
     }
     ui.spacing_mut().item_spacing.y = 0.0;
     egui::ScrollArea::vertical().id_salt(o.id.with("scroll")).max_height(body_height).auto_shrink([false, o.fit]).show(ui, |ui| {

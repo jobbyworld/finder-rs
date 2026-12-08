@@ -1057,9 +1057,14 @@ pub fn prepare(root: &mut Ui, light: &Shell, dark_shell: &Shell) {
         *last = Some(wanted);
     }
     set_sheet_factor(1.0 - shell.transparency);
+}
+
+/// The tint of the window (the color "Fond"), laid over the picture of the background and under the panels: call it
+/// after `backdrop_image::paint`, which draws on the same layer
+pub fn paint_tint(ctx: &egui::Context, area: Rect, light: &Shell, dark_shell: &Shell) {
+    let shell = if ctx.global_style().visuals.dark_mode { dark_shell } else { light };
     if let Some(tint) = shell.tint {
-        // under the panels, which come after
-        root.painter().rect_filled(root.max_rect(), 0.0, tint);
+        ctx.layer_painter(egui::LayerId::background()).with_clip_rect(area).rect_filled(area, 0.0, tint);
     }
 }
 

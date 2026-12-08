@@ -29,6 +29,8 @@ mod navigation;
 mod indexing;
 mod file_ops;
 mod appearance;
+mod zones;
+pub mod settings;
 mod bars;
 mod tags_ui;
 mod preview;
@@ -213,6 +215,13 @@ struct Saved {
     /// the kinds kept by the icon view (`Kind::key`, joined by commas, empty: all) and its grouping (`GroupBy::key`)
     pub icon_filter: String,
     pub icon_group: String,
+    /// how the boxes of the window are put together (`Disposition::name`)
+    pub disposition: String,
+    /// the space between two blocks (None: the gap of the style) and the one rounding of the blocks and of the tabs
+    pub block_gap: Option<f32>,
+    pub block_round: Option<f32>,
+    /// the rounding of the docks and of their tabs
+    pub dock_round: Option<f32>,
     /// the widths of the columns of the list and of the tree, by view and column key
     column_widths: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f32>>,
     /// the meta properties shown as columns (ids of `meta_defs`)
@@ -281,6 +290,10 @@ impl Default for Saved {
             icon_thumbnails: false,
             icon_filter: String::new(),
             icon_group: String::new(),
+            disposition: String::new(),
+            block_gap: None,
+            block_round: None,
+            dock_round: None,
             column_widths: Default::default(),
             meta_columns: Vec::new(),
             hidden_columns: Default::default(),
@@ -344,14 +357,14 @@ pub struct FinderApp {
     /// the icon view shows one kind of item only (None: all), and groups its items
     pub icon_filter: Vec<finder_files::kinds::Kind>,
     pub icon_group: finder_files::kinds::GroupBy,
-    /// the settings menu of the icon view is open (it stays open until the pointer leaves it or its cross is clicked)
-    pub icon_menu_open: bool,
     pub column_widths: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f32>>,
     pub meta_columns: Vec<i64>,
     pub meta_seen: Vec<i64>,
     pub looks: [Look; 2],
     /// the look of the panel of the appearance: the groups folded, the filter
     appearance_set: finder_notes::property_set::PropertySetState,
+    /// the settings window (state kept by the first window)
+    settings: settings::Settings,
     /// the name of the style sheet the Appearance panel writes, and what happened at the last write
     save_name: String,
     save_status: String,
@@ -376,6 +389,9 @@ pub struct FinderApp {
     /// the blur, contrast and saturation given to the native backdrop of a second window
     #[cfg(target_os = "macos")]
     native_filter: Option<(u32, f32, f32)>,
+    /// the native backdrop given to a second window ("none" without one)
+    #[cfg(target_os = "macos")]
+    native_material: Option<String>,
     corners_applied: bool,
     /// the keyboard goes back to the view (after a navigation, a search field that is still focused lets it go)
     focus_view: bool,
@@ -476,6 +492,9 @@ pub struct FinderApp {
     /// the tab of folder that has the focus: the last one clicked (its tab or its content). Its number, `None` before
     /// the first click. The toolbar and the actions follow it when several tabs are shown at once (a split)
     focus_tab: Option<u64>,
+    /// the one tile of the dock that has the focus (the last clicked, its tab or its pane): only it is drawn with the
+    /// active outline. `None` before a click: the central pane of the active tab
+    pub(crate) focus_tile: Option<egui_tiles::TileId>,
     /// the tab whose folder or file is the context of the window: the toolbar, the breadcrumb and the panes of the dock
     /// (Aperçu, Propriétés...) read it. It is the focused tab, and what a central pane draws is put back after it
     active_tab: u64,
@@ -633,6 +652,10 @@ impl FinderApp {
             icon_thumbnails: self.icon_thumbnails,
             icon_filter: self.icon_filter.iter().map(|k| k.key()).collect::<Vec<_>>().join(","),
             icon_group: self.icon_group.key().to_owned(),
+            disposition: finder_shell::layout::disposition().name().to_owned(),
+            block_gap: finder_shell::layout::block_gap(),
+            block_round: finder_shell::layout::block_round(),
+            dock_round: finder_shell::layout::dock_round(),
             column_widths: self.column_widths.clone(),
             meta_columns: self.meta_columns.clone(),
             meta_seen: self.meta_seen.clone(),
@@ -662,6 +685,13 @@ impl FinderApp {
             .or(saved.folder.filter(|p| is_dir_within(p, 1.5)))
             .unwrap_or(home);
         let folder_for_terminal = folder.clone();
+        // the disposition is a setting of the whole process: a window opened from another has the same one
+        // FINDER_DISPOSITION=unified|split|disjoint forces it (for the checks of the look)
+        let disposition = std::env::var("FINDER_DISPOSITION").unwrap_or_else(|_| saved.disposition.clone());
+        finder_shell::layout::set_disposition(finder_shell::layout::Disposition::parse(&disposition));
+        finder_shell::layout::set_block_round(saved.block_round.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 40.0)));
+        finder_shell::layout::set_dock_round(saved.dock_round.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 40.0)));
+        finder_shell::layout::set_block_gap(saved.block_gap.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 60.0)));
         let first_panel = saved.side.is_none();
         finder_widgets::icons::set_blue(saved.blue_folders);
         // the icon of the .vues files, instead of the generic one
@@ -699,7 +729,6 @@ impl FinderApp {
             icon_view_size: saved.icon_view_size.filter(|v| v.is_finite()).map(|v| v.clamp(16.0, 256.0)),
             icon_thumbnails: saved.icon_thumbnails,
             icon_filter: saved.icon_filter.split(',').filter_map(finder_files::kinds::Kind::from_key).collect(),
-            icon_menu_open: false,
             icon_group: finder_files::kinds::GroupBy::from_key(&saved.icon_group),
             column_widths: saved.column_widths.clone(),
             meta_columns: saved.meta_columns.clone(),
@@ -709,6 +738,7 @@ impl FinderApp {
             sheet_modified: None,
             sheet_checked: 0.0,
             appearance_set: Default::default(),
+            settings: Default::default(),
             save_name: String::new(),
             save_status: String::new(),
             accent_custom: saved.accent_custom,
@@ -723,6 +753,8 @@ impl FinderApp {
             native: None,
             #[cfg(target_os = "macos")]
             native_filter: None,
+            #[cfg(target_os = "macos")]
+            native_material: None,
             corners_applied: false,
             focus_view: false,
             custom_titlebar,
@@ -787,6 +819,7 @@ impl FinderApp {
             next_tab: 1,
             new_tab: None,
             focus_tab: None,
+            focus_tile: None,
             active_tab: 0,
             tab_focus: Default::default(),
             tabs_drawn: Default::default(),
@@ -833,6 +866,10 @@ impl eframe::App for FinderApp {
             icon_thumbnails: self.icon_thumbnails,
             icon_filter: self.icon_filter.iter().map(|k| k.key()).collect::<Vec<_>>().join(","),
             icon_group: self.icon_group.key().to_owned(),
+            disposition: finder_shell::layout::disposition().name().to_owned(),
+            block_gap: finder_shell::layout::block_gap(),
+            block_round: finder_shell::layout::block_round(),
+            dock_round: finder_shell::layout::dock_round(),
             column_widths: self.column_widths.clone(),
             meta_columns: self.meta_columns.clone(),
             meta_seen: self.meta_seen.clone(),
@@ -892,6 +929,14 @@ impl eframe::App for FinderApp {
         if std::env::var_os("FINDER_TAB2").is_some() && ui.ctx().cumulative_frame_nr() == 20 {
             self.open_in_new_tab(self.folder().to_path_buf()); // for the checks with two tabs of folder
         }
+        // for the checks of the look: a second window opens by itself (FINDER_WINDOW2)
+        if !self.secondary && std::env::var_os("FINDER_WINDOW2").is_some() {
+            match ui.ctx().cumulative_frame_nr() {
+                20 => self.new_window = Some(self.new_target()),
+                n if n < 60 => ui.ctx().request_repaint(),
+                _ => {}
+            }
+        }
         // for the checks of the look: a pane of the dock shown by itself (FINDER_PANE=activity, tags, recent...)
         if let Some(name) = std::env::var_os("FINDER_PANE") {
             if ui.ctx().cumulative_frame_nr() == 20 {
@@ -941,6 +986,7 @@ impl eframe::App for FinderApp {
             }
         }
         self.other_windows(ui.ctx());
+        self.settings_window(ui.ctx());
     }
 }
 
@@ -1079,9 +1125,13 @@ impl FinderApp {
         // the background (native glass or picture), its effects, the shadow and the tint
         finder_shell::shell::prepare(ui, &light, &dark_shell);
         finder_shell::backdrop_image::paint(&ctx, ui.max_rect());
+        finder_shell::shell::paint_tint(&ctx, ui.max_rect(), &light, &dark_shell);
         let controls = if MAC_TITLEBAR {
-            if shell.controls_moved {
-                finder_shell::shell::set_buttons_wanted(finder_shell::shell::system_buttons().moved(shell.controls_offset, shell.controls_gap_given));
+            // the buttons follow the space around the blocks (computed), plus the adjustment of the settings
+            let shift = finder_shell::layout::controls_shift();
+            if shell.controls_moved || shift > 0.0 {
+                let offset = shell.controls_offset + egui::vec2(shift, shift);
+                finder_shell::shell::set_buttons_wanted(finder_shell::shell::system_buttons().moved(offset, shell.controls_gap_given));
             }
             finder_shell::shell::Controls::System
         } else if self.custom_titlebar {

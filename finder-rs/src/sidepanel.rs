@@ -170,7 +170,7 @@ pub fn show(app: &mut FinderApp, ui: &mut egui::Ui) {
     // the sheet and its outline are the ones of a pane of the dock
     let rect = egui::Rect::from_min_max(egui::pos2(ui.max_rect().left() + gap, ui.max_rect().top()), ui.max_rect().max);
     let radius = dock::pane_radius(visuals.dark_mode);
-    let (width, color) = app.outline(&visuals, true);
+    let (width, color) = app.outline(&visuals, false);
     ui.painter().rect_filled(rect, radius, dock::sheet(&visuals));
     ui.painter().rect_stroke(rect, radius, egui::Stroke::new(width, color), egui::StrokeKind::Inside);
     let panes = app.side.panes.clone();

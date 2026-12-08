@@ -16,13 +16,12 @@ use finder_shell::sheet::{self, StyleSheet};
 use serde_json::Value;
 
 /// The sheets of the repository, for an executable that is run without their folder
-const EMBEDDED: [(&str, &str); 6] = [
+const EMBEDDED: [(&str, &str); 5] = [
     ("contraste", include_str!("../../assets/style_sheets/contraste.json")),
     ("finder", include_str!("../../assets/style_sheets/finder.json")),
+    ("jour-nuit", include_str!("../../assets/style_sheets/jour-nuit.json")),
     ("ocean", include_str!("../../assets/style_sheets/ocean.json")),
     ("papier", include_str!("../../assets/style_sheets/papier.json")),
-    ("rose", include_str!("../../assets/style_sheets/rose.json")),
-    ("terminal", include_str!("../../assets/style_sheets/terminal.json")),
 ];
 
 /// The folder of the sheets, if one is found
@@ -143,7 +142,15 @@ pub fn number(name: &str, dark: bool) -> f32 {
 
 /// The fill of an item picked or dragged over: the one of the sheet, else the accent at 25 %
 pub fn select_fill(accent: Color32, dark: bool) -> Color32 {
-    color("select_fill", dark).unwrap_or(Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 0x40))
+    USER_SELECT.lock().unwrap_or_else(|e| e.into_inner())[usize::from(dark)]
+        .or_else(|| color("select_fill", dark)).unwrap_or(Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 0x40))
+}
+
+/// The fill of the selected rows that the user chose, by theme (light, dark): it comes before the sheet
+static USER_SELECT: std::sync::Mutex<[Option<Color32>; 2]> = std::sync::Mutex::new([None; 2]);
+
+pub fn set_user_select(dark: bool, fill: Option<Color32>) {
+    USER_SELECT.lock().unwrap_or_else(|e| e.into_inner())[usize::from(dark)] = fill;
 }
 
 /// The fill of the dialogs, the one of the sheet (None without one)

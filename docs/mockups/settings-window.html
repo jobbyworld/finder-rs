@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Maquette — fenêtre de réglages</title>
+<style>
+:root{--bg:#2b2d31;--side:#232428;--card:#35373c;--line:#42454b;--tx:#e6e7ea;--mut:#9a9da5;--acc:#4c8dff}
+*{box-sizing:border-box}body{margin:0;font:13px system-ui,sans-serif;background:#111;color:var(--tx);display:grid;place-items:center;min-height:100vh}
+.win{width:900px;height:620px;background:var(--bg);border-radius:12px;display:grid;grid-template-columns:220px 1fr;overflow:hidden;box-shadow:0 20px 60px #000a}
+.nav{background:var(--side);padding:14px 10px;overflow:auto}
+.dots{display:flex;gap:7px;margin:0 4px 12px}.dots i{width:12px;height:12px;border-radius:50%;background:#ff5f57}.dots i:nth-child(2){background:#febc2e}.dots i:nth-child(3){background:#28c840}
+.nav input{width:100%;padding:6px 8px;border-radius:7px;border:1px solid var(--line);background:#1b1c1f;color:var(--tx);margin-bottom:10px}
+.nav a{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:7px;cursor:pointer;margin-bottom:1px}
+.nav a.on{background:var(--acc);color:#fff}.nav a:hover:not(.on){background:#ffffff12}
+.nav h6{margin:12px 8px 4px;color:var(--mut);font-size:10px;text-transform:uppercase;letter-spacing:.06em}
+main{padding:22px 28px;overflow:auto}h1{margin:0 0 16px;font-size:20px}
+section{margin-bottom:18px}section>h2{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;margin:0 0 6px}
+.card{background:var(--card);border-radius:10px}.row{display:flex;align-items:center;justify-content:space-between;padding:9px 12px;border-bottom:1px solid var(--line);gap:12px}
+.row:last-child{border:0}.row small{display:block;color:var(--mut);font-size:11px}.row.dim{opacity:.4;pointer-events:none}
+.row input[type=range]{width:200px}.val{width:34px;text-align:right;color:var(--mut)}
+.seg{display:flex;background:#1b1c1f;border-radius:8px;padding:2px}.seg b{font-weight:500;padding:4px 12px;border-radius:6px;cursor:pointer;color:var(--mut)}.seg b.on{background:#4a4d54;color:#fff}
+.modes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:12px}
+.mode{border:2px solid transparent;border-radius:10px;padding:8px;cursor:pointer;background:#2b2d31;text-align:center}.mode.on{border-color:var(--acc)}
+.mini{height:84px;margin-bottom:6px;background:#3a5a8c;border-radius:6px;position:relative;padding:4px}
+.mini div{position:absolute;background:#5b5f68}
+.pill{font-size:10px;padding:1px 6px;border-radius:9px;background:#ffffff1c;color:var(--mut);margin-left:6px}
+.sys{display:flex;gap:8px;padding:12px;flex-wrap:wrap}.sys span{padding:6px 12px;border-radius:8px;background:#2b2d31;border:1px solid var(--line);cursor:pointer}
+.sys span.on{border-color:var(--acc)}.sys span.off{opacity:.35;cursor:not-allowed;text-decoration:line-through}
+.hide{display:none!important}
+#live{height:150px;margin:12px;border-radius:calc(var(--ro)*1px);background:linear-gradient(135deg,#3a5a8c,#7a3a8c);position:relative;overflow:hidden;padding:8px}
+#live div{position:absolute;background:#ffffff26;backdrop-filter:blur(6px);border-radius:calc(var(--ri)*1px);color:#fff;font-size:11px;padding:6px 8px}
+.cap{margin:10px 12px 0;color:var(--mut);font-size:11px;display:flex;align-items:center;gap:6px}.sw{width:12px;height:12px;border-radius:3px;border:1px solid #fff4}
+#live b{display:block;font-size:11px}#live em{font-style:normal;font-size:9px;opacity:.7}
+.mini div{font-size:8px;color:#fff;overflow:hidden;padding:2px 4px}.mini::after{content:'fond de fenêtre';position:absolute;right:6px;bottom:2px;font-size:8px;color:#8a8d95}
+.zr input[type=range]{width:120px}</style></head><body>
+<div class="win" style="--ro:14;--ri:8">
+<div class="nav"><div class="dots"><i></i><i></i><i></i></div>
+<input id="q" placeholder="🔍 Rechercher un réglage">
+<div id="navlist"></div></div>
+<main id="main"></main></div>
+<script>
+const OS='windows'; // simule la détection de l'OS (windows | macos | linux)
+const pages=[
+ ['Général',[['general','⚙️','Général'],['apparence','🎨','Apparence'],['police','🔤','Polices']]],
+ ['Contenu',[['fichiers','🗂️','Fichiers et vue en icônes'],['notes','📝','Notes'],['terminal','⌨️','Terminal']]],
+ ['Avancé',[['feuille','📄','Feuille de style'],['debug','🛠️','Débogage']]]];
+// chaque réglage: page, section, libellé, aide, type
+const S=[
+ ['general','Fenêtre','Barre d’onglets toujours visible','Même pour un seul dossier','bool'],
+ ['general','Fenêtre','Dossiers bleus','Windows seulement','bool'],
+ ['apparence','Thème','Thème','Clair, sombre, système','seg:Clair|Sombre|Système'],
+ ['apparence','Thème','Accent','Sélection, liens, onglets actifs','color'],
+ ['apparence','Disposition','Disposition','','modes'],
+ ['apparence','Couleurs par zone','','','zones'],
+ ['apparence','Arrondis','Arrondi de la fenêtre','Les coins extérieurs','range:0:30:14:ro'],
+ ['apparence','Arrondis','Arrondi intérieur','Panneaux, barres, onglets (selon la disposition)','range:0:24:8:ri'],
+ ['apparence','Fond','Fond','','bg'],
+ ['police','Interface','Police de l’interface','','sel'],['police','Interface','Taille générale','','range:9:24:13'],
+ ['police','Interface','Taille des noms de fichiers','','range:8:24:13'],
+ ['fichiers','Vue en icônes','Taille des icônes','','range:16:256:64'],
+ ['fichiers','Vue en icônes','Afficher les miniatures','Images, SVG, PDF','bool'],
+ ['fichiers','Vue en icônes','Grouper par','','seg:Aucun|Type|Date'],
+ ['fichiers','Arbre et liste','Taille des icônes de l’arbre','','range:12:64:20'],
+ ['notes','Markdown','Numéroter les titres','','bool'],['notes','Markdown','Sections repliables','','bool'],
+ ['notes','Markdown','Colonne de 640 px','','bool'],['notes','Markdown','Sommaire flottant','','bool'],
+ ['terminal','Terminal','Afficher le terminal','','bool'],['terminal','Terminal','Opacité du terminal','','range:0:100:90'],
+ ['feuille','Feuille de style','Feuille active','','sel'],['feuille','Feuille de style','Recharger si le fichier change','','bool'],
+ ['feuille','Feuille de style','Enregistrer dans la feuille','','btn'],
+ ['debug','Journal','Mode débogage','Écrit debug.log','bool']];
+let page='apparence',mode='unifie',bgmode='manuel',sysmode=null;
+const $=s=>document.querySelector(s),win=$('.win');
+function nav(){ $('#navlist').innerHTML=pages.map(([g,it])=>`<h6>${g}</h6>`+it.map(([id,ic,l])=>`<a data-p="${id}" class="${id==page&&!$('#q').value?'on':''}">${ic} ${l}</a>`).join('')).join('');
+ document.querySelectorAll('.nav a').forEach(a=>a.onclick=()=>{$('#q').value='';page=a.dataset.p;draw()}) }
+function ctl(t){
+ if(t=='bool')return '<input type=checkbox>';
+ if(t=='color')return '<input type=color value="#4c8dff">';
+ if(t=='sel')return '<select><option>Par défaut</option></select>';
+ if(t=='btn')return '<button>Enregistrer</button>';
+ if(t.startsWith('seg')){const o=t.slice(4).split('|');return '<div class=seg>'+o.map((x,i)=>`<b class="${i?'':'on'}" onclick="this.parentNode.querySelectorAll('b').forEach(b=>b.classList.remove('on'));this.classList.add('on')">${x}</b>`).join('')+'</div>'}
+ if(t.startsWith('range')){const[,a,b,v,k]=t.split(':');return `<input type=range min=${a} max=${b} value=${v} oninput="this.nextSibling.textContent=this.value;${k?`document.querySelector('.win').style.setProperty('--${k}',this.value)`:''}"><span class=val>${v}</span>`}
+ return ''}
+const miniDiv=m=>{const z=ZM[m],b=k=>`background:${rgba(...ZS[k])}`;return ({
+ unifie:`<div style="inset:4px;border-radius:8px;${b('frame')}">cadre</div><div style="left:30%;right:8px;top:20px;bottom:20px;border-radius:4px;${b('content')}">contenu</div>`,
+ macos:`<div style="left:4px;top:4px;bottom:4px;width:26%;border-radius:8px 0 0 8px;${b('side')}">latérale</div><div style="left:30%;right:4px;top:4px;bottom:4px;border-radius:0 8px 8px 0;${b('body')}">corps</div>`,
+ disjoint:`<div style="left:4px;top:4px;bottom:4px;width:24%;border-radius:8px;${b('side')}">latérale</div><div style="left:29%;right:4px;top:4px;height:14px;border-radius:6px;${b('toolbar')}">outils</div><div style="left:29%;right:4px;top:22px;bottom:22px;border-radius:6px;${b('content')}">contenu</div><div style="left:29%;right:4px;bottom:4px;height:14px;border-radius:6px;${b('status')}">état</div>`})[m]};
+
+const ZG={window:'Fond de fenêtre',frame:'Cadre : barre latérale + barre d’outils + barre d’état',content:'Contenu',side:'Barre latérale',body:'Corps : barre d’outils + contenu + barre d’état',toolbar:'Barre d’outils',status:'Barre d’état'};
+const ZS={window:['#3a5a8c',1],frame:['#ffffff',.10],content:['#4a4d56',1],side:['#ffffff',.10],body:['#4a4d56',1],toolbar:['#ffffff',.15],status:['#ffffff',.15]};
+const ZM={unifie:['frame','frame','content','frame'],macos:['side','body','body','body'],disjoint:['side','toolbar','content','status']};
+const ZN=['Barre latérale','Barre d’outils','Contenu','Barre d’état'];
+const rgba=(h,a)=>{const n=parseInt(h.slice(1),16);return `rgba(${n>>16},${n>>8&255},${n&255},${a})`};
+function zset(k,i,v){ZS[k][i]=i?+v:v;applyLive();const l=document.getElementById('zv-'+k);if(l)l.textContent=Math.round(ZS[k][1]*100)+' %'}
+function applyLive(){const L=$('#live');if(!L)return;const w=ZS.window[0];L.style.background=`radial-gradient(circle at 20% 20%,#ffffff40,transparent 60%),${w}`;
+ [...L.children].forEach((x,i)=>{const[c,a]=ZS[ZM[mode][i]];x.style.background=rgba(c,a);x.style.backdropFilter=a<1?'blur(14px)':'none'});
+ const sw=$('#capsw');if(sw)sw.style.background=w}
+function zones(){const keys=['window',...new Set(ZM[mode])];
+ return keys.map(k=>`<div class="row zr"><div>${ZG[k]}<small>${k=='window'?'Même réglage que la teinte de la section Fond':'Un seul réglage pour : '+(k=='frame'||k=='body'?ZG[k].split(': ')[1]:ZG[k].toLowerCase())}</small></div><div style="display:flex;gap:8px;align-items:center"><input type=color value="${ZS[k][0]}" oninput="zset('${k}',0,this.value)">${k=='window'?'':`<input type=range min=0 max=1 step=.05 value="${ZS[k][1]}" oninput="zset('${k}',1,this.value)"><span class=val id="zv-${k}" style="width:42px">${Math.round(ZS[k][1]*100)} %</span>`}</div></div>`).join('')}
+function special(t){
+ if(t=='modes')return '<div class=modes>'+[['unifie','Unifié','Barre latérale, barre d’outils et barre d’état : même transparence, plutôt transparentes ; contenu plutôt opaque'],['macos','Découpé (macOS)','Barre latérale plutôt transparente ; barre d’outils, contenu et barre d’état plutôt opaques'],['disjoint','Disjoint','Barre latérale, haut et bas indépendants']].map(([k,l,h])=>`<div class="mode ${mode==k?'on':''}" onclick="mode='${k}';draw()"><div class=mini>${miniDiv(k)}</div><b>${l}</b><small style="display:block;color:var(--mut)">${h}</small></div>`).join('')+'</div>'
+  +`<div class=cap><i class=sw id=capsw></i>Fond de fenêtre (fenêtre entière, derrière toutes les zones)</div><div id=live>${ZN.map((n,i)=>`<div style="${['left:8px;top:8px;bottom:8px;width:26%','left:30%;right:8px;top:8px;height:34px','left:30%;right:8px;top:48px;bottom:48px','left:30%;right:8px;bottom:8px;height:34px'][i]}"><b>${n}</b><em>→ ${ZG[ZM[mode][i]].split(' :')[0]}</em></div>`).join('')}</div>`;
+ if(t=='zones')return zones();
+ if(t=='bg'){const sys=[['acrylic','Acrylic','windows'],['mica','Mica','windows'],['liquid','Liquid Glass','macos'],['vibrancy','Vibrancy','macos']];
+  return `<div class=row><div>Source<small>Manuel : votre image ou teinte. Système : matériau de l’OS.</small></div><div class=seg>${['manuel','systeme'].map(k=>`<b class="${bgmode==k?'on':''}" onclick="bgmode='${k}';draw()">${k=='manuel'?'Manuel':'Système'}</b>`).join('')}</div></div>`
+  +(bgmode=='manuel'?`<div class=row><div>Image</div><div><button>Choisir…</button> <button>Utiliser la sélection</button></div></div><div class=row><div>Teinte<small>Même réglage que « Fond de fenêtre » dans Couleurs par zone</small></div><input type=color value="${ZS.window[0]}" oninput="zset('window',0,this.value)"></div>`
+   +['Opacité','Flou','Luminance','Contraste','Saturation'].map(n=>`<div class=row><div>${n}</div>${ctl('range:0:100:50')}</div>`).join('')
+   :`<div class=sys>${sys.map(([k,l,o])=>`<span class="${o==OS?(sysmode==k?'on':''):'off'}" title="${o==OS?'':'Indisponible sur cet OS (nécessite '+o+')'}" onclick="${o==OS?`sysmode='${k}';draw()`:''}">${l}<i class=pill>${o}</i></span>`).join('')}</div>`)
+  +`<div class=row><div>Ombre de la fenêtre</div><input type=checkbox checked></div>`}
+ return ''}
+function rowHTML(r){const t=r[4];return ['modes','bg','zones'].includes(t)?special(t):`<div class=row><div>${r[2]}${r[3]?`<small>${r[3]}</small>`:''}</div>${ctl(t)}</div>`}
+function draw(){nav();const q=$('#q').value.trim().toLowerCase();let rows=S,title;
+ if(q){rows=S.filter(r=>(r[2]+r[3]+r[1]).toLowerCase().includes(q));title=`${rows.length} résultat(s) pour « ${q} »`}
+ else{rows=S.filter(r=>r[0]==page);title=pages.flatMap(p=>p[1]).find(p=>p[0]==page)[2]}
+ // arrondi intérieur: grisé en mode unifié (un seul panneau)
+ let html=`<h1>${title}</h1>`,secs=[...new Set(rows.map(r=>r[1]))];
+ for(const s of secs){html+=`<section><h2>${s}</h2><div class=card>`+rows.filter(r=>r[1]==s).map(r=>{let h=rowHTML(r);if(q)h=h.replace('<div>','<div><span class=pill style="margin:0 6px 0 0">'+pages.flatMap(p=>p[1]).find(p=>p[0]==r[0])[2]+'</span>');return h}).join('')+'</div></section>'}
+ $('#main').innerHTML=html||'<p>Aucun réglage trouvé.</p>';
+ applyLive()
+}
+$('#q').oninput=draw;draw();
+</script></body></html>

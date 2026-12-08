@@ -56,12 +56,42 @@ impl FinderApp {
         crate::sheets::apply(ctx);
         for theme in [egui::Theme::Light, egui::Theme::Dark] {
             let mut s = (*ctx.style_of(theme)).clone();
+            // the accent the user chose wins over the selection color of the sheet (the active buttons of the bars read it)
+            if self.accent_custom.is_some() || self.accent != 0 {
+                style::accent_style(&mut s, accent);
+            }
             // the size of the texts of the interface: every size of the style follows the body one (14)
             let scale = self.font_size / 14.0;
             if (scale - 1.0).abs() > 0.001 {
                 for font in s.text_styles.values_mut() {
                     font.size *= scale;
                 }
+            }
+            // the advanced settings: over the sheet
+            {
+                let dark = theme == egui::Theme::Dark;
+                let adv = self.looks[dark as usize].regions.get("advanced");
+                let color = |key: &str| adv.and_then(|m| m.get(key)).and_then(|v| v.as_str()).and_then(finder_notes::property_set::parse_hex_loose).map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a));
+                let number = |key: &str| adv.and_then(|m| m.get(key)).and_then(|v| v.as_f64()).map(|v| v as f32);
+                if let Some(c) = color("field_bg") {
+                    s.visuals.extreme_bg_color = c;
+                }
+                if let Some(c) = color("hover") {
+                    s.visuals.widgets.hovered.weak_bg_fill = c;
+                    s.visuals.widgets.hovered.bg_fill = c;
+                }
+                if let Some(r) = number("widget_round") {
+                    let r = egui::CornerRadius::same(r.round().clamp(0.0, 40.0) as u8);
+                    for state in [&mut s.visuals.widgets.noninteractive, &mut s.visuals.widgets.inactive, &mut s.visuals.widgets.hovered, &mut s.visuals.widgets.active, &mut s.visuals.widgets.open] {
+                        state.corner_radius = r;
+                    }
+                }
+                if let Some(r) = number("popup_round") {
+                    let r = egui::CornerRadius::same(r.round().clamp(0.0, 40.0) as u8);
+                    s.visuals.window_corner_radius = r;
+                    s.visuals.menu_corner_radius = r;
+                }
+                crate::sheets::set_user_select(dark, color("select"));
             }
             if let Some([r, g, b, _]) = self.looks[(theme == egui::Theme::Dark) as usize].text.as_deref().and_then(finder_notes::property_set::parse_hex_loose) {
                 s.visuals.override_text_color = Some(Color32::from_rgb(r, g, b));
@@ -100,10 +130,42 @@ impl FinderApp {
         finder_shell::shell::set_user(look.shell_tokens());
         finder_shell::layout::with_rules(|rules| {
             rules.active = true;
-            rules.regions = look.regions.iter().map(|(name, values)| (name.clone(), Look::region_tokens(values))).collect();
+            rules.regions = look.regions.iter().filter(|(name, _)| name.as_str() != "colors" && name.as_str() != "advanced").map(|(name, values)| (name.clone(), Look::region_tokens(values))).collect();
+            // the colors chosen for the disposition: the regions that share one take it
+            let color = |key: &str| {
+                look.regions
+                    .get("colors")
+                    .and_then(|m| m.get(key))
+                    .and_then(|v| v.as_str())
+                    .and_then(finder_notes::property_set::parse_hex_loose)
+                    .map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a))
+            };
+            let by_region: &[(&str, &str)] = match finder_shell::layout::disposition() {
+                finder_shell::layout::Disposition::Split => &[("sidebar", "split_side"), ("topbar", "split_body"), ("bottombar", "split_body"), ("dock", "split_body")],
+                _ => &[("sidebar", "bars"), ("topbar", "bars"), ("bottombar", "bars"), ("dock", "docks")],
+            };
+            for (region, key) in by_region {
+                if let Some(sheet) = color(key) {
+                    rules.regions.entry((*region).to_owned()).or_default().sheet = Some(sheet);
+                }
+            }
         });
+        // the fill of the segmented controls and of the popups
+        let chosen = |key: &str| {
+            look.regions.get("colors").and_then(|m| m.get(key)).and_then(|v| v.as_str()).and_then(finder_notes::property_set::parse_hex_loose).map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a))
+        };
+        finder_widgets::segmented::set_fill(dark, chosen("controls"));
+        if let Some(fill) = chosen("popups") {
+            finder_style::popup_style::update_tokens(dark, |t| {
+                (t.dropdown_fill, t.menu_fill, t.tooltip_fill, t.window_fill) = (Some(fill), Some(fill), Some(fill), Some(fill));
+            });
+        }
         if let Some(dock) = look.regions.get("dock") {
-            let radius = dock.get("tab_radius").and_then(|value| value.as_f64()).map(|value| value as f32);
+            // the tabs have the rounding of the docks (the setting, else the one of the look, else the old radius of the tabs)
+            let radius = finder_shell::layout::dock_round()
+                .or_else(|| dock.get("rounding").and_then(|value| value.as_f64()).map(|value| value as f32))
+                .or_else(|| dock.get("tab_radius").and_then(|value| value.as_f64()).map(|value| value as f32));
+            let inactive_fill = dock.get("tab_inactive_fill").and_then(|v| v.as_str()).and_then(finder_notes::property_set::parse_hex_loose).map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a));
             let outline = dock.get("tab_outline").and_then(|value| value.as_str()).and_then(finder_widgets::tabs::TabOutline::parse);
             finder_widgets::tabs::update_tokens(dark, false, |tokens| {
                 if let Some(radius) = radius {
@@ -112,88 +174,133 @@ impl FinderApp {
                 if let Some(outline) = outline {
                     tokens.outline = Some(outline);
                 }
+                if let Some(fill) = inactive_fill {
+                    tokens.inactive_fill = Some(fill);
+                }
             });
         }
     }
 
-    /// Light, dark or the system theme, and the settings of the look: the four cells of one segmented
-    /// control, the last one opens the popup of the appearance
+    /// Light, dark or the system theme, and the gear that opens the settings window: the four cells of one segmented control
     pub(crate) fn theme_control(&mut self, ui: &mut egui::Ui) {
         let before = self.theme;
-        // the panel is not a popup of egui (only one is open at a time: the picker of a color would close
-        // it): it stays open until the gear or its cross is clicked
-        let open_id = egui::Id::unique("appearance-open");
-        let mut open = ui.ctx().data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
-        // for the checks of the look (FINDER_SHOT): the panel opened by itself
-        if std::env::var_os("FINDER_APPEARANCE").is_some() && ui.ctx().cumulative_frame_nr() == 20 {
-            open = true;
-        }
         let choice = glyphs::segmented(ui, "theme", 14.0, &[
             glyphs::cell(glyphs::SUN, self.theme == ThemeChoice::Light, "Clair (⌘7)"),
             glyphs::cell(glyphs::MOON, self.theme == ThemeChoice::Dark, "Sombre (⌘8)"),
             glyphs::cell(glyphs::THEME_SYSTEM, self.theme == ThemeChoice::System, "Thème du système (⌘9)"),
-            glyphs::cell(glyphs::GEAR, open, if open { "" } else { "Apparence" }),
+            // not a choice of the theme: a click opens the settings window
+            glyphs::cell(glyphs::by_name("gear"), false, "Réglages… (⌘,)"),
         ]);
         match choice.clicked {
             Some(0) => self.theme = ThemeChoice::Light,
             Some(1) => self.theme = ThemeChoice::Dark,
             Some(2) => self.theme = ThemeChoice::System,
+            Some(3) => super::settings::request_open(ui.ctx()),
             _ => {}
         }
         if before != self.theme {
             self.apply_theme(ui.ctx());
         }
-        let gear = &choice.responses[3];
-        let mut open = open ^ gear.clicked();
-        if open {
-            let pos = egui::pos2(gear.rect.right(), gear.rect.top() - 8.0);
-            egui::Area::new(egui::Id::unique("appearance-panel"))
-                .order(egui::Order::Foreground)
-                .pivot(egui::Align2::RIGHT_BOTTOM)
-                .fixed_pos(pos)
-                .show(ui.ctx(), |ui| {
-                    glyphs::popup_frame(ui.ctx()).show(ui, |ui| {
-                        glyphs::modal_visuals(ui);
-                        ui.horizontal(|ui| {
-                            if glyphs::button(ui, glyphs::CLOSE, 12.0, false, "Fermer").clicked() {
-                                open = false;
-                            }
-                            ui.label(RichText::new("Apparence").heading());
-                        });
-                        ui.separator();
-                        self.appearance_menu(ui);
-                    });
-                });
-        }
-        ui.ctx().data_mut(|d| d.insert_temp(open_id, open));
     }
 
-    /// The popup of the appearance: a property set with a group for each subject (the accent, the fonts, then for
-    /// the theme shown the background; light and dark are kept apart; the rest is the style sheet). A
-    /// property is added to the panel by adding a row to `appearance_rows` and its change to `apply_appearance`
-    pub fn appearance_menu(&mut self, ui: &mut egui::Ui) {
-        use finder_notes::property_set::{property_set, PropertySetOptions};
-        // wider and in a smaller text
-        ui.set_width(460.0);
-        let appearance_style = ui.style().clone();
-        finder_style::style::scale_text(ui, 0.85);
+    /// The rows of a page of the settings window (`page`), or the rows of every page that match `query` (a search
+    /// over the name, the group and the description). One card for each group, under its title. A setting is
+    /// added by adding a row to `appearance_rows` (and its change to `apply_appearance`): the page and the search
+    /// find it by itself
+    pub fn settings_rows(&mut self, ui: &mut egui::Ui, page: &str, query: &str) {
+        let style = ui.style().clone();
         let dark = ui.visuals().dark_mode;
-        let rows = self.appearance_rows(dark, &appearance_style);
-        let mut options = PropertySetOptions::new(egui::Id::unique("appearance-set"));
-        options.key = if dark { "dark" } else { "light" }.to_owned();
-        options.description = false;
-        options.default_group = "Général".to_owned();
-        options.grouped_label = "Par groupe".to_owned();
-        options.alphabetical_label = "A–Z".to_owned();
-        options.filter_hint = "Filtrer".to_owned();
-        options.empty_text = "Aucune propriété".to_owned();
-        options.row_height = 28.0;
+        let query = query.trim().to_lowercase();
+        let found = |r: &finder_notes::property_set::Property| {
+            let label = super::settings::page_label(settings_page_of(&r.id)).to_lowercase();
+            [&r.name, &r.group, &r.description].iter().any(|t| t.to_lowercase().contains(&query)) || label.contains(&query)
+        };
+        let rows: Vec<_> = self
+            .appearance_rows(dark, &style)
+            .into_iter()
+            .filter(|r| if query.is_empty() { settings_page_of(&r.id) == page } else { found(r) })
+            .collect();
+        if rows.is_empty() {
+            ui.label(RichText::new("Aucun réglage trouvé.").weak());
+            return;
+        }
+        // the sections: the group of a row, with the page in front of it in a search
+        let section_of = |r: &finder_notes::property_set::Property| {
+            let group = if r.group.trim().is_empty() { "Général" } else { r.group.trim() };
+            if query.is_empty() { group.to_owned() } else { format!("{} › {group}", super::settings::page_label(settings_page_of(&r.id))) }
+        };
+        let mut sections: Vec<String> = Vec::new();
+        for r in &rows {
+            let name = section_of(r);
+            if !sections.contains(&name) {
+                sections.push(name);
+            }
+        }
+        // a page of one group needs no title
+        let titled = sections.len() > 1 || !query.is_empty();
         let mut changes = Vec::new();
-        // as tall as the window allows (the title of the popup and the margins taken off)
-        let height = (ui.ctx().content_rect().height() - 140.0).max(200.0);
-        egui::ScrollArea::vertical().id_salt("appearance-scroll").min_scrolled_height(height).max_height(height).auto_shrink([false, false]).show(ui, |ui| {
-            changes = property_set(ui, &mut self.appearance_set, &rows, &options);
-        });
+        for section in &sections {
+            let group: Vec<_> = rows.iter().filter(|r| &section_of(r) == section).cloned().collect();
+            if titled {
+                ui.add_space(10.0);
+                ui.label(RichText::new(section.to_uppercase()).small().weak());
+                ui.add_space(2.0);
+            }
+            changes.extend(self.settings_card(ui, &group, dark));
+        }
+        for change in changes {
+            self.apply_appearance(ui, dark, change);
+        }
+    }
+
+    /// The rows given, in one card (the changes are returned, not applied)
+    pub(crate) fn settings_card(&mut self, ui: &mut egui::Ui, rows: &[finder_notes::property_set::Property], dark: bool) -> Vec<finder_notes::property_set::Change> {
+        self.settings_card_with(ui, rows, dark, true)
+    }
+
+    /// The rows given in one card; `flat` false shows the groups of the rows under a header that folds
+    pub(crate) fn settings_card_with(&mut self, ui: &mut egui::Ui, rows: &[finder_notes::property_set::Property], dark: bool, flat: bool) -> Vec<finder_notes::property_set::Change> {
+        use finder_notes::property_set::{property_set, PropertySetOptions};
+        let mut options = PropertySetOptions::new(egui::Id::unique("settings-set"));
+        // one key for every card of the page: they share one state, and a key that changed from one card to the next would
+        // clear at each frame what is being typed and the color pickers
+        options.key = if dark { "dark" } else { "light" }.to_owned();
+        options.toolbar = false;
+        options.description = false;
+        options.empty_text = "Aucun réglage".to_owned();
+        options.row_height = 28.0;
+        options.flat = flat;
+        // the page scrolls as a whole: no scroll area in a card
+        options.inline = true;
+        let mut changes = Vec::new();
+        egui::Frame::new()
+            .fill(ui.visuals().faint_bg_color)
+            .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+            .corner_radius(10.0)
+            .inner_margin(egui::Margin::symmetric(10, 4))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                changes = property_set(ui, &mut self.appearance_set, rows, &options);
+            });
+        changes
+    }
+
+    /// The rows of the groups given (a title and the ids of its rows), in one card: each group has its header, that folds
+    pub(crate) fn settings_groups(&mut self, ui: &mut egui::Ui, groups: &[(&str, &[&str])]) {
+        let style = ui.style().clone();
+        let dark = ui.visuals().dark_mode;
+        let all = self.appearance_rows(dark, &style);
+        let mut rows = Vec::new();
+        for (title, ids) in groups {
+            for id in *ids {
+                if let Some(row) = all.iter().find(|r| r.id == *id) {
+                    let mut row = row.clone();
+                    row.group = (*title).to_owned();
+                    rows.push(row);
+                }
+            }
+        }
+        let changes = self.settings_card_with(ui, &rows, dark, false);
         for change in changes {
             self.apply_appearance(ui, dark, change);
         }
@@ -204,6 +311,22 @@ impl FinderApp {
         let look = &self.looks[dark as usize];
         let theme = if dark { "thème sombre" } else { "thème clair" };
         let mut rows: Vec<Property> = Vec::new();
+        {
+            use finder_shell::layout::Disposition;
+            let options = [
+                (Disposition::Unified, "Unifié : barre latérale et barres ensemble, contenu à part"),
+                (Disposition::Split, "Découpé : barre latérale, puis le reste de l'application"),
+                (Disposition::Disjoint, "Disjoint : barre latérale, barres et contenu séparés"),
+            ]
+            .into_iter()
+            .map(|(d, label)| PropOption { id: d.name().into(), label: label.into(), color: None })
+            .collect();
+            let mut p = Property::new("layout.disposition", "Disposition", Kind::Choice { options, multiple: false, open: false });
+            p.group = "Disposition".to_owned();
+            p.selected = vec![finder_shell::layout::disposition().name().to_owned()];
+            p.description = "Comment les boîtes de la fenêtre sont assemblées (les couleurs par zone suivent)".to_owned();
+            rows.push(p);
+        }
         let mut add = |id: &str, name: &str, group: &str, kind: Kind, value: String, description: &str| {
             let mut p = Property::new(id, name, kind);
             p.group = group.to_owned();
@@ -296,6 +419,31 @@ impl FinderApp {
         icon_rows("files.tree_icon_size", "Icônes de l’arbre", self.tree_icon_size.unwrap_or_else(|| finder_files::files::tree_icon_size(dark)), 12.0, 64.0);
         icon_rows("files.list_icon_size", "Icônes de la liste", self.list_icon_size.unwrap_or_else(|| finder_files::files::list_icon_size(dark)), 12.0, 64.0);
         icon_rows("files.icon_view_size", "Icônes de la vue en icônes", self.icon_view_size.unwrap_or(crate::views::ICON_SIZE), 16.0, 256.0);
+        let icon_view = "Vue en icônes";
+        let mut p = Property::new("files.thumbnails", "Miniatures", Kind::Bool);
+        p.group = icon_view.to_owned();
+        p.value = on(self.icon_thumbnails);
+        p.description = "Les miniatures des images, des SVG et des PDF à la place de l'icône du système (les .vues aussi)".to_owned();
+        rows.push(p);
+        let filter_options = finder_files::kinds::KINDS.iter().map(|(kind, _, label)| PropOption { id: kind.key().into(), label: (*label).into(), color: None }).collect();
+        let mut p = Property::new("files.icon_filter", "Filtrer par type", Kind::Choice { options: filter_options, multiple: true, open: false });
+        p.group = icon_view.to_owned();
+        p.selected = self.icon_filter.iter().map(|k| k.key().to_owned()).collect();
+        p.description = "N'affiche que ces types (aucun coché : tout)".to_owned();
+        rows.push(p);
+        let group_options = [("none", "Aucun"), ("kind", "Type"), ("modified", "Date de modification")]
+            .into_iter()
+            .map(|(id, label)| PropOption { id: id.into(), label: label.into(), color: None })
+            .collect();
+        let mut p = Property::new("files.icon_group", "Grouper par", Kind::Choice { options: group_options, multiple: false, open: false });
+        p.group = icon_view.to_owned();
+        p.selected = vec![match self.icon_group {
+            finder_files::kinds::GroupBy::None => "none",
+            finder_files::kinds::GroupBy::Kind => "kind",
+            finder_files::kinds::GroupBy::Modified => "modified",
+        }
+        .to_owned()];
+        rows.push(p);
         // the shell and the boxes of the theme shown, with the names of the tokens
         let shell = finder_shell::shell::effective(dark);
         let back = format!("Fond ({theme})");
@@ -304,6 +452,7 @@ impl FinderApp {
             finder_shell::shell::Background::Image(_) => ("image", "image".to_owned()),
             finder_shell::shell::Background::None => ("none", "none".to_owned()),
         };
+        let current_material = current.clone();
         let (kind, current) = if look.image_wanted && kind != "image" { ("image", "image".to_owned()) } else { (kind, current) };
         let backdrop_modes = if cfg!(target_os = "macos") {
             MACOS_BACKDROP_MODES
@@ -323,6 +472,22 @@ impl FinderApp {
         p.selected = vec![current];
         p.description = "shell.background : la vitre du système, une image ou rien".to_owned();
         rows.push(p);
+        // the source of the background: a material of the system, or a manual one (a picture and a base color)
+        let system = kind == "backdrop";
+        let source = |id: &str, label: &str| PropOption { id: id.into(), label: label.into(), color: None };
+        let mut p = Property::new("bg.source", "Source", Kind::Choice { options: vec![source("system", "Système"), source("manual", "Manuel")], multiple: false, open: false });
+        p.group = back.clone();
+        p.selected = vec![if system { "system" } else { "manual" }.to_owned()];
+        p.description = "Un matériau du système, ou une image et une couleur de base".to_owned();
+        rows.push(p);
+        if system && !backdrop_modes.is_empty() {
+            let options = backdrop_modes.iter().map(|(id, label)| source(id, label)).collect();
+            let mut p = Property::new("bg.material", "Matériau", Kind::Choice { options, multiple: false, open: false });
+            p.group = back.clone();
+            p.selected = vec![current_material.clone()];
+            p.description = "Le matériau du système derrière la fenêtre (shell.background)".to_owned();
+            rows.push(p);
+        }
         let add = |rows: &mut Vec<Property>, id: &str, name: &str, group: &str, kind: Kind, value: String, description: &str| {
             let mut p = Property::new(id, name, kind);
             p.group = group.to_owned();
@@ -330,7 +495,8 @@ impl FinderApp {
             p.description = description.to_owned();
             rows.push(p);
         };
-        if kind == "image" {
+        // the picture can be typed for an image, and when there is no background yet (Manual source)
+        if kind == "image" || kind == "none" {
             let path = match &shell.background {
                 finder_shell::shell::Background::Image(path) => path.clone(),
                 _ => String::new(),
@@ -355,28 +521,63 @@ impl FinderApp {
             add(&mut rows, &format!("shell.effect.{key}"), name, &back, float(min, max), format!("{value:.2}"), &format!("shell.effect.{key}"));
         }
         add(&mut rows, "shell.window_shadow", "Ombre de la fenêtre", &back, Kind::Bool, if shell.window_shadow { "1" } else { "0" }.to_owned(), "shell.window_shadow");
-        add(&mut rows, "shell.controls.offset.x", "Boutons de fenêtre: x", &back, range(-20.0, 40.0), format!("{:.0}", shell.controls_offset.x), "shell.controls.offset");
-        add(&mut rows, "shell.controls.offset.y", "Boutons de fenêtre: y", &back, range(-10.0, 20.0), format!("{:.0}", shell.controls_offset.y), "shell.controls.offset");
-        // the boxes: one set of rows for the sidebar and the two bars, shown from the sidebar
-        let boxes = format!("Boîtes ({theme})");
-        let side = finder_shell::layout::resolve_for("sidebar", Some(dark));
-        let margin_of = |r: &finder_shell::layout::Resolved| r.margin.map_or(r.gap, |m| f32::from(m.left.max(m.right).max(m.top).max(m.bottom)));
+        add(&mut rows, "shell.controls.offset.x", "Boutons de fenêtre : ajustement horizontal", &back, range(-20.0, 40.0), format!("{:.0}", shell.controls_offset.x), "Ajoute à la place calculée (l'espace autour des blocs) : shell.controls.offset");
+        add(&mut rows, "shell.controls.offset.y", "Boutons de fenêtre : ajustement vertical", &back, range(-10.0, 20.0), format!("{:.0}", shell.controls_offset.y), "shell.controls.offset");
+        // the blocks: one spacing, one rounding (the window and the tabs follow it), one outline, and the colors that
+        // depend on the disposition (the sheet gives the ones nothing was chosen for)
+        let blocks = format!("Blocs ({theme})");
+        let dock_now = finder_shell::layout::resolve_for("dock", Some(dark));
+        let gap_now = finder_shell::layout::block_gap().unwrap_or(dock_now.gap);
+        add(&mut rows, "block.gap", "Espacement", &blocks, range(0.0, 40.0), format!("{gap_now:.0}"), "Entre deux blocs, et entre les blocs et la fenêtre quand ils sont séparés ; dans le dock, entre les panes");
+        let round_now = finder_shell::layout::block_round().or_else(|| finder_shell::sheet::layout_rounding("sidebar", dark)).unwrap_or(12.0);
+        add(&mut rows, "block.round", "Arrondi des barres", &blocks, range(0.0, 40.0), format!("{round_now:.0}"), "La barre latérale, la barre d'outils et la barre d'état ; la fenêtre le suit (arrondi + espace autour). Carrées en Unifié, et en Découpé sauf dans les angles");
+        let dock_round_now = finder_shell::layout::dock_round().or_else(|| finder_shell::sheet::layout_rounding("dock", dark)).unwrap_or(12.0);
+        add(&mut rows, "dock.round", "Arrondi des docks", &blocks, range(0.0, 40.0), format!("{dock_round_now:.0}"), "Le dock central, le dock de droite et leurs onglets (layout.dock.rounding, tabs.radius). Gardent leur arrondi en Découpé");
+        let (inactive_width, inactive_color) = self.outline(&visuals_of(dark), false);
+        let (active_width, active_color) = self.outline(&visuals_of(dark), true);
+        let bar_now = finder_shell::layout::resolve_for("sidebar", Some(dark)).outline;
+        add(&mut rows, "bars.line.width", "Épaisseur du contour des barres", &blocks, float(0.0, 6.0), format!("{:.1}", bar_now.width), "Barre latérale, barre d'outils et barre d'état : layout.<région>.outline_width. Visible en Séparé seulement (pas de contour en Unifié et en Découpé)");
+        add(&mut rows, "bars.line.color", "Couleur du contour des barres", &blocks, Kind::Color { alpha: true }, to_hex(bar_now.color, true), "layout.<région>.outline_color");
+        add(&mut rows, "line.width", "Épaisseur du contour des docks", &blocks, float(0.0, 6.0), format!("{inactive_width:.1}"), "Les docks qui n'ont pas le focus : layout.dock.outline_width et tabs.inactive_stroke");
+        add(&mut rows, "line.color", "Couleur du contour des docks", &blocks, Kind::Color { alpha: true }, to_hex(inactive_color, true), "layout.dock.outline_color et tabs.inactive_stroke");
+        add(&mut rows, "focus.width", "Épaisseur du contour du panneau qui a le focus", &blocks, float(0.0, 6.0), format!("{active_width:.1}"), "Le panneau du dock qui a le focus et son onglet (tabs.active_stroke)");
+        add(&mut rows, "focus.color", "Couleur du contour du panneau qui a le focus", &blocks, Kind::Color { alpha: true }, to_hex(active_color, true), "tabs.active_stroke");
+        let inactive_fill = finder_widgets::tabs::tokens(dark, false).inactive_fill.unwrap_or_else(|| {
+            look.regions.get("dock").and_then(|r| r.get("tab_inactive_fill")).and_then(|v| v.as_str()).and_then(finder_notes::property_set::parse_hex_loose).map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a)).unwrap_or_else(|| crate::dock::sheet(&visuals_of(dark)).gamma_multiply(crate::dock::INACTIVE_SHEET))
+        });
+        add(&mut rows, "dock.tab_inactive_fill", "Couleur des onglets inactifs", &blocks, Kind::Color { alpha: true }, to_hex(inactive_fill, true), "tabs.inactive_fill : le fond des onglets des docks qui ne sont pas actifs");
         let hex = |c: Color32| to_hex(c, true);
-        add(&mut rows, "box.margin", "Marge", &boxes, range(0.0, 40.0), format!("{:.0}", margin_of(&side)), "layout.<région>.margin");
-        add(&mut rows, "box.outline_shown", "Trait visible", &boxes, Kind::Bool, if side.outline_parts.shown != Some(false) { "1" } else { "0" }.to_owned(), "layout.<région>.outline_shown");
-        add(&mut rows, "box.outline_width", "Épaisseur du trait", &boxes, float(0.0, 8.0), format!("{:.1}", side.outline.width), "layout.<région>.outline_width");
-        add(&mut rows, "box.rounding", "Rayon", &boxes, range(0.0, 40.0), format!("{:.0}", side.rounding), "layout.<région>.rounding");
-        add(&mut rows, "box.outline_color", "Couleur du trait", &boxes, Kind::Color { alpha: true }, hex(side.outline.color), "layout.<région>.outline_color");
         let sheet_of = |region: &str| finder_shell::layout::resolve_for(region, Some(dark)).sheet_set(dark).unwrap_or(Color32::TRANSPARENT);
-        add(&mut rows, "sheet.sidebar", "Fond de la barre latérale", &boxes, Kind::Color { alpha: true }, hex(sheet_of("sidebar")), "layout.sidebar.sheet");
-        add(&mut rows, "sheet.bars", "Fond des barres", &boxes, Kind::Color { alpha: true }, hex(sheet_of("topbar")), "layout.topbar.sheet, layout.bottombar.sheet");
+        let colors = look.regions.get("colors");
+        let chosen = |key: &str, region: &str| {
+            colors
+                .and_then(|m| m.get(key))
+                .and_then(|v| v.as_str())
+                .and_then(finder_notes::property_set::parse_hex_loose)
+                .map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a))
+                .unwrap_or_else(|| sheet_of(region))
+        };
+        let zones = format!("Couleurs ({theme})");
+        add(&mut rows, "color.window", "Fond", &zones, Kind::Color { alpha: true }, hex(shell.tint.unwrap_or(Color32::TRANSPARENT)), "Derrière tous les blocs, visible entre eux (shell.effect.tint) ; en Unifié, le cadre le recouvre");
+        add(&mut rows, "color.bars", "Barres", &zones, Kind::Color { alpha: true }, hex(chosen("bars", "sidebar")), "Barre latérale, barre d'outils et barre d'état (le cadre en Unifié)");
+        add(&mut rows, "color.docks", "Docks", &zones, Kind::Color { alpha: true }, hex(chosen("docks", "dock")), "Dock central et dock de droite");
+        let own = |key: &str, default: Color32| colors.and_then(|m| m.get(key)).and_then(|v| v.as_str()).and_then(finder_notes::property_set::parse_hex_loose).map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a)).unwrap_or(default);
+        let visuals_now = visuals_of(dark);
+        add(&mut rows, "color.controls", "Contrôles segmentés", &zones, Kind::Color { alpha: true }, hex(own("controls", finder_widgets::segmented::fill(&visuals_now))), "Le fond des contrôles à cellules de la barre d'outils et de la barre d'état");
+        add(&mut rows, "color.popups", "Popups", &zones, Kind::Color { alpha: true }, hex(own("popups", visuals_now.window_fill)), "Le fond des menus, des listes, des bulles et des fenêtres (popups.*_fill)");
+        let adv = look.regions.get("advanced");
+        let adv_color = |key: &str, default: Color32| adv.and_then(|m| m.get(key)).and_then(|v| v.as_str()).and_then(finder_notes::property_set::parse_hex_loose).map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a)).unwrap_or(default);
+        let adv_number = |key: &str, default: f32| adv.and_then(|m| m.get(key)).and_then(|v| v.as_f64()).map(|v| v as f32).unwrap_or(default);
+        let advanced = "Avancé";
+        add(&mut rows, "adv.field_bg", "Fond des champs de saisie", advanced, Kind::Color { alpha: true }, hex(adv_color("field_bg", visuals_now.extreme_bg_color)), "Les champs de recherche et de chemin, les zones de texte (colors.text_edit_bg)");
+        add(&mut rows, "adv.hover", "Couleur de survol", advanced, Kind::Color { alpha: true }, hex(adv_color("hover", visuals_now.widgets.hovered.weak_bg_fill)), "Le fond d'un bouton ou d'une cellule sous la souris");
+        add(&mut rows, "adv.select", "Fond des lignes sélectionnées", advanced, Kind::Color { alpha: true }, hex(adv_color("select", crate::sheets::select_fill(self.accent_color(), dark))), "Les lignes choisies des listes et de la barre latérale (select_fill)");
+        add(&mut rows, "adv.widget_round", "Arrondi des boutons et des champs", advanced, range(0.0, 20.0), format!("{:.0}", adv_number("widget_round", f32::from(visuals_now.widgets.inactive.corner_radius.nw))), "Les boutons, les champs et les cases du thème");
+        add(&mut rows, "adv.popup_round", "Arrondi des popups", advanced, range(0.0, 24.0), format!("{:.0}", adv_number("popup_round", f32::from(visuals_now.window_corner_radius.nw))), "Les menus, les listes et les fenêtres");
+        add(&mut rows, "color.split_side", "Barre latérale", &zones, Kind::Color { alpha: true }, hex(chosen("split_side", "sidebar")), "Disposition Découpé : la barre latérale");
+        add(&mut rows, "color.split_body", "Le reste", &zones, Kind::Color { alpha: true }, hex(chosen("split_body", "dock")), "Disposition Découpé : barre d'outils, docks et barre d'état");
         let dock_group = format!("Dock ({theme})");
-        let dock = finder_shell::layout::resolve_for("dock", Some(dark));
         let dock_look = look.regions.get("dock");
-        add(&mut rows, "dock.margin", "Marge autour du dock", &dock_group, range(0.0, 40.0), format!("{:.0}", margin_of(&dock)), "layout.dock.margin");
-        add(&mut rows, "dock.gap", "Écart entre les panes", &dock_group, range(0.0, 20.0), format!("{:.0}", dock.gap), "layout.dock.gap");
-        add(&mut rows, "dock.rounding", "Rayon des panes du dock", &dock_group, range(0.0, 40.0), format!("{:.0}", dock.rounding), "layout.dock.rounding : rayon commun des panes");
-        add(&mut rows, "dock.inner_margin", "Marge intérieure du pane", &dock_group, range(0.0, 30.0), format!("{:.0}", dock.inner_margin), "layout.dock.inner_margin : espace entre le contour et le contenu (padding)");
         let tab_tokens = finder_widgets::tabs::tokens(dark, false);
         let tab_outline = dock_look
             .and_then(|values| values.get("tab_outline"))
@@ -384,16 +585,6 @@ impl FinderApp {
             .and_then(finder_widgets::tabs::TabOutline::parse)
             .or(tab_tokens.outline)
             .unwrap_or(finder_widgets::tabs::TabOutline::Joined);
-        let tab_look = finder_widgets::tab_style::TabStyle::resolve(
-            &finder_widgets::tab_style::TabArgs::new(&visuals_of(dark)).given(finder_widgets::tabs::TabSet { outline: Some(tab_outline), ..Default::default() }),
-        );
-        let tab_radius = dock_look
-            .and_then(|values| values.get("tab_radius"))
-            .and_then(|value| value.as_f64())
-            .map(|value| value as f32)
-            .or(tab_tokens.radius)
-            .unwrap_or(tab_look.radius);
-        add(&mut rows, "dock.tab_radius", "Rayon des onglets", &dock_group, range(0.0, 40.0), format!("{tab_radius:.0}"), "tabs.radius");
         let options = [
             ("separate", "Bord droit (séparé)"),
             ("joined", "Bord arrondi (joint au pane)"),
@@ -417,7 +608,6 @@ impl FinderApp {
             add(&mut rows, &format!("dock.tab_{kind}_color"), &format!("Contour de l'onglet {label}"), &dock_group, Kind::Color { alpha: true }, c, &format!("tabs.{kind}_stroke : couleur"));
             add(&mut rows, &format!("dock.tab_{kind}_width"), &format!("Épaisseur de l'onglet {label}"), &dock_group, float(0.0, 6.0), w, &format!("tabs.{kind}_stroke : épaisseur"));
         }
-        add(&mut rows, "sheet.dock", "Contenu du dock", &dock_group, Kind::Color { alpha: true }, hex(sheet_of("dock")), "layout.dock.sheet");
         let saving = "Feuille de style";
         let name = if self.save_name.is_empty() { self.sheet.clone() } else { self.save_name.clone() };
         add(&mut rows, "sheet.watch", "Recharger si la feuille change", saving, Kind::Bool, if self.watch_sheet { "1" } else { "0" }.to_owned(), "Relit la feuille de style quand son fichier est modifié (pour l'écrire à la main)");
@@ -465,9 +655,6 @@ impl FinderApp {
         let mut name = self.save_name.trim().trim_end_matches(".json").to_owned();
         if name.is_empty() {
             name = self.sheet.clone();
-        }
-        if name == "finder" {
-            name = "macshell_finder".to_owned(); // finder.json is read by older builds, which know no shell tokens
         }
         if name.is_empty() || name.contains('/') || name.contains('\\') || name.starts_with('.') {
             self.save_status = "Nom de feuille invalide".to_owned();
@@ -605,6 +792,109 @@ impl FinderApp {
     pub(crate) fn apply_appearance(&mut self, ui: &egui::Ui, dark: bool, change: finder_notes::property_set::Change) {
         use finder_notes::property_set::{parse_hex_loose, Change};
         let d = dark as usize;
+        // the settings of the blocks: spacing, rounding, outline, colors
+        if let Change::Set { id, value } = &change {
+            let number = value.trim().parse::<f32>().unwrap_or(0.0);
+            let hex = |v: &str| if v.len() == 9 { v.to_owned() } else { format!("{v}ff") };
+            match id.as_str() {
+                "block.gap" => {
+                    finder_shell::layout::set_block_gap(Some(number.clamp(0.0, 40.0)));
+                    return;
+                }
+                "block.round" => {
+                    finder_shell::layout::set_block_round(Some(number.clamp(0.0, 40.0)));
+                    self.apply_theme(ui.ctx());
+                    return;
+                }
+                "dock.round" => {
+                    finder_shell::layout::set_dock_round(Some(number.clamp(0.0, 40.0)));
+                    self.apply_theme(ui.ctx());
+                    return;
+                }
+                "bars.line.width" | "bars.line.color" => {
+                    let (key, json) = if id == "bars.line.width" { ("outline_width", serde_json::json!(number.clamp(0.0, 6.0))) } else { ("outline_color", serde_json::json!(hex(value))) };
+                    for theme_look in &mut self.looks {
+                        for region in ["sidebar", "topbar", "bottombar"] {
+                            theme_look.regions.entry(region.to_owned()).or_default().insert(key.to_owned(), json.clone());
+                        }
+                    }
+                    self.apply_theme(ui.ctx());
+                    return;
+                }
+                "line.width" | "line.color" => {
+                    let (key, json) = if id == "line.width" { ("outline_width", serde_json::json!(number.clamp(0.0, 6.0))) } else { ("outline_color", serde_json::json!(hex(value))) };
+                    for theme_look in &mut self.looks {
+                        theme_look.regions.entry("dock".to_owned()).or_default().insert(key.to_owned(), json.clone());
+                        // the panes of the docks that have not the focus are drawn with the inactive stroke of the tabs
+                        let tab_key = if id == "line.width" { "tab_inactive_width" } else { "tab_inactive_color" };
+                        theme_look.regions.entry("dock".to_owned()).or_default().insert(tab_key.to_owned(), json.clone());
+                    }
+                    self.apply_theme(ui.ctx());
+                    return;
+                }
+                "dock.tab_inactive_fill" => {
+                    for theme_look in &mut self.looks {
+                        theme_look.regions.entry("dock".to_owned()).or_default().insert("tab_inactive_fill".to_owned(), serde_json::json!(hex(value)));
+                    }
+                    self.apply_theme(ui.ctx());
+                    return;
+                }
+                "focus.width" | "focus.color" => {
+                    let (key, json) = if id == "focus.width" { ("tab_active_width", serde_json::json!(number.clamp(0.0, 6.0))) } else { ("tab_active_color", serde_json::json!(hex(value))) };
+                    for theme_look in &mut self.looks {
+                        theme_look.regions.entry("dock".to_owned()).or_default().insert(key.to_owned(), json.clone());
+                    }
+                    self.apply_theme(ui.ctx());
+                    return;
+                }
+                "color.window" => {
+                    self.apply_appearance(ui, dark, Change::Set { id: "shell.effect.tint".into(), value: value.clone() });
+                    return;
+                }
+                _ if id.starts_with("adv.") => {
+                    let json = if id.ends_with("_round") { serde_json::json!(number.clamp(0.0, 40.0)) } else { serde_json::json!(hex(value)) };
+                    self.looks[d].regions.entry("advanced".to_owned()).or_default().insert(id["adv.".len()..].to_owned(), json);
+                    self.apply_theme(ui.ctx());
+                    return;
+                }
+                _ if id.starts_with("color.") => {
+                    self.looks[d].regions.entry("colors".to_owned()).or_default().insert(id["color.".len()..].to_owned(), serde_json::json!(hex(value)));
+                    self.apply_theme(ui.ctx());
+                    return;
+                }
+                _ => {}
+            }
+        }
+        // the kinds of the icon view: all the options chosen
+        if let Change::Choose { id, ids } = &change {
+            // the source and the material of the background go through the choice of the background
+            match (id.as_str(), ids.first().map(String::as_str)) {
+                ("bg.material", Some(name)) => {
+                    return self.apply_appearance(ui, dark, Change::Choose { id: "shell.background".into(), ids: vec![name.to_owned()] });
+                }
+                ("bg.source", Some("system")) => {
+                    let first = if cfg!(target_os = "windows") { WINDOWS_BACKDROP_MODES.first() } else if cfg!(target_os = "macos") { MACOS_BACKDROP_MODES.first() } else { None };
+                    if let Some((name, _)) = first {
+                        return self.apply_appearance(ui, dark, Change::Choose { id: "shell.background".into(), ids: vec![(*name).to_owned()] });
+                    }
+                    return;
+                }
+                ("bg.source", Some("manual")) => {
+                    self.apply_appearance(ui, dark, Change::Choose { id: "shell.background".into(), ids: vec!["image".to_owned()] });
+                    // without a picture or a color the window would show the desktop: a base color to start from
+                    if finder_shell::shell::effective(dark).tint.is_none_or(|c| c.a() == 0) {
+                        let base = if dark { "#202124ff" } else { "#f2f2f4ff" };
+                        self.apply_appearance(ui, dark, Change::Set { id: "shell.effect.tint".into(), value: base.into() });
+                    }
+                    return;
+                }
+                _ => {}
+            }
+            if id == "files.icon_filter" {
+                self.icon_filter = ids.iter().filter_map(|k| finder_files::kinds::Kind::from_key(k)).collect();
+                return;
+            }
+        }
         let (id, value) = match &change {
             Change::Set { id, value } => (id.as_str(), value.clone()),
             Change::Choose { id, ids } => (id.as_str(), ids.first().cloned().unwrap_or_default()),
@@ -624,6 +914,19 @@ impl FinderApp {
                 self.sheet = if value == "-" { String::new() } else { value.clone() };
                 crate::sheets::set_current(&self.sheet);
                 self.apply_theme(&ctx);
+            }
+            "layout.disposition" => {
+                finder_shell::layout::set_disposition(finder_shell::layout::Disposition::parse(&value));
+                self.apply_theme(&ctx);
+                return;
+            }
+            "files.thumbnails" => self.icon_thumbnails = value == "1",
+            "files.icon_group" => {
+                self.icon_group = match value.as_str() {
+                    "kind" => finder_files::kinds::GroupBy::Kind,
+                    "modified" => finder_files::kinds::GroupBy::Modified,
+                    _ => finder_files::kinds::GroupBy::None,
+                }
             }
             "blue" => {
                 self.blue_folders = value == "1";
@@ -733,7 +1036,8 @@ impl FinderApp {
             _ if id.starts_with("sheet.") => {
                 let regions: &[&str] = match &id[6..] {
                     "sidebar" => &["sidebar"],
-                    "bars" => &["topbar", "bottombar"],
+                    "toolbar" => &["topbar"],
+                    "status" => &["bottombar"],
                     _ => &["dock"],
                 };
                 for region in regions {
@@ -782,25 +1086,44 @@ impl FinderApp {
     }
 
     /// The native glass of a second window: found among the windows of the app (its viewport gives no handle), given
-    /// the backdrop of the shell and its blur like the first window
+    /// the backdrop of the shell and the filter of what is behind it like the first window (`shell::apply_effects`):
+    /// the blur, contrast and saturation apply with a backdrop and without one, not under a picture
     #[cfg(target_os = "macos")]
     pub(crate) fn native_backdrop(&mut self, ctx: &egui::Context, shell: &finder_shell::shell::Shell) {
-        let backdrop = match &shell.background {
-            finder_shell::shell::Background::Backdrop(name) => Some(name.clone()),
-            _ => None,
+        use finder_shell::shell::Background;
+        if self.native.is_none() && ctx.cumulative_frame_nr() > 2 {
+            self.native = finder_shell::window::claim_new_window(super::settings::TITLE);
+        }
+        let Some(native) = &self.native else { return };
+        let material = match &shell.background {
+            Background::Backdrop(name) => name.clone(),
+            _ => "none".to_owned(),
         };
-        if self.native.is_none() && backdrop.is_some() && ctx.cumulative_frame_nr() > 2 {
-            if let Some(native) = finder_shell::window::claim_new_window() {
-                let _ = finder_shell::window::apply_backdrop(&native, backdrop.as_deref().unwrap_or("none"));
-                self.native = Some(native);
-            }
+        if self.native_material.as_deref() != Some(material.as_str()) {
+            let _ = finder_shell::window::apply_backdrop(native, &material);
+            self.native_material = Some(material);
         }
-        if let Some(native) = &self.native {
-            let filter = if backdrop.is_some() { (shell.blur.round() as u32, shell.contrast, shell.saturation) } else { (0, 1.0, 1.0) };
-            if self.native_filter != Some(filter) {
-                self.native_filter = Some(filter);
-                let _ = finder_shell::window::set_window_filter(native, filter.0, filter.1, filter.2);
-            }
+        let filter = match shell.background {
+            Background::Image(_) => (0, 1.0, 1.0),
+            _ => (shell.blur.round() as u32, shell.contrast, shell.saturation),
+        };
+        if self.native_filter != Some(filter) {
+            self.native_filter = Some(filter);
+            let _ = finder_shell::window::set_window_filter(native, filter.0, filter.1, filter.2);
         }
+    }
+}
+
+/// The page of the settings window that holds a row of `appearance_rows`
+fn settings_page_of(id: &str) -> &'static str {
+    match id {
+        "blue" | "dock.tabs" => "general",
+        "sheet" | "sheet.watch" => "sheet",
+        _ if id.starts_with("save.") => "sheet",
+        _ if id.starts_with("font.") => "fonts",
+        _ if id.starts_with("files.") => "files",
+        _ if id.starts_with("notes.") => "notes",
+        _ if id.starts_with("terminal.") => "terminal",
+        _ => "appearance",
     }
 }
