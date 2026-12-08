@@ -198,8 +198,8 @@ impl FinderApp {
         options.empty_text = "Aucun réglage".to_owned();
         options.row_height = 28.0;
         options.flat = true;
-        options.fit = true;
-        options.max_height = 100_000.0;
+        // the page scrolls as a whole: no scroll area in a card
+        options.inline = true;
         let mut changes = Vec::new();
         egui::Frame::new()
             .fill(ui.visuals().faint_bg_color)
