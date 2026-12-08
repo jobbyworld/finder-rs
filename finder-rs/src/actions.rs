@@ -88,6 +88,9 @@ pub static ACTIONS: &[Action] = &[
         for path in app.selected_paths() { app.open(&path); }
     }},
     Action { label: "Ouvrir avec l'app système", icon: "open", shortcut: None, enabled: |a| a.system_target().is_some(), run: |app, _| app.open_in_system() },
+    Action { label: "Ouvrir avec le terminal système", icon: "terminal", shortcut: None, enabled: always, run: |app, _| {
+        openapps::open_terminal(&target_directory(app));
+    }},
     Action { label: "Ouvrir avec Zed", icon: "zed", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z)), enabled: zed_available, run: |app, _| {
         if let Some(command) = openapps::zed_command() {
             let targets = if app.selected.is_empty() { vec![app.folder().to_path_buf()] } else { app.selected_paths() };

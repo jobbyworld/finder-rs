@@ -89,6 +89,33 @@ pub fn launch(command: &Launcher, targets: &[PathBuf]) {
     }
 }
 
+/// Opens a new window of the terminal of the system in `folder`: PowerShell on Windows, Terminal on macOS,
+/// the first terminal found elsewhere.
+pub fn open_terminal(folder: &Path) {
+    #[cfg(target_os = "macos")]
+    let _ = Command::new("open").args(["-a", "Terminal"]).arg(folder).spawn();
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+        // Windows Terminal, new window with the default profile; the folder is passed to `-d` (a new window
+        // is the default of `wt`), without the `\\?\` prefix. Without `wt`: a console of PowerShell.
+        let text = folder.to_string_lossy();
+        let text = text.strip_prefix("\\\\?\\").unwrap_or(&text).replace('/', "\\");
+        if Command::new("wt.exe").arg("-d").arg(&text).spawn().is_err() {
+            let _ = Command::new("powershell.exe").args(["-NoLogo", "-NoExit"]).current_dir(&text).creation_flags(CREATE_NEW_CONSOLE).spawn();
+        }
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        for terminal in ["x-terminal-emulator", "gnome-terminal", "konsole", "xfce4-terminal", "xterm"] {
+            if Command::new(terminal).current_dir(folder).spawn().is_ok() {
+                break;
+            }
+        }
+    }
+}
+
 pub fn is_markdown(path: &Path) -> bool {
     path.extension().is_some_and(|e| matches!(e.to_string_lossy().to_lowercase().as_str(), "md" | "markdown"))
 }
