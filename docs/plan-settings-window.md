@@ -32,14 +32,14 @@ l'apparence : à décider s'ils restent aussi accessibles dans la barre (voir qu
 
 **Disposition** (3 cartes avec aperçu) :
 
-- *Unifié* : barre latérale, barre d'outils et barre d'état partagent la même couleur/transparence (un seul panneau).
+- *Unifié* : barre latérale, barre d'outils et barre d'état partagent la même couleur/transparence (plutôt **transparentes**) ; seul le contenu est plutôt **opaque**.
 - *Découpé (macOS)* : barre latérale plutôt **transparente** (le fond / matériau système la traverse) ; barre d'outils, contenu et barre d'état plutôt **opaques**.
 - *Disjoint* : barre latérale, barre du haut et barre du bas sont des boîtes séparées (comportement actuel).
 
 **Arrondis** : deux seulement.
 
 - *Arrondi de la fenêtre* : coins extérieurs.
-- *Arrondi intérieur* : appliqué aux panneaux qui existent dans la disposition (sans effet en Unifié → grisé dans l'UI).
+- *Arrondi intérieur* : appliqué aux panneaux qui existent dans la disposition (en Unifié : le panneau de contenu ; en Découpé : le contenu et la barre latérale ; en Disjoint : chaque boîte).
   Remplace `box.rounding`, `dock.rounding`, `dock.tab_radius` (les trois jetons de la feuille sont écrits depuis cette valeur).
 
 **Fond** : 
