@@ -33,7 +33,7 @@ l'apparence : à décider s'ils restent aussi accessibles dans la barre (voir qu
 **Disposition** (3 cartes avec aperçu) :
 
 - *Unifié* : barre latérale, barre d'outils et barre d'état partagent la même couleur/transparence (un seul panneau).
-- *Découpé (macOS)* : barre latérale d'un côté, le reste de l'application de l'autre.
+- *Découpé (macOS)* : barre latérale plutôt **transparente** (le fond / matériau système la traverse) ; barre d'outils, contenu et barre d'état plutôt **opaques**.
 - *Disjoint* : barre latérale, barre du haut et barre du bas sont des boîtes séparées (comportement actuel).
 
 **Arrondis** : deux seulement.
