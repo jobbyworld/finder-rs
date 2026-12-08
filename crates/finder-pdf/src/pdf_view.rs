@@ -323,6 +323,7 @@ fn draw_page(doc: &Doc, page: usize, width: u32, height: u32, dark: bool, cancel
         offset: [0.0, 0.0],
         background: if dark { [30, 30, 30, 255] } else { [255, 255, 255, 255] },
         color_replacement: dark.then_some(raster::ColorReplacement { text: [222, 222, 222], background: [30, 30, 30], only_black: false, line_art: true }),
+        max_coverage: None,
     };
     let mut settings = InterpreterSettings::default();
     settings.cancelled = cancel;

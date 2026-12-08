@@ -842,13 +842,14 @@ checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 [[package]]
 name = "craft-pdf"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=a9949872bd91ecf6bcec4e86339e3f50ad007fb9#a9949872bd91ecf6bcec4e86339e3f50ad007fb9"
+source = "git+https://github.com/storytold/craft-libs?rev=aea7aebc8199a695013224dba3f71f5ca8d9734c#aea7aebc8199a695013224dba3f71f5ca8d9734c"
 dependencies = [
  "bytemuck",
  "hayro",
  "hayro-interpret",
  "hayro-syntax",
  "krilla",
+ "serde",
  "thiserror 2.0.21",
 ]
 
@@ -2101,7 +2102,7 @@ dependencies = [
 [[package]]
 name = "hayro"
 version = "0.7.1"
-source = "git+https://github.com/storytold/craft-libs?rev=a9949872bd91ecf6bcec4e86339e3f50ad007fb9#a9949872bd91ecf6bcec4e86339e3f50ad007fb9"
+source = "git+https://github.com/storytold/craft-libs?rev=aea7aebc8199a695013224dba3f71f5ca8d9734c#aea7aebc8199a695013224dba3f71f5ca8d9734c"
 dependencies = [
  "bytemuck",
  "hayro-interpret",
@@ -2131,7 +2132,7 @@ dependencies = [
 [[package]]
 name = "hayro-interpret"
 version = "0.7.0"
-source = "git+https://github.com/storytold/craft-libs?rev=a9949872bd91ecf6bcec4e86339e3f50ad007fb9#a9949872bd91ecf6bcec4e86339e3f50ad007fb9"
+source = "git+https://github.com/storytold/craft-libs?rev=aea7aebc8199a695013224dba3f71f5ca8d9734c#aea7aebc8199a695013224dba3f71f5ca8d9734c"
 dependencies = [
  "bitflags 2.13.2",
  "hayro-cmap",
@@ -2149,7 +2150,7 @@ dependencies = [
 [[package]]
 name = "hayro-jbig2"
 version = "0.3.0"
-source = "git+https://github.com/storytold/craft-libs?rev=a9949872bd91ecf6bcec4e86339e3f50ad007fb9#a9949872bd91ecf6bcec4e86339e3f50ad007fb9"
+source = "git+https://github.com/storytold/craft-libs?rev=aea7aebc8199a695013224dba3f71f5ca8d9734c#aea7aebc8199a695013224dba3f71f5ca8d9734c"
 dependencies = [
  "fearless_simd 0.4.1",
  "hayro-ccitt",
@@ -2173,7 +2174,7 @@ checksum = "bc2d80da85f31c3fdc0366431f44cfd645a9da1e242ed1f4a61f213d9765660f"
 [[package]]
 name = "hayro-syntax"
 version = "0.7.2"
-source = "git+https://github.com/storytold/craft-libs?rev=a9949872bd91ecf6bcec4e86339e3f50ad007fb9#a9949872bd91ecf6bcec4e86339e3f50ad007fb9"
+source = "git+https://github.com/storytold/craft-libs?rev=aea7aebc8199a695013224dba3f71f5ca8d9734c#aea7aebc8199a695013224dba3f71f5ca8d9734c"
 dependencies = [
  "flate2",
  "hayro-ccitt",
@@ -2594,7 +2595,7 @@ dependencies = [
 [[package]]
 name = "krilla"
 version = "0.8.2"
-source = "git+https://github.com/storytold/craft-libs?rev=a9949872bd91ecf6bcec4e86339e3f50ad007fb9#a9949872bd91ecf6bcec4e86339e3f50ad007fb9"
+source = "git+https://github.com/storytold/craft-libs?rev=aea7aebc8199a695013224dba3f71f5ca8d9734c#aea7aebc8199a695013224dba3f71f5ca8d9734c"
 dependencies = [
  "base64 0.22.1",
  "bumpalo",
@@ -5046,8 +5047,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "vello_common"
 version = "0.0.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3361bff7f7d82c0c496b92048db83846691f0e844cc28dee92b1c824291b55ee"
+source = "git+https://github.com/storytold/craft-libs?rev=aea7aebc8199a695013224dba3f71f5ca8d9734c#aea7aebc8199a695013224dba3f71f5ca8d9734c"
 dependencies = [
  "bytemuck",
  "fearless_simd 0.4.1",
@@ -5097,8 +5097,7 @@ dependencies = [
 [[package]]
 name = "vello_cpu"
 version = "0.0.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d8ded630e8316bb94a55881256506d1f3b9947b5f66db8a7d32ca7ba02decd0"
+source = "git+https://github.com/storytold/craft-libs?rev=aea7aebc8199a695013224dba3f71f5ca8d9734c#aea7aebc8199a695013224dba3f71f5ca8d9734c"
 dependencies = [
  "bytemuck",
  "glifo 0.1.1",

@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*", "finder-rs", "xtask"]
 
 [workspace.dependencies]
-craft-pdf = { git = "https://github.com/storytold/craft-libs", version = "=0.1.0", rev = "a9949872bd91ecf6bcec4e86339e3f50ad007fb9", default-features = false, features = ["read", "raster", "write"] }
+craft-pdf = { git = "https://github.com/storytold/craft-libs", version = "=0.1.0", rev = "aea7aebc8199a695013224dba3f71f5ca8d9734c", default-features = false, features = ["read", "raster", "write"] }
 
 # the profile of the executable of finder-rs (CI: cargo build --profile dist -p finder-rs)
 [profile.dist]
@@ -20,11 +20,14 @@ opt-level = "s"
 
 # craft-pdf README: consumers patch the hayro trees with the same rev.
 [patch.crates-io]
-hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "a9949872bd91ecf6bcec4e86339e3f50ad007fb9" }
-hayro-interpret = { git = "https://github.com/storytold/craft-libs", rev = "a9949872bd91ecf6bcec4e86339e3f50ad007fb9" }
-hayro = { git = "https://github.com/storytold/craft-libs", rev = "a9949872bd91ecf6bcec4e86339e3f50ad007fb9" }
-hayro-jbig2 = { git = "https://github.com/storytold/craft-libs", rev = "a9949872bd91ecf6bcec4e86339e3f50ad007fb9" }
+hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "aea7aebc8199a695013224dba3f71f5ca8d9734c" }
+hayro-interpret = { git = "https://github.com/storytold/craft-libs", rev = "aea7aebc8199a695013224dba3f71f5ca8d9734c" }
+hayro = { git = "https://github.com/storytold/craft-libs", rev = "aea7aebc8199a695013224dba3f71f5ca8d9734c" }
+hayro-jbig2 = { git = "https://github.com/storytold/craft-libs", rev = "aea7aebc8199a695013224dba3f71f5ca8d9734c" }
 # the writer of craft-pdf (`write`) draws with krilla, patched in the same repository
-krilla = { git = "https://github.com/storytold/craft-libs", rev = "a9949872bd91ecf6bcec4e86339e3f50ad007fb9" }
+krilla = { git = "https://github.com/storytold/craft-libs", rev = "aea7aebc8199a695013224dba3f71f5ca8d9734c" }
+# the patched hayro draws with the patched vello (same repository)
+vello_cpu = { git = "https://github.com/storytold/craft-libs", rev = "aea7aebc8199a695013224dba3f71f5ca8d9734c" }
+vello_common = { git = "https://github.com/storytold/craft-libs", rev = "aea7aebc8199a695013224dba3f71f5ca8d9734c" }
 # egui_ltreeview has no release for egui 0.38 yet (upstream main is on 0.37): local copy of 0.10.0 moved to 0.38
 egui_ltreeview = { path = "vendor/egui_ltreeview" }
