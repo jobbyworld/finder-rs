@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Settings window: the background has a Source (System / Manual).** In the Background zone two buttons choose the source. *System*: the materials of the platform as buttons (Mica, Tabbed, Acrylic, Blur on Windows; Glass, Vibrancy on macOS; those of the other system are shown disabled with a tip), then the veil and the effects. *Manual*: a picture (typed, or the selected file) and a veil with the effects (opacity, blur, luminance, contrast, saturation); switching to it gives the veil an opaque base color when it was clear. Then the rounding of the window, the shadow and the outline.
+
 - **Settings window: the fields can be edited again.** The cards of a page share one state of the property set; each had its own key, so at every frame each card cleared what was being typed and the state of the color pickers of the others (the picture path, the tint and the colors could not be edited). All the cards use one key now.
 
 - **Windows: the system backdrop can be changed again, and the window shadow setting works.** `apply_backdrop` takes the previous effect away before applying a new one on Windows too (the acrylic stayed when Mica or Tabbed was chosen), and `set_window_shadow` is implemented on Windows (a one pixel frame extended into the window, as winit does) instead of failing with "not supported". The Background zone of the Appearance page no longer shows the transparency of the boxes.

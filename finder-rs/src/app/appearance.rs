@@ -405,7 +405,8 @@ impl FinderApp {
             p.description = description.to_owned();
             rows.push(p);
         };
-        if kind == "image" {
+        // the picture can be typed for an image, and when there is no background yet (Manual source)
+        if kind == "image" || kind == "none" {
             let path = match &shell.background {
                 finder_shell::shell::Background::Image(path) => path.clone(),
                 _ => String::new(),

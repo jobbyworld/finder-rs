@@ -50,11 +50,8 @@ impl Zone {
     /// The rows (ids of `appearance_rows`) of the zone in a disposition
     fn rows(self, d: Disposition) -> &'static [&'static str] {
         match (self, d) {
-            (Zone::Window, _) => &[
-                "shell.background", "shell.image", "shell.pick", "shell.effect.tint", "shell.effect.opacity", "shell.effect.blur",
-                "shell.effect.luminance", "shell.effect.contrast", "shell.effect.saturation",
-                "window.round", "shell.window_shadow", "box.outline_shown", "box.outline_width", "box.outline_color",
-            ],
+            // drawn by `window_zone`
+            (Zone::Window, _) => &[],
             (Zone::Frame, _) | (Zone::Side, Disposition::Split) => &["sheet.sidebar"],
             (Zone::Content, _) | (Zone::Body, _) => &["sheet.dock", "dock.round"],
             (Zone::Side, _) => &["sheet.sidebar", "box.round"],
@@ -220,7 +217,11 @@ impl FinderApp {
             ui.label(RichText::new(made_of).small().weak());
         }
         ui.add_space(2.0);
-        self.settings_rows_by(ui, zone.rows(current));
+        if *zone == Zone::Window {
+            self.window_zone(ui);
+        } else {
+            self.settings_rows_by(ui, zone.rows(current));
+        }
 
         ui.add_space(14.0);
         ui.label(RichText::new("GÉNÉRAL").small().weak());
@@ -231,5 +232,66 @@ impl FinderApp {
         egui::CollapsingHeader::new("Tous les réglages d'apparence").id_salt("appearance-all").show(ui, |ui| {
             self.settings_rows(ui, "appearance", "");
         });
+    }
+
+    /// The settings of the background of the window: its source (a material of the system, or a manual one: a picture
+    /// and a veil), the effects, then the rounding, the shadow and the outline. The materials of another system are
+    /// shown and cannot be chosen
+    fn window_zone(&mut self, ui: &mut egui::Ui) {
+        use finder_notes::property_set::Change;
+        use finder_shell::shell::Background;
+        let dark = ui.visuals().dark_mode;
+        let background = finder_shell::shell::effective(dark).background;
+        let wants_image = self.looks[dark as usize].image_wanted;
+        let system = matches!(background, Background::Backdrop(_)) && !wants_image;
+        let choose = |app: &mut Self, ui: &egui::Ui, value: &str| app.apply_appearance(ui, dark, Change::Choose { id: "shell.background".into(), ids: vec![value.to_owned()] });
+        let os = if cfg!(target_os = "windows") { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "" };
+        let materials: Vec<(&str, &str, &str)> = super::WINDOWS_BACKDROP_MODES
+            .iter()
+            .map(|(name, label)| (*name, *label, "windows"))
+            .chain(super::MACOS_BACKDROP_MODES.iter().map(|(name, label)| (*name, *label, "macos")))
+            .collect();
+
+        ui.label(RichText::new("Source").small().weak());
+        ui.horizontal(|ui| {
+            if ui.add(egui::Button::selectable(system, "Système")).clicked() && !system {
+                if let Some((name, _, _)) = materials.iter().find(|(_, _, of)| *of == os) {
+                    choose(self, ui, name);
+                }
+            }
+            if ui.add(egui::Button::selectable(!system, "Manuel")).clicked() && system {
+                choose(self, ui, "image");
+                // without a picture or a veil the window would show the desktop: a base color to start from
+                if finder_shell::shell::effective(dark).tint.is_none_or(|c| c.a() == 0) {
+                    let base = if dark { "#202124ff" } else { "#f2f2f4ff" };
+                    self.apply_appearance(ui, dark, Change::Set { id: "shell.effect.tint".into(), value: base.into() });
+                }
+            }
+        });
+        ui.add_space(6.0);
+        let effects: &[&str] = if system {
+            ui.label(RichText::new("Matériau").small().weak());
+            ui.horizontal_wrapped(|ui| {
+                for (name, label, of) in &materials {
+                    let usable = *of == os;
+                    let on = matches!(&background, Background::Backdrop(current) if current == name);
+                    let button = ui.add_enabled(usable, egui::Button::selectable(on, *label));
+                    let button = if usable { button } else { button.on_disabled_hover_text(format!("Indisponible : nécessite {}", if *of == "windows" { "Windows" } else { "macOS" })) };
+                    if button.clicked() && !on {
+                        choose(self, ui, name);
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            &["shell.effect.tint", "shell.effect.opacity", "shell.effect.blur", "shell.effect.contrast", "shell.effect.saturation"]
+        } else {
+            &[
+                "shell.image", "shell.pick", "shell.effect.tint", "shell.effect.opacity", "shell.effect.blur", "shell.effect.luminance",
+                "shell.effect.contrast", "shell.effect.saturation",
+            ]
+        };
+        self.settings_rows_by(ui, effects);
+        ui.add_space(10.0);
+        self.settings_rows_by(ui, &["window.round", "shell.window_shadow", "box.outline_shown", "box.outline_width", "box.outline_color"]);
     }
 }
