@@ -181,7 +181,7 @@ impl FinderApp {
                 ui.label(RichText::new(section.to_uppercase()).small().weak());
                 ui.add_space(2.0);
             }
-            changes.extend(self.settings_card(ui, &group, &format!("{page}-{query}"), dark));
+            changes.extend(self.settings_card(ui, &group, dark));
         }
         for change in changes {
             self.apply_appearance(ui, dark, change);
@@ -189,10 +189,12 @@ impl FinderApp {
     }
 
     /// The rows given, in one card (the changes are returned, not applied)
-    fn settings_card(&mut self, ui: &mut egui::Ui, rows: &[finder_notes::property_set::Property], key: &str, dark: bool) -> Vec<finder_notes::property_set::Change> {
+    fn settings_card(&mut self, ui: &mut egui::Ui, rows: &[finder_notes::property_set::Property], dark: bool) -> Vec<finder_notes::property_set::Change> {
         use finder_notes::property_set::{property_set, PropertySetOptions};
         let mut options = PropertySetOptions::new(egui::Id::unique("settings-set"));
-        options.key = format!("{key}-{}", if dark { "dark" } else { "light" });
+        // one key for every card of the page: they share one state, and a key that changed from one card to the next would
+        // clear at each frame what is being typed and the color pickers
+        options.key = if dark { "dark" } else { "light" }.to_owned();
         options.toolbar = false;
         options.description = false;
         options.empty_text = "Aucun réglage".to_owned();
@@ -215,7 +217,7 @@ impl FinderApp {
 
     /// The rows with these ids, in this order, in one card (a zone of the Appearance page). The color of a zone and the
     /// tint of the background are named "Voile" there
-    pub(crate) fn settings_rows_by(&mut self, ui: &mut egui::Ui, ids: &[&str], key: &str) {
+    pub(crate) fn settings_rows_by(&mut self, ui: &mut egui::Ui, ids: &[&str]) {
         let style = ui.style().clone();
         let dark = ui.visuals().dark_mode;
         let all = self.appearance_rows(dark, &style);
@@ -225,7 +227,7 @@ impl FinderApp {
                 r.name = "Voile".to_owned();
             }
         }
-        let changes = self.settings_card(ui, &rows, key, dark);
+        let changes = self.settings_card(ui, &rows, dark);
         for change in changes {
             self.apply_appearance(ui, dark, change);
         }

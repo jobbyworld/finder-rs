@@ -220,12 +220,12 @@ impl FinderApp {
             ui.label(RichText::new(made_of).small().weak());
         }
         ui.add_space(2.0);
-        self.settings_rows_by(ui, zone.rows(current), &format!("zone-{zone:?}"));
+        self.settings_rows_by(ui, zone.rows(current));
 
         ui.add_space(14.0);
         ui.label(RichText::new("GÉNÉRAL").small().weak());
         ui.add_space(2.0);
-        self.settings_rows_by(ui, &["accent"], "accent");
+        self.settings_rows_by(ui, &["accent"]);
 
         ui.add_space(10.0);
         egui::CollapsingHeader::new("Tous les réglages d'apparence").id_salt("appearance-all").show(ui, |ui| {

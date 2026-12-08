@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Settings window: the fields can be edited again.** The cards of a page share one state of the property set; each had its own key, so at every frame each card cleared what was being typed and the state of the color pickers of the others (the picture path, the tint and the colors could not be edited). All the cards use one key now.
+
 - **Windows: the system backdrop can be changed again, and the window shadow setting works.** `apply_backdrop` takes the previous effect away before applying a new one on Windows too (the acrylic stayed when Mica or Tabbed was chosen), and `set_window_shadow` is implemented on Windows (a one pixel frame extended into the window, as winit does) instead of failing with "not supported". The Background zone of the Appearance page no longer shows the transparency of the boxes.
 
 - **Settings window: no second scroll bar.** The cards of the settings no longer have a scroll area of their own (`PropertySetOptions::inline`): their height was estimated from the rows and, a little short, the card showed an elevator inside the one of the page.
