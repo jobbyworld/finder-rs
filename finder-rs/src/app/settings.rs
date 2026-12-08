@@ -1,7 +1,6 @@
 //! The settings window: a window of the system of its own (a viewport of egui) that can be moved to another screen.
 //! A page is a function of `FinderApp`; the sidebar lists the pages by theme and a search box filters them.
-//! Step 1: the shell of the window. The page Apparence still shows the former panel of the appearance, the other
-//! pages are empty until their settings move here.
+//! Step 2: the rows of the former panel of the appearance and the settings of the icon view are spread over the pages.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -147,11 +146,56 @@ impl FinderApp {
         let label = GROUPS.iter().flat_map(|(_, pages)| pages.iter()).find(|p| p.id == id).map_or("", |p| p.label);
         ui.heading(label);
         ui.add_space(8.0);
-        match id {
-            // the former panel, until the page is rebuilt
-            "appearance" => self.appearance_menu(ui),
-            _ => {
-                ui.label(RichText::new("Les réglages de cette page arrivent bientôt.").weak());
+        egui::ScrollArea::vertical().id_salt(("settings-page", id)).auto_shrink([false, false]).show(ui, |ui| {
+            match id {
+                "debug" => {
+                    ui.label(RichText::new("Le journal se règle au lancement : --debug, --log FICHIER ou FINDER_DEBUG=1.").weak());
+                }
+                _ => self.settings_rows(ui, id),
+            }
+            if id == "files" {
+                self.icon_view_settings(ui);
+            }
+        });
+    }
+
+    /// The settings of the icon view (they were in a popup of the bottom band): what is drawn in place of the icons
+    /// (the icon of the system, or the thumbnail of a picture, an SVG or a PDF), the kinds shown (several can be
+    /// checked) and the grouping. The size of the icons is a row of the page. The `.vues` that show icons follow the
+    /// choice of the thumbnails
+    fn icon_view_settings(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(12.0);
+        ui.label(RichText::new("Vue en icônes").strong());
+        ui.add_space(4.0);
+        ui.label(RichText::new("Afficher").small().weak());
+        if ui.radio(!self.icon_thumbnails, "Les icônes").clicked() {
+            self.icon_thumbnails = false;
+        }
+        if ui.radio(self.icon_thumbnails, "Les miniatures (images, SVG, PDF)").clicked() {
+            self.icon_thumbnails = true;
+        }
+        ui.add_space(6.0);
+        ui.label(RichText::new("Filtrer par type").small().weak());
+        ui.horizontal_wrapped(|ui| {
+            if ui.selectable_label(self.icon_filter.is_empty(), "Tout").clicked() {
+                self.icon_filter.clear();
+            }
+            for (kind, _, label) in finder_files::kinds::KINDS {
+                let on = self.icon_filter.contains(&kind);
+                if ui.selectable_label(on, label).clicked() {
+                    if on {
+                        self.icon_filter.retain(|k| *k != kind);
+                    } else {
+                        self.icon_filter.push(kind);
+                    }
+                }
+            }
+        });
+        ui.add_space(6.0);
+        ui.label(RichText::new("Grouper par").small().weak());
+        for (group, label) in [(finder_files::kinds::GroupBy::None, "Aucun"), (finder_files::kinds::GroupBy::Kind, "Type"), (finder_files::kinds::GroupBy::Modified, "Date de modification")] {
+            if ui.radio(self.icon_group == group, label).clicked() {
+                self.icon_group = group;
             }
         }
     }

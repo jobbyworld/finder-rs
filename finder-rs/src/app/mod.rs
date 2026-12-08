@@ -345,8 +345,6 @@ pub struct FinderApp {
     /// the icon view shows one kind of item only (None: all), and groups its items
     pub icon_filter: Vec<finder_files::kinds::Kind>,
     pub icon_group: finder_files::kinds::GroupBy,
-    /// the settings menu of the icon view is open (it stays open until the pointer leaves it or its cross is clicked)
-    pub icon_menu_open: bool,
     pub column_widths: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f32>>,
     pub meta_columns: Vec<i64>,
     pub meta_seen: Vec<i64>,
@@ -702,7 +700,6 @@ impl FinderApp {
             icon_view_size: saved.icon_view_size.filter(|v| v.is_finite()).map(|v| v.clamp(16.0, 256.0)),
             icon_thumbnails: saved.icon_thumbnails,
             icon_filter: saved.icon_filter.split(',').filter_map(finder_files::kinds::Kind::from_key).collect(),
-            icon_menu_open: false,
             icon_group: finder_files::kinds::GroupBy::from_key(&saved.icon_group),
             column_widths: saved.column_widths.clone(),
             meta_columns: saved.meta_columns.clone(),

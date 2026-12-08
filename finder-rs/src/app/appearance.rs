@@ -136,31 +136,25 @@ impl FinderApp {
         }
     }
 
-    /// The page Appearance of the settings window: a property set with a group for each subject (the accent, the fonts, then for
-    /// the theme shown the background; light and dark are kept apart; the rest is the style sheet). A
-    /// property is added to the panel by adding a row to `appearance_rows` and its change to `apply_appearance`
-    pub fn appearance_menu(&mut self, ui: &mut egui::Ui) {
+    /// The rows of a page of the settings window: a property set of the rows that `settings_page_of` sends to the page.
+    /// A property is added to a page by adding a row to `appearance_rows` (and its change to `apply_appearance`)
+    pub fn settings_rows(&mut self, ui: &mut egui::Ui, page: &str) {
         use finder_notes::property_set::{property_set, PropertySetOptions};
-        // in a smaller text
-        let appearance_style = ui.style().clone();
-        finder_style::style::scale_text(ui, 0.85);
+        let style = ui.style().clone();
         let dark = ui.visuals().dark_mode;
-        let rows = self.appearance_rows(dark, &appearance_style);
-        let mut options = PropertySetOptions::new(egui::Id::unique("appearance-set"));
-        options.key = if dark { "dark" } else { "light" }.to_owned();
+        let rows: Vec<_> = self.appearance_rows(dark, &style).into_iter().filter(|r| settings_page_of(&r.id) == page).collect();
+        let mut options = PropertySetOptions::new(egui::Id::unique("settings-set"));
+        options.key = format!("{page}-{}", if dark { "dark" } else { "light" });
+        options.toolbar = false;
         options.description = false;
         options.default_group = "Général".to_owned();
-        options.grouped_label = "Par groupe".to_owned();
-        options.alphabetical_label = "A–Z".to_owned();
-        options.filter_hint = "Filtrer".to_owned();
-        options.empty_text = "Aucune propriété".to_owned();
+        options.empty_text = "Aucun réglage".to_owned();
         options.row_height = 28.0;
-        let mut changes = Vec::new();
-        // as tall as the window allows (the title of the popup and the margins taken off)
-        let height = (ui.ctx().content_rect().height() - 120.0).max(200.0);
-        egui::ScrollArea::vertical().id_salt("appearance-scroll").min_scrolled_height(height).max_height(height).auto_shrink([false, false]).show(ui, |ui| {
-            changes = property_set(ui, &mut self.appearance_set, &rows, &options);
-        });
+        // the groups only where there are several subjects
+        options.flat = page != "appearance";
+        options.fit = true;
+        options.max_height = 100_000.0;
+        let changes = property_set(ui, &mut self.appearance_set, &rows, &options);
         for change in changes {
             self.apply_appearance(ui, dark, change);
         }
@@ -769,5 +763,19 @@ impl FinderApp {
                 let _ = finder_shell::window::set_window_filter(native, filter.0, filter.1, filter.2);
             }
         }
+    }
+}
+
+/// The page of the settings window that holds a row of `appearance_rows`
+fn settings_page_of(id: &str) -> &'static str {
+    match id {
+        "blue" | "dock.tabs" => "general",
+        "sheet" | "sheet.watch" => "sheet",
+        _ if id.starts_with("save.") => "sheet",
+        _ if id.starts_with("font.") => "fonts",
+        _ if id.starts_with("files.") => "files",
+        _ if id.starts_with("notes.") => "notes",
+        _ if id.starts_with("terminal.") => "terminal",
+        _ => "appearance",
     }
 }

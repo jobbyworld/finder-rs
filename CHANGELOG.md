@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Settings window (step 2).** The rows of the former Appearance panel are spread over the pages of the settings window (General, Appearance, Fonts, Files and icon view, Notes, Terminal, Style sheet), and the settings of the icon view (thumbnails, filter by kind, grouping) are on the page Files. The sliders button of the bottom band and its popup are gone.
+
 - **Settings window (step 1).** "Réglages…" (Ctrl/Cmd+,, in the palette and the pane) opens a window of the system of its own (a viewport: it can be moved to another screen, one instance only) with a sidebar of pages by theme and a search box. The gear of the Appearance panel is gone from the theme control (it keeps Light / Dark / System); the page Appearance shows the former panel until it is rebuilt, the other pages are empty for now. Plan: `docs/plan-settings-window.md`.
 
 - **Action "Ouvrir avec le terminal système".** Opens a new window of the terminal of the system in the selected folder (the folder of the selected file, or the current folder): Windows Terminal (`wt`, default profile) on Windows, PowerShell if it is missing, Terminal on macOS, the first terminal found elsewhere. In the pane, the context menu and the palette.
