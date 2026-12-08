@@ -3,6 +3,76 @@
 Branche : `feat/settings-window`. Maquette interactive : [mockups/settings-window.html](mockups/settings-window.html)
 (à ouvrir dans un navigateur : navigation, recherche, 3 dispositions, 2 arrondis, fond manuel/système).
 
+## État d'avancement (fin de la session 1)
+
+Branche `feat/settings-window` (locale au moment de l'écriture). Tout compile sans avertissement, avec et sans
+features ; `cargo test -p finder-rs -p finder-shell` est vert. **Aucune des étapes 4 à 6 n'a été vue à l'écran par
+Claude** (pas de capture possible dans la session) : tout le rendu reste à valider à l'œil.
+
+| Étape | État | Où |
+|---|---|---|
+| 1. Fenêtre indépendante (viewport), recherche, action `Réglages…` (`Ctrl/Cmd+,`), engrenage en bas à droite | fait | `finder-rs/src/app/settings.rs` |
+| 2. Réglages répartis en pages, popup de la vue en icônes supprimée | fait | `appearance.rs` (`settings_page_of`) |
+| 3. Recherche sur tous les réglages, une carte par groupe | fait | `appearance.rs` (`settings_rows`, `settings_card`) |
+| 4. Les 3 dispositions (unifié, découpé, disjoint) | fait, **à valider visuellement** | `crates/finder-shell/src/layout.rs` (`Disposition`, `Resolved::flat`) |
+| Page Apparence : 3 pictogrammes, schéma cliquable des zones, réglages par zone | fait, à valider | `finder-rs/src/app/zones.rs` |
+| 5. Deux arrondis | **partiel** : préréglages Sans/Petit/Moyen/Grand (0/6/12/20) pour la fenêtre, le dock + onglets, les boîtes | `appearance.rs` (`ROUND_PRESETS`, `window.round`, `dock.round`, `box.round`) |
+| 6. Fond : source Système / Manuel | fait, **non vérifié** ; matériaux de l'autre OS grisés | `zones.rs` (`window_zone`) |
+| 7. Nettoyage | à faire | voir ci-dessous |
+
+### Reste à faire
+
+1. **Valider à l'écran** les trois dispositions (unifié : cadre translucide + contenu opaque ; découpé : barre latérale
+   translucide + corps opaque joint, coins carrés aux jonctions ; disjoint : comme avant) et les couleurs par zone.
+2. **Arrondis (étape 5)** : les deux jetons de feuille `shell.rounding.window` / `shell.rounding.inner` ne sont pas
+   créés. Aujourd'hui `window.round` est gardé dans `Saved.window_rounding` (process global
+   `layout::set_window_rounding`) et les boîtes d'un coin de fenêtre sont arrondies au moins autant ; ça ne change pas
+   les coins arrondis de Windows 11. Les anciennes lignes (`box.rounding`, `dock.rounding`, `dock.tab_radius`) restent
+   dans « Tous les réglages d'apparence ». Décider : fusionner en deux jetons avec repli sur les anciens, ou garder
+   les préréglages.
+3. **Fond (étape 6)** : vérifier sur Windows le passage Système → Manuel (l'effet précédent est effacé par
+   `clear_backdrop`, qui n'était fait que sur macOS) et l'ombre de la fenêtre (`set_window_shadow` Windows =
+   `DwmExtendFrameIntoClientArea` d'1 px, comme winit ; jamais testé). macOS et Linux non lancés.
+4. **Liste déroulante (`Kind::Choice`) dans la fenêtre de réglages** : l'utilisateur n'a pas pu changer le mode de
+   fond avec elle ; cause non trouvée (remplacée par des boutons pour le fond). À vérifier pour les autres choix
+   (police, feuille de style, grouper par, filtrer par type…). Un défaut de l'étape 3 a été corrigé : les cartes
+   partageaient un état `property_set` avec des clés différentes qui vidaient les champs à chaque frame (une seule
+   clé maintenant).
+5. **Nettoyage (étape 7)** : mettre à jour `docs/architecture.md` et `README.md` (fenêtre de réglages, dispositions,
+   `FINDER_DISPOSITION`, `FINDER_APPEARANCE` qui ouvre la fenêtre de réglages), retirer `appearance_menu` s'il reste
+   du code mort, relire `CHANGELOG.md` (une ligne par changement est déjà écrite), fusionner les lignes
+   « Settings window » en une.
+6. **Recherche** : la barre latérale ne grise pas les pages sans résultat (éviter de recalculer `appearance_rows`
+   à chaque frame, qui lit les polices installées) ; envisager un cache.
+7. **Maquette vs réalité** : la maquette montrait des cartes pour la disposition ; c'est fait avec des pictogrammes
+   peints. Le « Voile » d'une zone est la couleur avec transparence du jeton `layout.<région>.sheet`.
+8. Les fenêtres secondaires de l'application partagent la même fenêtre de réglages (une seule, ouverte depuis la
+   première fenêtre) ; les changements s'appliquent à la première fenêtre.
+
+### Pour reprendre
+
+```bash
+git checkout feat/settings-window
+cargo run -p finder-rs                       # Ctrl+, ou l'engrenage en bas à droite
+FINDER_APPEARANCE=1 cargo run -p finder-rs   # ouvre la fenêtre de réglages toute seule
+FINDER_DISPOSITION=split cargo run -p finder-rs   # force unified | split | disjoint (contrôles du rendu)
+cargo test -p finder-rs -p finder-shell
+cargo check -p finder-rs --all-targets --no-default-features   # et --features terminal
+```
+
+Un test échoue déjà sans ces changements : `finder-notes` `note_view::tests::links_are_clickable_in_the_real_layout`.
+Fichiers à l'utilisateur non commités au moment de l'écriture : `assets/style_sheets/ocean.json`, `shellext/Cargo.lock`,
+`docs/prompt-context-menu-editor.md` (ne pas les inclure par `git commit -a`).
+
+### Carte du code
+
+- `finder-rs/src/app/settings.rs` : la fenêtre (viewport `show_viewport_immediate`, une instance), barre latérale, recherche, pages.
+- `finder-rs/src/app/zones.rs` : page Apparence (pictogrammes, schéma, `window_zone`).
+- `finder-rs/src/app/appearance.rs` : `appearance_rows` (le registre de tous les réglages), `apply_appearance`, `settings_rows`, `settings_rows_by`, `ROUND_PRESETS`.
+- `crates/finder-shell/src/layout.rs` : `Disposition`, `set_disposition`, `set_window_rounding`, les surcharges dans `resolve`, `margins`, `box_corners`.
+- `crates/finder-shell/src/window.rs` : `apply_backdrop` (efface l'ancien effet sur Windows), `set_window_shadow` (macOS et Windows).
+- `crates/finder-notes/src/property_set.rs` : option `inline` (pas de zone de défilement propre).
+
 ## Objectifs
 
 1. Une vraie fenêtre OS (viewport egui), déplaçable sur un autre écran, qui regroupe **tous** les réglages :
