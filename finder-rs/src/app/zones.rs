@@ -52,7 +52,7 @@ impl Zone {
         match (self, d) {
             (Zone::Window, _) => &[
                 "shell.background", "shell.image", "shell.pick", "shell.effect.tint", "shell.effect.opacity", "shell.effect.blur",
-                "shell.effect.luminance", "shell.effect.contrast", "shell.effect.saturation", "shell.effect.transparency",
+                "shell.effect.luminance", "shell.effect.contrast", "shell.effect.saturation",
                 "window.round", "shell.window_shadow", "box.outline_shown", "box.outline_width", "box.outline_color",
             ],
             (Zone::Frame, _) | (Zone::Side, Disposition::Split) => &["sheet.sidebar"],

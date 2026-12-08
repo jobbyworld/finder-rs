@@ -31,6 +31,9 @@ pub fn apply_backdrop(
     }
     #[cfg(target_os = "macos")]
     let window = &host;
+    // Windows: an effect applied over another does not replace it (the acrylic stays when mica is asked for)
+    #[cfg(target_os = "windows")]
+    clear_backdrop(window)?;
 
     let result = match name {
         "mica" => apply_mica(window, dark),
@@ -588,7 +591,29 @@ pub fn set_window_shadow(window: &impl raw_window_handle::HasWindowHandle, shown
     Ok(())
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Windows: the shadow of a window without a title bar of the system comes from a frame of one pixel that the
+/// compositor extends into the window (what winit does for `set_undecorated_shadow`); with none, no shadow
+#[cfg(target_os = "windows")]
+pub fn set_window_shadow(window: &impl raw_window_handle::HasWindowHandle, shown: bool) -> Result<(), String> {
+    use windows_sys::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
+    use windows_sys::Win32::UI::Controls::MARGINS;
+
+    let raw_window_handle::RawWindowHandle::Win32(handle) =
+        window.window_handle().map_err(|e| e.to_string())?.as_raw()
+    else {
+        return Err("not a win32 window".to_string());
+    };
+    let edge = i32::from(shown);
+    let margins = MARGINS { cxLeftWidth: edge, cxRightWidth: edge, cyTopHeight: edge, cyBottomHeight: edge };
+    let result = unsafe { DwmExtendFrameIntoClientArea(handle.hwnd.get() as _, &margins) };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(format!("DwmExtendFrameIntoClientArea failed with {:#x}", result))
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn set_window_shadow(_window: &impl raw_window_handle::HasWindowHandle, _shown: bool) -> Result<(), String> {
     Err("not supported on this platform".to_string())
 }

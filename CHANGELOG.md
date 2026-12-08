@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Windows: the system backdrop can be changed again, and the window shadow setting works.** `apply_backdrop` takes the previous effect away before applying a new one on Windows too (the acrylic stayed when Mica or Tabbed was chosen), and `set_window_shadow` is implemented on Windows (a one pixel frame extended into the window, as winit does) instead of failing with "not supported". The Background zone of the Appearance page no longer shows the transparency of the boxes.
+
 - **Settings window: no second scroll bar.** The cards of the settings no longer have a scroll area of their own (`PropertySetOptions::inline`): their height was estimated from the rows and, a little short, the card showed an elevator inside the one of the page.
 
 - **Settings window: the Appearance page by zones.** The disposition is chosen with three pictograms (Unified, Split, Disjoint); under them a diagram of the zones of the disposition, where a click on a zone shows its settings: the background of the window (material of the system, picture, veil, blur, luminance..., rounding of the window, shadow, outline), the veil of a group of zones (Unified: the frame = sidebar + bars, and the content; Split: the sidebar, and the body = top bar + content + bottom bar; Disjoint: each zone) and the rounding (None / Small / Medium / Large) of the dock and its tabs. The rounding of the window is kept (`finder_shell::layout::set_window_rounding`): the boxes at a corner of the window are rounded at least like it. In Split the corners of the body follow the rounding of the dock. The other appearance settings stay under "Tous les réglages d'apparence".
