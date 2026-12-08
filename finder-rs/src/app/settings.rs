@@ -51,13 +51,11 @@ pub struct Settings {
     pub open: bool,
     page: &'static str,
     query: String,
-    /// the zone of the Appearance page whose settings are shown
-    zone: super::zones::Zone,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { open: false, page: "appearance", query: String::new(), zone: Default::default() }
+        Self { open: false, page: "appearance", query: String::new() }
     }
 }
 
@@ -83,6 +81,10 @@ impl FinderApp {
         }
         let builder = egui::ViewportBuilder::default()
             .with_title("Réglages")
+            // the title bar is transparent: the content goes under it (the title and the buttons stay)
+            .with_fullsize_content_view(true)
+            .with_titlebar_shown(true)
+            .with_title_shown(false)
             .with_inner_size([900.0, 620.0])
             .with_min_inner_size([620.0, 400.0]);
         let mut state = std::mem::take(&mut self.settings);
@@ -98,7 +100,8 @@ impl FinderApp {
     fn settings_ui(&mut self, ui: &mut egui::Ui, state: &mut Settings) {
         let searching = !state.query.trim().is_empty();
         egui::Panel::left("settings-sidebar").exact_size(WIDTH_SIDEBAR).resizable(false).show(ui, |ui| {
-            ui.add_space(6.0);
+            // room for the window buttons, which are over the content
+            ui.add_space(if cfg!(target_os = "macos") { 30.0 } else { 6.0 });
             let search = egui::TextEdit::singleline(&mut state.query).hint_text("Rechercher un réglage").desired_width(f32::INFINITY);
             ui.add(search);
             ui.add_space(6.0);
@@ -123,13 +126,14 @@ impl FinderApp {
                 ui.add_space(4.0);
                 egui::ScrollArea::vertical().id_salt("settings-results").auto_shrink([false, false]).show(ui, |ui| self.settings_rows(ui, "", &query));
             } else {
-                self.settings_page(ui, state.page, &mut state.zone);
+                self.settings_page(ui, state.page);
             }
         });
     }
 
-    fn settings_page(&mut self, ui: &mut egui::Ui, id: &str, zone: &mut super::zones::Zone) {
+    fn settings_page(&mut self, ui: &mut egui::Ui, id: &str) {
         let label = GROUPS.iter().flat_map(|(_, pages)| pages.iter()).find(|p| p.id == id).map_or("", |p| p.label);
+        ui.add_space(if cfg!(target_os = "macos") { 12.0 } else { 0.0 });
         ui.heading(label);
         ui.add_space(8.0);
         egui::ScrollArea::vertical().id_salt(("settings-page", id)).auto_shrink([false, false]).show(ui, |ui| {
@@ -137,7 +141,7 @@ impl FinderApp {
                 "debug" => {
                     ui.label(RichText::new("Le journal se règle au lancement : --debug, --log FICHIER ou FINDER_DEBUG=1.").weak());
                 }
-                "appearance" => self.appearance_page(ui, zone),
+                "appearance" => self.appearance_page(ui),
                 _ => self.settings_rows(ui, id, ""),
             }
         });

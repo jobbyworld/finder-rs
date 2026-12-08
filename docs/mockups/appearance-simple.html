@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apparence — maquette simple</title>
+<style>
+  :root { --bg:#1b1d22; --panel:#262930; --line:#3a3e48; --text:#e6e8ee; --weak:#9aa0ad; --accent:#4278de; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.4 -apple-system, "Segoe UI", sans-serif; display:flex; gap:24px; padding:24px; flex-wrap:wrap; }
+  h1 { font-size:15px; margin:0 0 4px; }
+  p.note { margin:0 0 16px; color:var(--weak); max-width:560px; }
+
+  /* the window drawn */
+  .stage { flex:1 1 560px; max-width:760px; }
+  #win { height:420px; border-radius:14px; overflow:hidden; display:grid; position:relative;
+         grid-template-columns:170px 1fr 170px; grid-template-rows:56px 1fr 40px;
+         grid-template-areas:"side top top" "side dock right" "side bottom bottom"; }
+  .slot { display:flex; min-width:0; min-height:0; cursor:pointer; }
+  .slot > .box { flex:1; display:flex; align-items:center; justify-content:center; color:#fff; font-size:12px; text-shadow:0 1px 2px #0008; position:relative; outline:2px solid transparent; outline-offset:-2px; }
+  /* hover: the zone of the block (its box and the space around it) is colored to tell it from the others */
+  .slot:hover { background:rgba(255,196,0,.45); }
+  .slot:hover > .box { outline-color:#ffc400; }
+  .slot:hover > .box::after { content:''; position:absolute; inset:0; border-radius:inherit; background:rgba(255,196,0,.4); pointer-events:none; }
+  .slot.on > .box { outline-color:#fff; }
+  .slot[data-b=side]  { grid-area:side; } .slot[data-b=top] { grid-area:top; }
+  .slot[data-b=dock]  { grid-area:dock; } .slot[data-b=right] { grid-area:right; }
+  .slot[data-b=bottom]{ grid-area:bottom; }
+  .tab { position:absolute; left:12px; top:0; height:22px; padding:0 12px; display:flex; align-items:center; font-size:11px; background:#ffffff26; }
+
+  /* the settings */
+  .panel { flex:0 0 330px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:2px 12px; margin-bottom:14px; }
+  .title { font-size:11px; letter-spacing:.06em; color:var(--weak); text-transform:uppercase; margin:0 0 4px 2px; }
+  .row { display:grid; grid-template-columns:1fr 150px 44px; gap:10px; align-items:center; padding:7px 0; border-top:1px solid var(--line); }
+  .row:first-child { border-top:0; }
+  .row.color { grid-template-columns:1fr auto; }
+  .row output { text-align:right; color:var(--weak); font-variant-numeric:tabular-nums; }
+  .sub { color:var(--weak); font-size:11px; margin:8px 0 0; }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  input[type=color] { width:44px; height:24px; border:1px solid var(--line); border-radius:6px; background:none; padding:0; }
+  .modes { display:flex; gap:10px; margin-top:14px; }
+  .mode { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px; color:var(--text); cursor:pointer; font:inherit; text-align:center; width:104px; }
+  .mode.on { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
+  .mode .pic { height:46px; display:grid; gap:2px; margin-bottom:6px; }
+  .mode .pic i { background:#8a90a0; opacity:.55; border-radius:2px; } .mode .pic i.d { opacity:.9; }
+  .locked { opacity:.45; pointer-events:none; }
+  .hint { color:var(--weak); font-size:12px; margin-top:6px; }
+</style>
+</head>
+<body>
+
+<div class="stage">
+  <h1>Apparence — les trois dispositions</h1>
+  <p class="note">Trois couleurs : le <b>fond</b>, les <b>barres</b> (barre latérale, barre d'outils, barre d'état) et les <b>docks</b>. Un seul espacement pour tous les blocs , un seul arrondi ; l'onglet suit l'arrondi de son dock. Cliquer un bloc pour le régler.</p>
+  <div id="win">
+    <div class="slot" data-b="side"><div class="box">Barre latérale</div></div>
+    <div class="slot" data-b="top"><div class="box">Barre d'outils</div></div>
+    <div class="slot" data-b="dock"><div class="box"><span class="tab">dossier</span>Dock</div></div>
+    <div class="slot" data-b="right"><div class="box"><span class="tab">Aperçu</span>Dock de droite</div></div>
+    <div class="slot" data-b="bottom"><div class="box">Barre d'état</div></div>
+  </div>
+  <div class="title" style="margin-top:16px">Disposition</div>
+  <div class="modes" id="modes">
+    <button class="mode" data-m="unified"><div class="pic" style="grid-template:'a b b' 8px 'a c d' 1fr 'a e e' 6px/12px 1fr 12px"><i style="grid-area:a"></i><i style="grid-area:b"></i><i class="d" style="grid-area:c"></i><i class="d" style="grid-area:d"></i><i style="grid-area:e"></i></div>Unifié</button>
+    <button class="mode" data-m="split"><div class="pic" style="grid-template:'a b c' 8px 'a d c' 1fr 'a e c' 6px/12px 1fr 12px"><i style="grid-area:a"></i><i class="d" style="grid-area:b"></i><i class="d" style="grid-area:d"></i><i class="d" style="grid-area:e"></i><i class="d" style="grid-area:c"></i></div>Découpé</button>
+    <button class="mode" data-m="separate"><div class="pic" style="grid-template:'a b b' 8px 'a c d' 1fr 'a e e' 6px/12px 1fr 12px"><i style="grid-area:a"></i><i style="grid-area:b"></i><i class="d" style="grid-area:c"></i><i class="d" style="grid-area:d"></i><i style="grid-area:e"></i></div>Séparé</button>
+  </div>
+  <p class="hint" id="modehint"></p>
+  <p class="hint">L'arrondi de la fenêtre n'est pas un réglage : c'est l'arrondi des blocs plus l'espace autour d'eux. Un bloc dans un angle a donc le même centre d'arrondi que la fenêtre.</p>
+</div>
+
+<div class="panel" id="panel"></div>
+
+<script>
+const state = {
+  window: { color:'#0d6efd' },
+  bars:   { color:'#101114' },
+  docks:  { color:'#1d1f25' },
+  splitSide: { color:'#101114' },
+  splitBody: { color:'#1d1f25' },
+  blocks: {
+    side:   { name:'Barre latérale',      group:'bars',  margin:8 },
+    top:    { name:'Barre d\'outils',     group:'bars',  margin:8 },
+    bottom: { name:'Barre d\'état',       group:'bars',  margin:8 },
+    dock:   { name:'Dock central',        group:'docks' },
+    right:  { name:'Dock de droite',      group:'docks' },
+  },
+  selected: 'dock',
+  mode: 'separate',
+  gap: 8,
+  edge: 8,
+  round: 12,
+  line: 1,
+  lineColor: '#6f7482',
+};
+// the window follows the blocks: its radius is the rounding of the blocks plus the space around them, so that a block
+// in a corner and the window have the same center
+// in the split and unified dispositions the blocks touch the edge of the window: no space around
+// in the separate disposition one spacing is both the space between blocks and around them
+const edgeOf = mode => mode === 'separate' ? state.gap : 0;
+// and the blocks are square, except in the corners of the window, which keeps the rounding
+const windowRadius = () => state.round + edgeOf(state.mode);
+
+const MODES = {
+  unified:  'Unifié : barre latérale = barre d\'outils = barre d\'état, une seule couleur pour ce cadre collé à la fenêtre et carré ; les docks ont leur couleur et sont des blocs à l\'intérieur.',
+  split:    'Découpé : deux couleurs seulement, la barre latérale d\'un côté et une autre pour tout le reste ; les blocs touchent le bord de la fenêtre et la barre latérale touche la barre d\'outils et la barre d\'état, mais un espace la sépare du dock central ; les autres blocs sont séparés par le même espace.',
+  separate: 'Séparé : chaque bloc a sa couleur de groupe, le même arrondi.',
+};
+const AREAS = {
+  unified:  '"side top top" "side dock right" "side bottom bottom"',
+  split:    '"side top top" "side dock right" "side bottom bottom"',
+  separate: '"side top top" "side dock right" "side bottom bottom"',
+};
+// the corners of the window each block touches
+const WINDOW_CORNERS = {
+  unified:  { side:['nw','sw'], top:['ne'], bottom:['se'] },
+  split:    { side:['nw','sw'], top:['ne'], bottom:['se'] },
+  separate: { side:['nw','sw'], top:['ne'], bottom:['se'] },
+};
+
+// what a block really is in a mode: its group, margin [top,right,bottom,left], corners, and whether its settings are locked
+function props(key) {
+  // two spaces, each the same everywhere: between two blocks (h + h = gap) and between a block and the window (edge)
+  const b = state.blocks[key], g = edgeOf(state.mode), h = state.gap / 2, mode = state.mode, rd = state.round, dockRound = state.round;
+  // [top, right, bottom, left] of each block: g on a side of the window, h on a side that faces another block
+  const EDGES = {
+    side:   [g, h, g, g], top: [g, g, h, h], dock: [h, h, h, h], right: [h, g, g, h], bottom: [h, g, g, h],
+  };
+  const SPLIT = {
+    side:   [g, 0, g, g], top: [g, g, h, 0], dock: [h, h, h, state.gap], right: [h, g, h, h], bottom: [h, g, g, 0],
+  };
+  let group = b.group, margin = (mode === 'split' ? SPLIT : EDGES)[key].slice(), round = { nw:rd, ne:rd, se:rd, sw:rd }, locked = false;
+  if (mode === 'unified') {
+    // the frame is the surface: the docks have the gap on every side
+    if (b.group === 'bars') { margin = [0, 0, 0, 0]; round = { nw:0, ne:0, se:0, sw:0 }; locked = true; }
+    else margin = [state.gap, state.gap, state.gap, state.gap];
+  }
+  if (mode === 'split') {
+    group = key === 'side' ? 'splitSide' : 'splitBody';
+    round = { nw:0, ne:0, se:0, sw:0 };
+    // the sidebar touches the toolbar, the docks and the status bar: square corners along that join
+    if (key === 'side') { round.ne = 0; round.se = 0; }
+    if (key === 'top' || key === 'dock' || key === 'bottom') { round.nw = 0; round.sw = 0; }
+  }
+  // concentric corners with the window
+  for (const c of (WINDOW_CORNERS[mode][key] || [])) {
+    const d = Math.max(margin[c[0] === 'n' ? 0 : 2], margin[c[1] === 'w' ? 3 : 1]);
+    if (d < windowRadius()) round[c] = windowRadius() - d;
+  }
+  return { group, margin, round, locked };
+}
+
+function draw() {
+  const win = document.getElementById('win');
+  // Unified: the frame is the surface the docks sit on, the color of the window is not seen
+  win.style.background = state.mode === 'unified' ? state.bars.color : state.window.color;
+  win.style.gridTemplateAreas = AREAS[state.mode];
+  win.style.borderRadius = windowRadius() + 'px';
+  // the toolbar and the status bar are as high as each other in every mode: the row is their height plus the space around them
+  const BAR = 40, vert = k => props(k).margin[0] + props(k).margin[2];
+  win.style.gridTemplateRows = `${BAR + vert('top')}px 1fr ${BAR + vert('bottom')}px`;
+  for (const slot of win.querySelectorAll('.slot')) {
+    const key = slot.dataset.b, p = props(key), box = slot.firstElementChild;
+    slot.style.padding = p.margin.map(v => v + 'px').join(' ');
+    box.style.background = state[p.group].color;
+    // the outline: drawn inside the box so it does not move anything; the sidebar and the two bars have none in Unified and Split
+    const w = (state.mode !== 'separate' && ['side', 'top', 'bottom'].includes(key)) ? 0 : state.line;
+    box.style.boxShadow = w ? `inset 0 0 0 ${w}px ${state.lineColor}` : 'none';
+    box.style.borderRadius = `${p.round.nw}px ${p.round.ne}px ${p.round.se}px ${p.round.sw}px`;
+    const tab = box.querySelector('.tab');
+    if (tab) tab.style.borderRadius = `${state.round}px ${state.round}px 0 0`;
+    slot.classList.toggle('on', key === state.selected);
+  }
+  for (const m of document.querySelectorAll('.mode')) m.classList.toggle('on', m.dataset.m === state.mode);
+  document.getElementById('modehint').textContent = MODES[state.mode];
+  panel();
+}
+
+function el(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
+
+function colorRow(label, obj, key = 'color') {
+  const r = el(`<div class="row color"><span>${label}</span><input type="color" value="${obj[key]}"></div>`);
+  r.querySelector('input').oninput = e => { obj[key] = e.target.value; draw(); };
+  return r;
+}
+function sliderRow(label, obj, key, max) {
+  const r = el(`<div class="row"><span>${label}</span><input type="range" min="0" max="${max}" value="${obj[key]}"><output>${obj[key]}</output></div>`);
+  r.querySelector('input').oninput = e => { obj[key] = +e.target.value; r.querySelector('output').textContent = obj[key]; draw(true); };
+  return r;
+}
+function card(title, rows, sub) {
+  const wrap = el('<div></div>');
+  wrap.append(el(`<div class="title">${title}</div>`));
+  const c = el('<div class="card"></div>');
+  rows.forEach(r => c.append(r));
+  wrap.append(c);
+  if (sub) wrap.append(el(`<p class="sub">${sub}</p>`));
+  return wrap;
+}
+
+let panelRoot = document.getElementById('panel');
+function panel() {
+  // keep the focus of a slider being dragged: rebuild only when the selection changes
+  const key = state.mode;
+  if (panelRoot.dataset.built === key) return;
+  panelRoot.dataset.built = key;
+  panelRoot.replaceChildren();
+  panelRoot.append(card('Fond de la fenêtre', [colorRow('Couleur', state.window)]));
+  if (state.mode === 'split') {
+    panelRoot.append(card('Barre latérale', [colorRow('Couleur', state.splitSide)]));
+    panelRoot.append(card('Le reste', [colorRow('Couleur', state.splitBody)], 'Barre d\'outils, dock central, dock de droite et barre d\'état : une seule couleur'));
+  } else if (state.mode === 'unified') {
+    panelRoot.append(card('Cadre', [colorRow('Couleur', state.bars)], 'Barre latérale = barre d\'outils = barre d\'état : une seule couleur'));
+    panelRoot.append(card('Docks', [colorRow('Couleur', state.docks)], 'Dock central et dock de droite'));
+  } else {
+    panelRoot.append(card('Barres', [colorRow('Couleur', state.bars)], 'Barre latérale, barre d\'outils et barre d\'état'));
+    panelRoot.append(card('Docks', [colorRow('Couleur', state.docks)], 'Dock central et dock de droite ; leurs onglets prennent l\'arrondi du dock'));
+  }
+  if (state.mode === 'separate') {
+    panelRoot.append(card('Espacement', [sliderRow('Entre les blocs et autour', state, 'gap', 40)], 'Un seul réglage : le même espace entre deux blocs et entre un bloc et la fenêtre ; 0 les colle'));
+  } else if (state.mode === 'unified') {
+    panelRoot.append(card('Espacement', [sliderRow('Entre le cadre et les docks', state, 'gap', 40)], 'Le cadre touche la fenêtre ; ce réglage est l\'espace autour des docks et entre eux'));
+  } else {
+    const edgeRow = sliderRow('Autour, au bord de la fenêtre', state, 'edge', 40);
+    edgeRow.classList.add('locked');
+    panelRoot.append(card('Espacement', [sliderRow('Entre deux blocs', state, 'gap', 40), edgeRow], 'Découpé : les blocs touchent la fenêtre, pas d\'espace autour'));
+  }
+  panelRoot.append(card('Arrondi', [sliderRow(state.mode === 'split' ? 'Fenêtre et onglets' : 'Tous les blocs et les onglets', state, 'round', 40)],
+    state.mode === 'unified' ? 'Le cadre (barre latérale et barres) reste carré ; les docks et leurs onglets sont arrondis' : state.mode === 'split' ? 'Découpé : les blocs sont carrés, sauf dans les angles de la fenêtre, qui reste arrondie ; ce réglage arrondit aussi les onglets' : 'Le même pour tous les blocs et les onglets ; la fenêtre le suit (arrondi + espace autour)'));
+  panelRoot.append(card('Contour', [sliderRow('Épaisseur', state, 'line', 6), colorRow('Couleur', state, 'lineColor')], state.mode !== 'separate' ? 'La même pour les docks ; la barre latérale, la barre d\'outils et la barre d\'état n\'ont pas de contour dans ce mode. 0 : pas de contour' : 'La même pour tous les blocs ; 0 : pas de contour'));
+}
+
+for (const slot of document.querySelectorAll('.slot')) {
+  slot.onclick = () => { state.selected = slot.dataset.b; draw(); };
+}
+for (const m of document.querySelectorAll('.mode')) m.onclick = () => { state.mode = m.dataset.m; draw(); };
+draw();
+</script>
+</body>
+</html>

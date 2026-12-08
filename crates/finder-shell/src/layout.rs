@@ -14,7 +14,7 @@ use std::sync::{LazyLock, Mutex};
 
 use egui::{Color32, Frame, Margin, Stroke};
 
-use crate::sheet::{default_outline, gap_margin, OutlineParts, SIDE_BOTTOM, SIDE_LEFT, SIDE_RIGHT, SIDE_TOP};
+use crate::sheet::{default_outline, OutlineParts, SIDE_BOTTOM, SIDE_LEFT, SIDE_RIGHT, SIDE_TOP};
 
 pub use crate::sheet::REGIONS;
 
@@ -220,14 +220,25 @@ pub fn resolve(region: &str, call: &Tokens) -> Resolved {
     tokens.margin = tokens.margin.or_else(|| crate::sheet::layout_margin(region, dark));
     tokens.gap = tokens.gap.or_else(|| crate::sheet::layout_spacing(region, dark, true));
     tokens.inner_margin = tokens.inner_margin.or_else(|| crate::sheet::layout_spacing(region, dark, false));
+    // one gap between all the boxes when the settings give it
+    if let Some(gap) = block_gap() {
+        tokens.gap = Some(gap);
+    }
+    // and one rounding for the sidebar and the bars, one for the docks
+    let chosen = if region == "dock" || region == "central" { dock_round() } else { block_round() };
+    if let Some(round) = chosen {
+        tokens.rounding = Some(round);
+    }
     // the disposition: what puts the boxes together (see [`Disposition`])
     let mut flat = 0u8;
     match disposition() {
-        Disposition::Disjoint => {}
+        // the space around a block is the gap between blocks and the space around them, whatever an old margin token says
+        Disposition::Disjoint => tokens.margin = None,
         Disposition::Unified => match region {
             "sidebar" | "topbar" | "bottombar" => {
                 tokens.rounding = Some(0.0);
                 tokens.margin = Some(Margin::ZERO);
+                tokens.inner_margin = Some(0.0);
                 tokens.outline.shown = Some(false);
                 if region != "sidebar" {
                     own_sheet = region_sheet(&rules, "sidebar", dark).or(own_sheet);
@@ -239,23 +250,35 @@ pub fn resolve(region: &str, call: &Tokens) -> Resolved {
             }
             _ => {}
         },
-        Disposition::Split => match region {
-            "topbar" | "bottombar" => {
-                own_sheet = region_sheet(&rules, "dock", dark).or(own_sheet);
-                // the corners of the body are the rounding of the dock
-                let dock = rules.regions.get("dock").and_then(|t| t.rounding).or_else(|| crate::sheet::layout_rounding("dock", dark)).or(rules.global.rounding);
-                tokens.rounding = dock.or(tokens.rounding);
-                tokens.outline.shown = Some(false);
-                tokens.margin = None;
-                flat = if region == "topbar" { BOTTOM } else { TOP };
+        // the sidebar is a box that touches the top bar and the bottom bar (square where it joins them); the bars are
+        // square, but in a corner of the window (see `box_corners`); the docks keep their rounding; they touch the edge of the window and are apart
+        // from each other by the gap, but for the sidebar and the bars; one color for all but the sidebar
+        Disposition::Split => {
+            let gap = tokens.gap.unwrap_or(DEFAULT_GAP);
+            let (whole, half) = (gap.round().clamp(0.0, 127.0) as i8, (gap / 2.0).round().clamp(0.0, 127.0) as i8);
+            match region {
+                "sidebar" => {
+                    tokens.rounding = Some(0.0);
+                    tokens.margin = Some(Margin::ZERO);
+                    tokens.outline.shown = Some(false);
+                    flat = RIGHT;
+                }
+                "topbar" | "bottombar" => {
+                    own_sheet = region_sheet(&rules, "dock", dark).or(own_sheet);
+                    tokens.rounding = Some(0.0);
+                    tokens.outline.shown = Some(false);
+                    tokens.margin = Some(if region == "topbar" { Margin { left: 0, right: 0, top: 0, bottom: half } } else { Margin { left: 0, right: 0, top: half, bottom: 0 } });
+                    flat = LEFT;
+                }
+                "central" => {
+                    tokens.margin = Some(Margin { left: whole, right: whole, top: half, bottom: half });
+                }
+                "dock" => {
+                    tokens.margin = None;
+                }
+                _ => {}
             }
-            "central" => flat = TOP | BOTTOM,
-            "dock" => {
-                tokens.rounding = Some(0.0);
-                tokens.margin = None;
-            }
-            _ => {}
-        },
+        }
     }
     Resolved {
         flat,
@@ -295,7 +318,7 @@ pub fn dock_rules() -> Option<Resolved> {
 pub fn dock_gap() -> Option<f32> {
     match dock_rules() {
         Some(rules) => Some(rules.gap),
-        None => crate::sheet::layout_spacing("dock", REGION_DARK.load(Ordering::Relaxed), true),
+        None => block_gap().or_else(|| crate::sheet::layout_spacing("dock", REGION_DARK.load(Ordering::Relaxed), true)),
     }
 }
 
@@ -390,29 +413,81 @@ pub fn set_window_radius(radius: f32) {
     WINDOW_RADIUS.store(radius.max(0.0).to_bits(), Ordering::Relaxed);
 }
 
-/// The rounding of the window chosen in the settings: the boxes in a corner of the window are rounded at least like it
-static USER_WINDOW_RADIUS: AtomicU32 = AtomicU32::new(0);
+const NONE_BITS: u32 = u32::MAX;
 
-pub fn set_window_rounding(radius: f32) {
-    USER_WINDOW_RADIUS.store(radius.max(0.0).to_bits(), Ordering::Relaxed);
+/// The space between two boxes, the same everywhere: the boxes of the window and the panes of the dock (None: the
+/// gap of the tokens)
+static BLOCK_GAP: AtomicU32 = AtomicU32::new(NONE_BITS);
+
+fn load_option(cell: &AtomicU32) -> Option<f32> {
+    match cell.load(Ordering::Relaxed) {
+        NONE_BITS => None,
+        bits => Some(f32::from_bits(bits)),
+    }
 }
 
+fn store_option(cell: &AtomicU32, value: Option<f32>) {
+    cell.store(value.map_or(NONE_BITS, |v| v.max(0.0).to_bits()), Ordering::Relaxed);
+}
+
+pub fn set_block_gap(gap: Option<f32>) {
+    store_option(&BLOCK_GAP, gap);
+}
+
+pub fn block_gap() -> Option<f32> {
+    load_option(&BLOCK_GAP)
+}
+
+/// The rounding of the sidebar and of the two bars, chosen in the settings (None: the tokens)
+static BLOCK_ROUND: AtomicU32 = AtomicU32::new(NONE_BITS);
+/// The rounding of the docks (the central one and the one on the right) and of their tabs (None: the tokens)
+static DOCK_ROUND: AtomicU32 = AtomicU32::new(NONE_BITS);
+
+pub fn set_dock_round(round: Option<f32>) {
+    store_option(&DOCK_ROUND, round);
+}
+
+pub fn dock_round() -> Option<f32> {
+    load_option(&DOCK_ROUND)
+}
+
+pub fn set_block_round(round: Option<f32>) {
+    store_option(&BLOCK_ROUND, round);
+}
+
+pub fn block_round() -> Option<f32> {
+    load_option(&BLOCK_ROUND)
+}
+
+/// The space between the blocks and the edge of the window: the gap when the blocks are apart (Disjoint), none
+/// when they touch it (Unified: the frame touches it, Split)
+fn edge_margin(gap: f32) -> f32 {
+    match disposition() {
+        Disposition::Disjoint => gap,
+        _ => 0.0,
+    }
+}
+
+/// The rounding of the window follows the one of the blocks in its corners (the sidebar and the bars): their
+/// rounding plus the space around them, so that a block in a corner has the same center of rounding as the window
 pub fn window_rounding() -> f32 {
-    f32::from_bits(USER_WINDOW_RADIUS.load(Ordering::Relaxed))
+    let round = block_round().or_else(|| crate::sheet::layout_rounding("sidebar", REGION_DARK.load(Ordering::Relaxed))).unwrap_or(DEFAULT_ROUNDING);
+    round + edge_margin(block_gap().unwrap_or(DEFAULT_GAP))
 }
 
-/// The corners of a box: a corner that lies in a corner of the window is rounded at least like
-/// the window, which clips it; a square corner there would lose its outline
+/// The corners of a box. A corner near a corner of the window has the same center as the window's: its radius is
+/// the one of the window minus its distance to the edge (0 distance: the radius of the window, which clips it, so
+/// that a square corner does not lose its outline). Other corners have the rounding of the box.
 pub fn box_corners(ctx: &egui::Context, rect: egui::Rect, rounding: f32, flat: u8) -> egui::CornerRadius {
     let window = f32::from_bits(WINDOW_RADIUS.load(Ordering::Relaxed)).max(window_rounding());
     let screen = ctx.content_rect();
-    let near = |a: f32, b: f32| (a - b).abs() <= 1.0;
-    let corner = |x_edge: bool, y_edge: bool| {
-        let radius = if x_edge && y_edge { rounding.max(window) } else { rounding };
+    let corner = |dx: f32, dy: f32| {
+        let (dx, dy) = (dx.max(0.0), dy.max(0.0));
+        let radius = if window > 0.5 && dx < window && dy < window { window - dx.max(dy) } else { rounding };
         radius.round().clamp(0.0, 255.0) as u8
     };
-    let (left, right) = (near(rect.left(), screen.left()), near(rect.right(), screen.right()));
-    let (top, bottom) = (near(rect.top(), screen.top()), near(rect.bottom(), screen.bottom()));
+    let (left, right) = (rect.left() - screen.left(), screen.right() - rect.right());
+    let (top, bottom) = (rect.top() - screen.top(), screen.bottom() - rect.bottom());
     let mut corners = egui::CornerRadius { nw: corner(left, top), ne: corner(right, top), sw: corner(left, bottom), se: corner(right, bottom) };
     // the sides joined to another box are square
     if flat & TOP != 0 {
@@ -431,7 +506,7 @@ pub fn box_corners(ctx: &egui::Context, rect: egui::Rect, rounding: f32, flat: u
 }
 
 /// The space around a box: the margin of the call, the rules or the tokens when one is given, else the one of the
-/// gap ([`gap_margin`]: a side that faces the window gets the gap, a side that faces another box half of it, the
+/// gap (a side that faces the window gets the gap, a side that faces another box half of it, the
 /// side of a panel that faces the central area is always shared, since the central area comes last).
 pub fn margins(placed: u8, side: Option<Side>, values: &Resolved) -> Margin {
     let mut margin = margin_before_flat(placed, side, values);
@@ -461,7 +536,12 @@ fn margin_before_flat(placed: u8, side: Option<Side>, values: &Resolved) -> Marg
         Some(Side::Bottom) => TOP,
         None => 0,
     };
-    gap_margin(placed, facing_center, values.gap)
+    // a side that faces another box has half of the gap (the two halves make the gap between the boxes); a side that
+    // faces the window has the margin of the window
+    let round = |v: f32| v.round().clamp(0.0, 127.0) as i8;
+    let (half, edge) = (round(values.gap / 2.0), round(edge_margin(values.gap)));
+    let pick = |flag: u8| if facing_center & flag != 0 || placed & flag != 0 { half } else { edge };
+    Margin { left: pick(SIDE_LEFT), right: pick(SIDE_RIGHT), top: pick(SIDE_TOP), bottom: pick(SIDE_BOTTOM) }
 }
 
 /// The frame of the central panel: the margins follow the panels placed around it. None when the window is not laid
@@ -595,5 +675,25 @@ mod tests {
         let flat = Resolved { flat: BOTTOM, margin: Some(Margin::same(8)), ..values };
         let margin = margins(0, Some(Side::Top), &flat);
         assert_eq!((margin.top, margin.bottom), (8, 0));
+    }
+
+    #[test]
+    fn the_window_follows_the_rounding_of_the_blocks_and_the_space_around_them() {
+        let before = disposition();
+        set_block_gap(Some(8.0));
+        set_block_round(Some(12.0));
+        set_dock_round(Some(6.0));
+        // apart: the blocks have the gap around them
+        set_disposition(Disposition::Disjoint);
+        assert_eq!(window_rounding(), 20.0);
+        // the frame of Unified and the blocks of Split touch the window
+        set_disposition(Disposition::Unified);
+        assert_eq!(window_rounding(), 12.0);
+        set_disposition(Disposition::Split);
+        assert_eq!(window_rounding(), 12.0);
+        set_block_gap(None);
+        set_block_round(None);
+        set_dock_round(None);
+        set_disposition(before);
     }
 }

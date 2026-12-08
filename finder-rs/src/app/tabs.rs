@@ -97,6 +97,11 @@ impl FinderApp {
         }
     }
 
+    /// The number of the active tab
+    pub fn active_tab_number(&self) -> u64 {
+        self.active_tab
+    }
+
     /// The state of the window is the one of the active tab again (a central pane put its own in the fields of the app)
     pub fn restore_active_tab(&mut self) {
         self.swap_tab(self.active_tab);

@@ -56,6 +56,10 @@ impl FinderApp {
         crate::sheets::apply(ctx);
         for theme in [egui::Theme::Light, egui::Theme::Dark] {
             let mut s = (*ctx.style_of(theme)).clone();
+            // the accent the user chose wins over the selection color of the sheet (the active buttons of the bars read it)
+            if self.accent_custom.is_some() || self.accent != 0 {
+                style::accent_style(&mut s, accent);
+            }
             // the size of the texts of the interface: every size of the style follows the body one (14)
             let scale = self.font_size / 14.0;
             if (scale - 1.0).abs() > 0.001 {
@@ -100,10 +104,32 @@ impl FinderApp {
         finder_shell::shell::set_user(look.shell_tokens());
         finder_shell::layout::with_rules(|rules| {
             rules.active = true;
-            rules.regions = look.regions.iter().map(|(name, values)| (name.clone(), Look::region_tokens(values))).collect();
+            rules.regions = look.regions.iter().filter(|(name, _)| name.as_str() != "colors").map(|(name, values)| (name.clone(), Look::region_tokens(values))).collect();
+            // the colors chosen for the disposition: the regions that share one take it
+            let color = |key: &str| {
+                look.regions
+                    .get("colors")
+                    .and_then(|m| m.get(key))
+                    .and_then(|v| v.as_str())
+                    .and_then(finder_notes::property_set::parse_hex_loose)
+                    .map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a))
+            };
+            let by_region: &[(&str, &str)] = match finder_shell::layout::disposition() {
+                finder_shell::layout::Disposition::Split => &[("sidebar", "split_side"), ("topbar", "split_body"), ("bottombar", "split_body"), ("dock", "split_body")],
+                _ => &[("sidebar", "bars"), ("topbar", "bars"), ("bottombar", "bars"), ("dock", "docks")],
+            };
+            for (region, key) in by_region {
+                if let Some(sheet) = color(key) {
+                    rules.regions.entry((*region).to_owned()).or_default().sheet = Some(sheet);
+                }
+            }
         });
         if let Some(dock) = look.regions.get("dock") {
-            let radius = dock.get("tab_radius").and_then(|value| value.as_f64()).map(|value| value as f32);
+            // the tabs have the rounding of the docks (the setting, else the one of the look, else the old radius of the tabs)
+            let radius = finder_shell::layout::dock_round()
+                .or_else(|| dock.get("rounding").and_then(|value| value.as_f64()).map(|value| value as f32))
+                .or_else(|| dock.get("tab_radius").and_then(|value| value.as_f64()).map(|value| value as f32));
+            let inactive_fill = dock.get("tab_inactive_fill").and_then(|v| v.as_str()).and_then(finder_notes::property_set::parse_hex_loose).map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a));
             let outline = dock.get("tab_outline").and_then(|value| value.as_str()).and_then(finder_widgets::tabs::TabOutline::parse);
             finder_widgets::tabs::update_tokens(dark, false, |tokens| {
                 if let Some(radius) = radius {
@@ -111,6 +137,9 @@ impl FinderApp {
                 }
                 if let Some(outline) = outline {
                     tokens.outline = Some(outline);
+                }
+                if let Some(fill) = inactive_fill {
+                    tokens.inactive_fill = Some(fill);
                 }
             });
         }
@@ -189,7 +218,7 @@ impl FinderApp {
     }
 
     /// The rows given, in one card (the changes are returned, not applied)
-    fn settings_card(&mut self, ui: &mut egui::Ui, rows: &[finder_notes::property_set::Property], dark: bool) -> Vec<finder_notes::property_set::Change> {
+    pub(crate) fn settings_card(&mut self, ui: &mut egui::Ui, rows: &[finder_notes::property_set::Property], dark: bool) -> Vec<finder_notes::property_set::Change> {
         use finder_notes::property_set::{property_set, PropertySetOptions};
         let mut options = PropertySetOptions::new(egui::Id::unique("settings-set"));
         // one key for every card of the page: they share one state, and a key that changed from one card to the next would
@@ -215,15 +244,14 @@ impl FinderApp {
         changes
     }
 
-    /// The rows with these ids, in this order, in one card (a zone of the Appearance page). The color of a zone and the
-    /// tint of the background are named "Voile" there
+    /// The rows with these ids, in this order, in one card (a zone of the Appearance page). The color of a zone is named "Voile" there
     pub(crate) fn settings_rows_by(&mut self, ui: &mut egui::Ui, ids: &[&str]) {
         let style = ui.style().clone();
         let dark = ui.visuals().dark_mode;
         let all = self.appearance_rows(dark, &style);
         let mut rows: Vec<_> = ids.iter().filter_map(|id| all.iter().find(|r| r.id == *id).cloned()).collect();
         for r in &mut rows {
-            if r.id.starts_with("sheet.") && r.id != "sheet.watch" || r.id == "shell.effect.tint" {
+            if r.id.starts_with("sheet.") && r.id != "sheet.watch" {
                 r.name = "Voile".to_owned();
             }
         }
@@ -430,58 +458,51 @@ impl FinderApp {
         ] {
             add(&mut rows, &format!("shell.effect.{key}"), name, &back, float(min, max), format!("{value:.2}"), &format!("shell.effect.{key}"));
         }
-        let preset = |rows: &mut Vec<Property>, id: &str, name: &str, group: &str, current: f32, help: &str| {
-            let options = ROUND_PRESETS.iter().map(|(key, label, _)| PropOption { id: (*key).into(), label: (*label).into(), color: None }).collect();
-            let mut p = Property::new(id, name, Kind::Choice { options, multiple: false, open: false });
-            p.group = group.to_owned();
-            p.selected = ROUND_PRESETS.iter().find(|(_, _, v)| (*v - current).abs() < 0.5).map(|(key, _, _)| (*key).to_owned()).into_iter().collect();
-            p.description = help.to_owned();
-            rows.push(p);
-        };
-        preset(&mut rows, "window.round", "Arrondi de la fenêtre", &back, finder_shell::layout::window_rounding(), "Les coins de la fenêtre : les boîtes qui y touchent sont arrondies au moins autant");
         add(&mut rows, "shell.window_shadow", "Ombre de la fenêtre", &back, Kind::Bool, if shell.window_shadow { "1" } else { "0" }.to_owned(), "shell.window_shadow");
         add(&mut rows, "shell.controls.offset.x", "Boutons de fenêtre: x", &back, range(-20.0, 40.0), format!("{:.0}", shell.controls_offset.x), "shell.controls.offset");
         add(&mut rows, "shell.controls.offset.y", "Boutons de fenêtre: y", &back, range(-10.0, 20.0), format!("{:.0}", shell.controls_offset.y), "shell.controls.offset");
-        // the boxes: one set of rows for the sidebar and the two bars, shown from the sidebar
-        let boxes = format!("Boîtes ({theme})");
-        let side = finder_shell::layout::resolve_for("sidebar", Some(dark));
-        let margin_of = |r: &finder_shell::layout::Resolved| r.margin.map_or(r.gap, |m| f32::from(m.left.max(m.right).max(m.top).max(m.bottom)));
+        // the blocks: one spacing, one rounding (the window and the tabs follow it), one outline, and the colors that
+        // depend on the disposition (the sheet gives the ones nothing was chosen for)
+        let blocks = format!("Blocs ({theme})");
+        let dock_now = finder_shell::layout::resolve_for("dock", Some(dark));
+        let gap_now = finder_shell::layout::block_gap().unwrap_or(dock_now.gap);
+        add(&mut rows, "block.gap", "Espacement", &blocks, range(0.0, 40.0), format!("{gap_now:.0}"), "Entre deux blocs, et entre les blocs et la fenêtre quand ils sont séparés ; dans le dock, entre les panes");
+        let round_now = finder_shell::layout::block_round().or_else(|| finder_shell::sheet::layout_rounding("sidebar", dark)).unwrap_or(12.0);
+        add(&mut rows, "block.round", "Arrondi des barres", &blocks, range(0.0, 40.0), format!("{round_now:.0}"), "La barre latérale, la barre d'outils et la barre d'état ; la fenêtre le suit (arrondi + espace autour). Carrées en Unifié, et en Découpé sauf dans les angles");
+        let dock_round_now = finder_shell::layout::dock_round().or_else(|| finder_shell::sheet::layout_rounding("dock", dark)).unwrap_or(12.0);
+        add(&mut rows, "dock.round", "Arrondi des docks", &blocks, range(0.0, 40.0), format!("{dock_round_now:.0}"), "Le dock central, le dock de droite et leurs onglets (layout.dock.rounding, tabs.radius). Gardent leur arrondi en Découpé");
+        let (inactive_width, inactive_color) = self.outline(&visuals_of(dark), false);
+        let (active_width, active_color) = self.outline(&visuals_of(dark), true);
+        let bar_now = finder_shell::layout::resolve_for("sidebar", Some(dark)).outline;
+        add(&mut rows, "bars.line.width", "Épaisseur du contour des barres", &blocks, float(0.0, 6.0), format!("{:.1}", bar_now.width), "Barre latérale, barre d'outils et barre d'état : layout.<région>.outline_width. Visible en Séparé seulement (pas de contour en Unifié et en Découpé)");
+        add(&mut rows, "bars.line.color", "Couleur du contour des barres", &blocks, Kind::Color { alpha: true }, to_hex(bar_now.color, true), "layout.<région>.outline_color");
+        add(&mut rows, "line.width", "Épaisseur du contour des docks", &blocks, float(0.0, 6.0), format!("{inactive_width:.1}"), "Les docks qui n'ont pas le focus : layout.dock.outline_width et tabs.inactive_stroke");
+        add(&mut rows, "line.color", "Couleur du contour des docks", &blocks, Kind::Color { alpha: true }, to_hex(inactive_color, true), "layout.dock.outline_color et tabs.inactive_stroke");
+        add(&mut rows, "focus.width", "Épaisseur du contour du panneau qui a le focus", &blocks, float(0.0, 6.0), format!("{active_width:.1}"), "Le panneau du dock qui a le focus et son onglet (tabs.active_stroke)");
+        add(&mut rows, "focus.color", "Couleur du contour du panneau qui a le focus", &blocks, Kind::Color { alpha: true }, to_hex(active_color, true), "tabs.active_stroke");
+        let inactive_fill = finder_widgets::tabs::tokens(dark, false).inactive_fill.unwrap_or_else(|| {
+            look.regions.get("dock").and_then(|r| r.get("tab_inactive_fill")).and_then(|v| v.as_str()).and_then(finder_notes::property_set::parse_hex_loose).map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a)).unwrap_or_else(|| crate::dock::sheet(&visuals_of(dark)).gamma_multiply(crate::dock::INACTIVE_SHEET))
+        });
+        add(&mut rows, "dock.tab_inactive_fill", "Couleur des onglets inactifs", &blocks, Kind::Color { alpha: true }, to_hex(inactive_fill, true), "tabs.inactive_fill : le fond des onglets des docks qui ne sont pas actifs");
         let hex = |c: Color32| to_hex(c, true);
-        add(&mut rows, "box.margin", "Marge", &boxes, range(0.0, 40.0), format!("{:.0}", margin_of(&side)), "layout.<région>.margin");
-        add(&mut rows, "box.outline_shown", "Trait visible", &boxes, Kind::Bool, if side.outline_parts.shown != Some(false) { "1" } else { "0" }.to_owned(), "layout.<région>.outline_shown");
-        add(&mut rows, "box.outline_width", "Épaisseur du trait", &boxes, float(0.0, 8.0), format!("{:.1}", side.outline.width), "layout.<région>.outline_width");
-        add(&mut rows, "box.rounding", "Rayon", &boxes, range(0.0, 40.0), format!("{:.0}", side.rounding), "layout.<région>.rounding");
-        preset(&mut rows, "box.round", "Arrondi", &boxes, side.rounding, "layout.<région>.rounding de la barre latérale et des barres");
-        add(&mut rows, "box.outline_color", "Couleur du trait", &boxes, Kind::Color { alpha: true }, hex(side.outline.color), "layout.<région>.outline_color");
         let sheet_of = |region: &str| finder_shell::layout::resolve_for(region, Some(dark)).sheet_set(dark).unwrap_or(Color32::TRANSPARENT);
-        // one color for each group of zones of the disposition (the zones of a group share it)
-        let zones = format!("Couleurs par zone ({theme})");
-        let zone = |rows: &mut Vec<Property>, id: &str, name: &str, region: &str, help: &str| {
-            add(rows, id, name, &zones, Kind::Color { alpha: true }, hex(sheet_of(region)), help);
+        let colors = look.regions.get("colors");
+        let chosen = |key: &str, region: &str| {
+            colors
+                .and_then(|m| m.get(key))
+                .and_then(|v| v.as_str())
+                .and_then(finder_notes::property_set::parse_hex_loose)
+                .map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a))
+                .unwrap_or_else(|| sheet_of(region))
         };
-        match finder_shell::layout::disposition() {
-            finder_shell::layout::Disposition::Unified => {
-                zone(&mut rows, "sheet.sidebar", "Cadre : barre latérale, barre d'outils et barre d'état", "sidebar", "layout.sidebar.sheet (les barres le suivent)");
-                zone(&mut rows, "sheet.dock", "Contenu", "dock", "layout.dock.sheet");
-            }
-            finder_shell::layout::Disposition::Split => {
-                zone(&mut rows, "sheet.sidebar", "Barre latérale", "sidebar", "layout.sidebar.sheet");
-                zone(&mut rows, "sheet.dock", "Corps : barre d'outils, contenu et barre d'état", "dock", "layout.dock.sheet (les barres le suivent)");
-            }
-            finder_shell::layout::Disposition::Disjoint => {
-                zone(&mut rows, "sheet.sidebar", "Barre latérale", "sidebar", "layout.sidebar.sheet");
-                zone(&mut rows, "sheet.toolbar", "Barre d'outils", "topbar", "layout.topbar.sheet");
-                zone(&mut rows, "sheet.dock", "Contenu", "dock", "layout.dock.sheet");
-                zone(&mut rows, "sheet.status", "Barre d'état", "bottombar", "layout.bottombar.sheet");
-            }
-        }
+        let zones = format!("Couleurs ({theme})");
+        add(&mut rows, "color.window", "Fond", &zones, Kind::Color { alpha: true }, hex(shell.tint.unwrap_or(Color32::TRANSPARENT)), "Derrière tous les blocs, visible entre eux (shell.effect.tint) ; en Unifié, le cadre le recouvre");
+        add(&mut rows, "color.bars", "Barres", &zones, Kind::Color { alpha: true }, hex(chosen("bars", "sidebar")), "Barre latérale, barre d'outils et barre d'état (le cadre en Unifié)");
+        add(&mut rows, "color.docks", "Docks", &zones, Kind::Color { alpha: true }, hex(chosen("docks", "dock")), "Dock central et dock de droite");
+        add(&mut rows, "color.split_side", "Barre latérale", &zones, Kind::Color { alpha: true }, hex(chosen("split_side", "sidebar")), "Disposition Découpé : la barre latérale");
+        add(&mut rows, "color.split_body", "Le reste", &zones, Kind::Color { alpha: true }, hex(chosen("split_body", "dock")), "Disposition Découpé : barre d'outils, docks et barre d'état");
         let dock_group = format!("Dock ({theme})");
-        let dock = finder_shell::layout::resolve_for("dock", Some(dark));
         let dock_look = look.regions.get("dock");
-        add(&mut rows, "dock.margin", "Marge autour du dock", &dock_group, range(0.0, 40.0), format!("{:.0}", margin_of(&dock)), "layout.dock.margin");
-        add(&mut rows, "dock.gap", "Écart entre les panes", &dock_group, range(0.0, 20.0), format!("{:.0}", dock.gap), "layout.dock.gap");
-        add(&mut rows, "dock.rounding", "Rayon des panes du dock", &dock_group, range(0.0, 40.0), format!("{:.0}", dock.rounding), "layout.dock.rounding : rayon commun des panes");
-        add(&mut rows, "dock.inner_margin", "Marge intérieure du pane", &dock_group, range(0.0, 30.0), format!("{:.0}", dock.inner_margin), "layout.dock.inner_margin : espace entre le contour et le contenu (padding)");
         let tab_tokens = finder_widgets::tabs::tokens(dark, false);
         let tab_outline = dock_look
             .and_then(|values| values.get("tab_outline"))
@@ -489,17 +510,6 @@ impl FinderApp {
             .and_then(finder_widgets::tabs::TabOutline::parse)
             .or(tab_tokens.outline)
             .unwrap_or(finder_widgets::tabs::TabOutline::Joined);
-        let tab_look = finder_widgets::tab_style::TabStyle::resolve(
-            &finder_widgets::tab_style::TabArgs::new(&visuals_of(dark)).given(finder_widgets::tabs::TabSet { outline: Some(tab_outline), ..Default::default() }),
-        );
-        let tab_radius = dock_look
-            .and_then(|values| values.get("tab_radius"))
-            .and_then(|value| value.as_f64())
-            .map(|value| value as f32)
-            .or(tab_tokens.radius)
-            .unwrap_or(tab_look.radius);
-        preset(&mut rows, "dock.round", "Arrondi (dock et onglets)", &dock_group, dock.rounding, "Le rayon des panes du dock et celui des onglets");
-        add(&mut rows, "dock.tab_radius", "Rayon des onglets", &dock_group, range(0.0, 40.0), format!("{tab_radius:.0}"), "tabs.radius");
         let options = [
             ("separate", "Bord droit (séparé)"),
             ("joined", "Bord arrondi (joint au pane)"),
@@ -710,20 +720,71 @@ impl FinderApp {
     pub(crate) fn apply_appearance(&mut self, ui: &egui::Ui, dark: bool, change: finder_notes::property_set::Change) {
         use finder_notes::property_set::{parse_hex_loose, Change};
         let d = dark as usize;
-        // the presets of rounding: one choice sets the radius of several rows (before the look is copied below)
-        if let Change::Choose { id, ids } = &change {
-            if let Some(radius) = ids.first().and_then(|key| ROUND_PRESETS.iter().find(|(k, _, _)| k == key)).map(|(_, _, v)| *v) {
-                let set = |app: &mut Self, row: &str| app.apply_appearance(ui, dark, Change::Set { id: row.to_owned(), value: format!("{radius}") });
-                match id.as_str() {
-                    "window.round" => finder_shell::layout::set_window_rounding(radius),
-                    "box.round" => set(self, "box.rounding"),
-                    "dock.round" => {
-                        set(self, "dock.rounding");
-                        set(self, "dock.tab_radius");
-                    }
-                    _ => {}
+        // the settings of the blocks: spacing, rounding, outline, colors
+        if let Change::Set { id, value } = &change {
+            let number = value.trim().parse::<f32>().unwrap_or(0.0);
+            let hex = |v: &str| if v.len() == 9 { v.to_owned() } else { format!("{v}ff") };
+            match id.as_str() {
+                "block.gap" => {
+                    finder_shell::layout::set_block_gap(Some(number.clamp(0.0, 40.0)));
+                    return;
                 }
-                return;
+                "block.round" => {
+                    finder_shell::layout::set_block_round(Some(number.clamp(0.0, 40.0)));
+                    self.apply_theme(ui.ctx());
+                    return;
+                }
+                "dock.round" => {
+                    finder_shell::layout::set_dock_round(Some(number.clamp(0.0, 40.0)));
+                    self.apply_theme(ui.ctx());
+                    return;
+                }
+                "bars.line.width" | "bars.line.color" => {
+                    let (key, json) = if id == "bars.line.width" { ("outline_width", serde_json::json!(number.clamp(0.0, 6.0))) } else { ("outline_color", serde_json::json!(hex(value))) };
+                    for theme_look in &mut self.looks {
+                        for region in ["sidebar", "topbar", "bottombar"] {
+                            theme_look.regions.entry(region.to_owned()).or_default().insert(key.to_owned(), json.clone());
+                        }
+                    }
+                    self.apply_theme(ui.ctx());
+                    return;
+                }
+                "line.width" | "line.color" => {
+                    let (key, json) = if id == "line.width" { ("outline_width", serde_json::json!(number.clamp(0.0, 6.0))) } else { ("outline_color", serde_json::json!(hex(value))) };
+                    for theme_look in &mut self.looks {
+                        theme_look.regions.entry("dock".to_owned()).or_default().insert(key.to_owned(), json.clone());
+                        // the panes of the docks that have not the focus are drawn with the inactive stroke of the tabs
+                        let tab_key = if id == "line.width" { "tab_inactive_width" } else { "tab_inactive_color" };
+                        theme_look.regions.entry("dock".to_owned()).or_default().insert(tab_key.to_owned(), json.clone());
+                    }
+                    self.apply_theme(ui.ctx());
+                    return;
+                }
+                "dock.tab_inactive_fill" => {
+                    for theme_look in &mut self.looks {
+                        theme_look.regions.entry("dock".to_owned()).or_default().insert("tab_inactive_fill".to_owned(), serde_json::json!(hex(value)));
+                    }
+                    self.apply_theme(ui.ctx());
+                    return;
+                }
+                "focus.width" | "focus.color" => {
+                    let (key, json) = if id == "focus.width" { ("tab_active_width", serde_json::json!(number.clamp(0.0, 6.0))) } else { ("tab_active_color", serde_json::json!(hex(value))) };
+                    for theme_look in &mut self.looks {
+                        theme_look.regions.entry("dock".to_owned()).or_default().insert(key.to_owned(), json.clone());
+                    }
+                    self.apply_theme(ui.ctx());
+                    return;
+                }
+                "color.window" => {
+                    self.apply_appearance(ui, dark, Change::Set { id: "shell.effect.tint".into(), value: value.clone() });
+                    return;
+                }
+                _ if id.starts_with("color.") => {
+                    self.looks[d].regions.entry("colors".to_owned()).or_default().insert(id["color.".len()..].to_owned(), serde_json::json!(hex(value)));
+                    self.apply_theme(ui.ctx());
+                    return;
+                }
+                _ => {}
             }
         }
         // the kinds of the icon view: all the options chosen
@@ -753,7 +814,11 @@ impl FinderApp {
                 crate::sheets::set_current(&self.sheet);
                 self.apply_theme(&ctx);
             }
-            "layout.disposition" => finder_shell::layout::set_disposition(finder_shell::layout::Disposition::parse(&value)),
+            "layout.disposition" => {
+                finder_shell::layout::set_disposition(finder_shell::layout::Disposition::parse(&value));
+                self.apply_theme(&ctx);
+                return;
+            }
             "files.thumbnails" => self.icon_thumbnails = value == "1",
             "files.icon_group" => {
                 self.icon_group = match value.as_str() {
@@ -956,6 +1021,3 @@ fn settings_page_of(id: &str) -> &'static str {
         _ => "appearance",
     }
 }
-
-/// The presets of a rounding: the name, the label, the radius in points
-pub(crate) const ROUND_PRESETS: [(&str, &str, f32); 4] = [("none", "Sans", 0.0), ("small", "Petit", 6.0), ("medium", "Moyen", 12.0), ("high", "Grand", 20.0)];

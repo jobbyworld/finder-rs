@@ -20,6 +20,12 @@ Claude** (pas de capture possible dans la session) : tout le rendu reste à vali
 | 6. Fond : source Système / Manuel | fait, **non vérifié** ; matériaux de l'autre OS grisés | `zones.rs` (`window_zone`) |
 | 7. Nettoyage | à faire | voir ci-dessous |
 
+### Mise à jour (session 2)
+
+La page Apparence a été refaite d'après la maquette [mockups/appearance-simple.html](mockups/appearance-simple.html) :
+espacement, arrondi et contour uniques, couleurs par disposition, arrondi de la fenêtre dérivé (arrondi des blocs + espace
+autour). Les points 1 et 2 ci-dessous sont remplacés par ce modèle (plus de préréglages ni de `window.round`).
+
 ### Reste à faire
 
 1. **Valider à l'écran** les trois dispositions (unifié : cadre translucide + contenu opaque ; découpé : barre latérale

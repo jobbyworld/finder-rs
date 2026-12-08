@@ -217,8 +217,11 @@ struct Saved {
     pub icon_group: String,
     /// how the boxes of the window are put together (`Disposition::name`)
     pub disposition: String,
-    /// the rounding of the window chosen in the settings
-    pub window_rounding: f32,
+    /// the space between two blocks (None: the gap of the style) and the one rounding of the blocks and of the tabs
+    pub block_gap: Option<f32>,
+    pub block_round: Option<f32>,
+    /// the rounding of the docks and of their tabs
+    pub dock_round: Option<f32>,
     /// the widths of the columns of the list and of the tree, by view and column key
     column_widths: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f32>>,
     /// the meta properties shown as columns (ids of `meta_defs`)
@@ -288,7 +291,9 @@ impl Default for Saved {
             icon_filter: String::new(),
             icon_group: String::new(),
             disposition: String::new(),
-            window_rounding: 0.0,
+            block_gap: None,
+            block_round: None,
+            dock_round: None,
             column_widths: Default::default(),
             meta_columns: Vec::new(),
             hidden_columns: Default::default(),
@@ -484,6 +489,9 @@ pub struct FinderApp {
     /// the tab of folder that has the focus: the last one clicked (its tab or its content). Its number, `None` before
     /// the first click. The toolbar and the actions follow it when several tabs are shown at once (a split)
     focus_tab: Option<u64>,
+    /// the one tile of the dock that has the focus (the last clicked, its tab or its pane): only it is drawn with the
+    /// active outline. `None` before a click: the central pane of the active tab
+    pub(crate) focus_tile: Option<egui_tiles::TileId>,
     /// the tab whose folder or file is the context of the window: the toolbar, the breadcrumb and the panes of the dock
     /// (Aperçu, Propriétés...) read it. It is the focused tab, and what a central pane draws is put back after it
     active_tab: u64,
@@ -642,7 +650,9 @@ impl FinderApp {
             icon_filter: self.icon_filter.iter().map(|k| k.key()).collect::<Vec<_>>().join(","),
             icon_group: self.icon_group.key().to_owned(),
             disposition: finder_shell::layout::disposition().name().to_owned(),
-            window_rounding: finder_shell::layout::window_rounding(),
+            block_gap: finder_shell::layout::block_gap(),
+            block_round: finder_shell::layout::block_round(),
+            dock_round: finder_shell::layout::dock_round(),
             column_widths: self.column_widths.clone(),
             meta_columns: self.meta_columns.clone(),
             meta_seen: self.meta_seen.clone(),
@@ -676,7 +686,9 @@ impl FinderApp {
         // FINDER_DISPOSITION=unified|split|disjoint forces it (for the checks of the look)
         let disposition = std::env::var("FINDER_DISPOSITION").unwrap_or_else(|_| saved.disposition.clone());
         finder_shell::layout::set_disposition(finder_shell::layout::Disposition::parse(&disposition));
-        finder_shell::layout::set_window_rounding(if saved.window_rounding.is_finite() { saved.window_rounding.clamp(0.0, 40.0) } else { 0.0 });
+        finder_shell::layout::set_block_round(saved.block_round.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 40.0)));
+        finder_shell::layout::set_dock_round(saved.dock_round.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 40.0)));
+        finder_shell::layout::set_block_gap(saved.block_gap.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 60.0)));
         let first_panel = saved.side.is_none();
         finder_widgets::icons::set_blue(saved.blue_folders);
         // the icon of the .vues files, instead of the generic one
@@ -802,6 +814,7 @@ impl FinderApp {
             next_tab: 1,
             new_tab: None,
             focus_tab: None,
+            focus_tile: None,
             active_tab: 0,
             tab_focus: Default::default(),
             tabs_drawn: Default::default(),
@@ -849,7 +862,9 @@ impl eframe::App for FinderApp {
             icon_filter: self.icon_filter.iter().map(|k| k.key()).collect::<Vec<_>>().join(","),
             icon_group: self.icon_group.key().to_owned(),
             disposition: finder_shell::layout::disposition().name().to_owned(),
-            window_rounding: finder_shell::layout::window_rounding(),
+            block_gap: finder_shell::layout::block_gap(),
+            block_round: finder_shell::layout::block_round(),
+            dock_round: finder_shell::layout::dock_round(),
             column_widths: self.column_widths.clone(),
             meta_columns: self.meta_columns.clone(),
             meta_seen: self.meta_seen.clone(),
@@ -1097,6 +1112,7 @@ impl FinderApp {
         // the background (native glass or picture), its effects, the shadow and the tint
         finder_shell::shell::prepare(ui, &light, &dark_shell);
         finder_shell::backdrop_image::paint(&ctx, ui.max_rect());
+        finder_shell::shell::paint_tint(&ctx, ui.max_rect(), &light, &dark_shell);
         let controls = if MAC_TITLEBAR {
             if shell.controls_moved {
                 finder_shell::shell::set_buttons_wanted(finder_shell::shell::system_buttons().moved(shell.controls_offset, shell.controls_gap_given));
