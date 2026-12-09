@@ -42,6 +42,8 @@ pub struct CalendarInput<'a> {
     pub id: &'a str,
     pub max_height: Option<f32>,
     pub texts: &'a VuesTexts,
+    /// the colors of the color rules of the view, by path (`crate::vues_rules`)
+    pub row_colors: Option<&'a std::collections::HashMap<String, egui::Color32>>,
 }
 
 #[derive(Default, Debug)]
@@ -84,7 +86,7 @@ pub fn date_def<'a>(defs: &'a [MetaDef], id: &str) -> Option<&'a MetaDef> {
     def_of(defs, id).filter(|d| d.ty == MetaType::Date)
 }
 
-fn day_of(v: &V) -> Option<NaiveDate> {
+pub(crate) fn day_of(v: &V) -> Option<NaiveDate> {
     match v {
         V::Date(d, _) => Some(d.date()),
         V::Str(s) => crate::base_expr::parse_date(s).map(|(d, _)| d.date()),
@@ -156,7 +158,7 @@ pub fn events_of(input: &CalendarInput, layout: &CalendarLayout) -> (Vec<CalEven
             title,
             start,
             end: until.map(|u| u.date()).or_else(|| layout.end.as_deref().and_then(|e| day_of(&value(e)))).filter(|e| *e >= start),
-            color: layout.color.as_deref().and_then(|c| color_of(&value(c), color_def)),
+            color: input.row_colors.and_then(|m| m.get(&row.path)).copied().or_else(|| layout.color.as_deref().and_then(|c| color_of(&value(c), color_def))),
             // "Name: value", nothing for a field without a value
             fields: layout.fields.iter().filter(|f| f.as_str() != "file.icon").map(|f| Some(text(f)).filter(|t| !t.is_empty()).map(|t| format!("{}: {t}", input.vues.title_of(f))).unwrap_or_default()).collect(),
             movable,
@@ -198,7 +200,7 @@ pub fn move_edits_at(layout: &CalendarLayout, defs: &[MetaDef], e: &CalEvent, da
 }
 
 /// The time of day of the start and of the end of the event of a row, to keep them when it is moved
-fn times_of(input: &CalendarInput, layout: &CalendarLayout, path: &str) -> (NaiveTime, NaiveTime) {
+pub(crate) fn times_of(input: &CalendarInput, layout: &CalendarLayout, path: &str) -> (NaiveTime, NaiveTime) {
     let Some(row) = input.rows.iter().find(|r| r.path == path) else { return (NaiveTime::MIN, NaiveTime::MIN) };
     let note = input.ev.note(row);
     let value = |id: &str| input.ev.value(&note, id).unwrap_or(V::Null);
@@ -250,6 +252,9 @@ pub fn calendar_view(ui: &mut Ui, state: &mut CalendarViewState, input: &Calenda
         // colored by group, unless the view has a color of its own
         if layout.color.is_none() && !state.groups.is_empty() {
             for (e, g) in state.events.iter_mut().zip(&state.event_group) {
+                if input.row_colors.is_some_and(|m| m.contains_key(&e.id)) {
+                    continue;
+                }
                 e.color = Some(group_color(*g));
             }
         }
@@ -348,7 +353,7 @@ mod tests {
         let row = |path: &str, v: V| RowData { path: path.into(), name: path.rsplit('/').next().unwrap().into(), metas: vec![("Période".into(), v)], ..Default::default() };
         let rows = vec![row("/r/a.pdf", range), row("/r/b.pdf", V::Date(at(2025, 12, 9, 8), true)), row("/r/c.pdf", V::Null)];
         let texts = VuesTexts::default();
-        let input = CalendarInput { vues: &v, view: 0, rows: &rows, ev: &ev, defs: &d, version: 1, now, editable: true, configurable: true, id: "p", max_height: None, texts: &texts };
+        let input = CalendarInput { vues: &v, view: 0, rows: &rows, ev: &ev, defs: &d, version: 1, now, editable: true, configurable: true, id: "p", max_height: None, texts: &texts, row_colors: None };
         let layout = match &v.views[0].layout {
             Layout::Calendar(c) => c.clone(),
             _ => unreachable!(),
@@ -385,7 +390,7 @@ mod tests {
             row("/r/c.pdf", vec![]),
         ];
         let texts = VuesTexts::default();
-        let input = CalendarInput { vues: &v, view: 0, rows: &rows, ev: &ev, defs: &d, version: 1, now, editable: true, configurable: true, id: "c", max_height: None, texts: &texts };
+        let input = CalendarInput { vues: &v, view: 0, rows: &rows, ev: &ev, defs: &d, version: 1, now, editable: true, configurable: true, id: "c", max_height: None, texts: &texts, row_colors: None };
         let layout = |i: usize| match &v.views[i].layout {
             Layout::Calendar(c) => c.clone(),
             _ => unreachable!(),

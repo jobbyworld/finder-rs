@@ -830,8 +830,16 @@ pub fn compile(vues: &Vues, view: usize, ctx: &Ctx) -> Query {
         TargetKind::Files => conditions.push(S::new("COALESCE(f.is_dir, 0) = 0", vec![])),
         TargetKind::Folders => conditions.push(S::new("f.is_dir = 1", vec![])),
     }
-    let filters: Vec<Filter> = vues.target.filters.iter().chain(v.and_then(|v| v.filters.as_ref())).cloned().collect();
+    let mut filters: Vec<Filter> = vues.target.filters.iter().chain(v.and_then(|v| v.filters.as_ref())).cloned().collect();
     let mut errors = vec![];
+    // the quick filters that are on, of the target and of the view
+    for r in vues.target.quick.iter().chain(v.map_or(&[][..], |v| &v.quick[..])).filter(|r| r.active) {
+        match r.to_expr(ctx.defs) {
+            Ok(Some(e)) => filters.push(Filter::Expr(e)),
+            Ok(None) => {}
+            Err(e) => errors.push(format!("filtre « {} » : {e}", vues.title_of(&r.property))),
+        }
+    }
     let mut counts = (0, 0);
     let mut c = Compiler { ctx, vues, depth: 0 };
     let s = split(&Filter::And(filters), &mut c, &mut errors, &mut counts);

@@ -235,6 +235,8 @@ struct Saved {
     /// an accent chosen with the color picker
     accent_custom: Option<[u8; 3]>,
     show_hidden: bool,
+    /// the `.vues` show the classic bar of the bases instead of the simple one
+    vues_classic_bar: bool,
     /// Windows: the folders in the blue of the Finder, not the yellow of the Explorer
     blue_folders: bool,
     /// reload the style sheet when its file changes
@@ -301,6 +303,7 @@ impl Default for Saved {
             looks: Default::default(),
             accent_custom: None,
             show_hidden: false,
+            vues_classic_bar: false,
             blue_folders: !cfg!(target_os = "macos"),
             watch_sheet: false,
             dock: None,
@@ -517,18 +520,19 @@ fn path_bar_path(viewer: Option<&Path>, selected: &[PathBuf], folder: &Path, exi
 }
 
 /// The content of a new `.vues`
-const NEW_VUES: &str = "# Vues : un modèle à corriger (un tableau, un calendrier et un kanban sur les fichiers de ce dossier)\n# Le format est décrit dans docs/vues-format.md\nversion: 1\ntarget:\n  roots: [\".\"]       # le dossier de ce fichier ; \"~/Documents\" ou un chemin absolu marchent aussi\n  kind: files        # files, folders ou all\n  recursive: false   # true : avec les sous-dossiers\n  # filters: 'file.ext == \"pdf\"'\nviews:\n  - type: table\n    name: Tableau\n    order: [file.name, file.ext, file.size, file.mtime]\n    sort:\n      - property: file.mtime\n        direction: desc\n    # groupBy:\n    #   property: file.ext\n  - type: calendar\n    name: Calendrier\n    date: file.mtime\n  - type: kanban\n    name: Kanban\n    # column: meta.Statut   # une propriété à choix, créée dans le panneau Propriétés\n";
+const NEW_VUES: &str = "# Vues : un modèle à corriger (un tableau, un calendrier, un kanban et un gantt sur les fichiers de ce dossier)\n# Le format est décrit dans docs/vues-format.md\nversion: 1\ntarget:\n  roots: [\".\"]       # le dossier de ce fichier ; \"~/Documents\" ou un chemin absolu marchent aussi\n  kind: files        # files, folders ou all\n  recursive: false   # true : avec les sous-dossiers\n  # filters: 'file.ext == \"pdf\"'\nviews:\n  - type: table\n    name: Tableau\n    order: [file.name, file.ext, file.size, file.mtime]\n    sort:\n      - property: file.mtime\n        direction: desc\n    # groupBy:\n    #   property: file.ext\n  - type: calendar\n    name: Calendrier\n    date: file.mtime\n  - type: kanban\n    name: Kanban\n    # column: meta.Statut   # une propriété à choix, créée dans le panneau Propriétés\n  - type: gantt\n    name: Gantt\n    date: file.mtime     # le début ; end: une autre date pour la fin\n    scale: week          # day, week ou month\n";
 
 #[cfg(test)]
 mod path_bar_tests {
     use super::*;
 
     #[test]
-    fn the_new_vues_template_reads_and_has_its_three_views() {
+    fn the_new_vues_template_reads_and_has_its_four_views() {
         assert!(finder_notes::vues::validate(NEW_VUES).is_empty());
         let v = finder_notes::vues::Vues::parse(NEW_VUES).unwrap();
-        assert_eq!(v.views.len(), 3);
-        assert!(NEW_VUES.ends_with("Propriétés\n") && !NEW_VUES.contains('\r'));
+        assert_eq!(v.views.len(), 4);
+        assert!(matches!(v.views[3].layout, finder_notes::vues::Layout::Gantt(_)));
+        assert!(NEW_VUES.ends_with("month\n") && !NEW_VUES.contains('\r'));
     }
 
     #[test]
@@ -632,6 +636,7 @@ impl FinderApp {
             looks: self.looks.clone(),
             accent_custom: self.accent_custom,
             show_hidden: self.show_hidden,
+            vues_classic_bar: crate::vuesbody::classic_bar(),
             blue_folders: self.blue_folders,
             sheet_name: Some(self.sheet.clone()),
             show_dock: false,
@@ -699,6 +704,7 @@ impl FinderApp {
         let sheet = saved.sheet_name.clone().unwrap_or_else(|| "finder".to_owned());
         crate::sheets::set_current(&sheet);
         let core = default_core();
+        crate::vuesbody::set_classic_bar(saved.vues_classic_bar);
         let mut views = Views::new(&core, &folder, saved.show_hidden);
         views.set_column_widths(&saved.column_widths);
         views.set_hidden_columns(&saved.hidden_columns);
@@ -877,6 +883,7 @@ impl eframe::App for FinderApp {
             looks: self.looks.clone(),
             accent_custom: self.accent_custom,
             show_hidden: self.show_hidden,
+            vues_classic_bar: crate::vuesbody::classic_bar(),
             blue_folders: self.blue_folders,
             watch_sheet: self.watch_sheet,
             dock: self.dock.as_ref().and_then(|d| serde_json::to_string(d).ok()),

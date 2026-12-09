@@ -17,6 +17,7 @@ use yaml_rust2::{Yaml, YamlLoader};
 use crate::base::{get, parse_filter, parse_sort, string_pairs, text_of, Filter, SortKey};
 use crate::base_edit::{self, children_col, find_key, gen_filters, gen_list, item_key, q, set_item_key, set_top_child, sp, top, view_items, BaseEdit, Doc, EditError};
 use crate::base_expr;
+use crate::vues_rules::{gen_rules, parse_rules, Rule};
 
 /// The version of the format this module writes and reads fully
 pub const VERSION: u32 = 1;
@@ -60,11 +61,13 @@ pub struct Target {
     pub recursive: bool,
     pub filters: Option<Filter>,
     pub limit: Option<usize>,
+    /// the quick filters of every view (`quickFilters`, see `crate::vues_rules`)
+    pub quick: Vec<Rule>,
 }
 
 impl Default for Target {
     fn default() -> Self {
-        Target { roots: vec![".".into()], kind: TargetKind::All, recursive: true, filters: None, limit: None }
+        Target { roots: vec![".".into()], kind: TargetKind::All, recursive: true, filters: None, limit: None, quick: vec![] }
     }
 }
 
@@ -114,6 +117,35 @@ impl CalendarMode {
     }
 }
 
+/// The unit of the columns of a gantt
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum GanttScale {
+    Day,
+    #[default]
+    Week,
+    Month,
+}
+
+impl GanttScale {
+    pub fn name(self) -> &'static str {
+        match self {
+            GanttScale::Day => "day",
+            GanttScale::Week => "week",
+            GanttScale::Month => "month",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "day" => Some(GanttScale::Day),
+            "week" => Some(GanttScale::Week),
+            "month" => Some(GanttScale::Month),
+            _ => None,
+        }
+    }
+}
+
+/// The keys of a calendar, and of a gantt (which adds `scale`)
 #[derive(Clone, PartialEq, Debug)]
 pub struct CalendarLayout {
     /// the field of the day of the event; None: the view asks for it
@@ -125,11 +157,13 @@ pub struct CalendarLayout {
     pub title: String,
     pub color: Option<String>,
     pub fields: Vec<String>,
+    /// a gantt: the width of a column
+    pub scale: GanttScale,
 }
 
 impl Default for CalendarLayout {
     fn default() -> Self {
-        CalendarLayout { date: None, end: None, mode: CalendarMode::Month, sunday_first: false, title: "file.basename".into(), color: None, fields: vec![] }
+        CalendarLayout { date: None, end: None, mode: CalendarMode::Month, sunday_first: false, title: "file.basename".into(), color: None, fields: vec![], scale: GanttScale::Week }
     }
 }
 
@@ -211,6 +245,8 @@ pub enum Layout {
     Table(TableLayout),
     Calendar(CalendarLayout),
     Kanban(KanbanLayout),
+    /// a bar per row from `date` to `end` on a time line (the keys of a calendar and `scale`)
+    Gantt(CalendarLayout),
 }
 
 /// A view of the file
@@ -225,16 +261,20 @@ pub struct View {
     pub group_by: Option<SortKey>,
     pub limit: Option<usize>,
     pub layout: Layout,
+    /// the quick filters of the view (`quickFilters`): added to its filters when they are active
+    pub quick: Vec<Rule>,
+    /// the color rules of the view (`colorRules`): the first one that matches gives its color to the row
+    pub colors: Vec<Rule>,
 }
 
 impl View {
     /// The type is not one of `table`, `calendar`, `kanban` (it is drawn as a table, its name shown)
     pub fn is_foreign(&self) -> bool {
-        !matches!(self.kind.as_str(), "table" | "calendar" | "kanban")
+        !matches!(self.kind.as_str(), "table" | "calendar" | "kanban" | "gantt")
     }
 
     fn new_table(name: &str) -> View {
-        View { kind: "table".into(), name: name.into(), filters: None, sort: vec![], group_by: None, limit: None, layout: Layout::Table(TableLayout { order: vec!["file.name".into()], ..Default::default() }) }
+        View { kind: "table".into(), name: name.into(), filters: None, sort: vec![], group_by: None, limit: None, layout: Layout::Table(TableLayout { order: vec!["file.name".into()], ..Default::default() }), quick: vec![], colors: vec![] }
     }
 }
 
@@ -315,6 +355,7 @@ fn parse_target(y: Option<&Yaml>, warnings: &mut Vec<String>) -> Target {
     }
     t.filters = get(h, "filters").and_then(parse_filter);
     t.limit = usize_of(get(h, "limit"));
+    t.quick = parse_rules(get(h, "quickFilters"), "target.quickFilters", warnings);
     t
 }
 
@@ -378,6 +419,17 @@ fn parse_kanban(h: &yaml_rust2::yaml::Hash, name: &str, warnings: &mut Vec<Strin
     k
 }
 
+fn parse_gantt(h: &yaml_rust2::yaml::Hash, name: &str, warnings: &mut Vec<String>) -> CalendarLayout {
+    let mut c = parse_calendar(h, name, warnings);
+    if let Some(s) = get(h, "scale").and_then(text_of) {
+        match GanttScale::parse(&s) {
+            Some(scale) => c.scale = scale,
+            None => warnings.push(format!("vue « {name} » : échelle « {s} » inconnue (day, week ou month)")),
+        }
+    }
+    c
+}
+
 fn parse_view(y: &Yaml, n: usize, warnings: &mut Vec<String>) -> Option<View> {
     let Yaml::Hash(h) = y else { return None };
     let kind = get(h, "type").and_then(text_of).unwrap_or_else(|| "table".to_owned());
@@ -385,6 +437,7 @@ fn parse_view(y: &Yaml, n: usize, warnings: &mut Vec<String>) -> Option<View> {
     let layout = match kind.as_str() {
         "calendar" => Layout::Calendar(parse_calendar(h, &name, warnings)),
         "kanban" => Layout::Kanban(parse_kanban(h, &name, warnings)),
+        "gantt" => Layout::Gantt(parse_gantt(h, &name, warnings)),
         "table" => Layout::Table(parse_table(h)),
         other => {
             warnings.push(format!("vue « {name} » : type « {other} » inconnu, affichée en table"));
@@ -395,7 +448,9 @@ fn parse_view(y: &Yaml, n: usize, warnings: &mut Vec<String>) -> Option<View> {
         Some(Yaml::Array(items)) => items.iter().filter_map(parse_sort).collect(),
         _ => vec![],
     };
-    Some(View { kind, name, filters: get(h, "filters").and_then(parse_filter), sort, group_by: get(h, "groupBy").and_then(parse_sort), limit: usize_of(get(h, "limit")), layout })
+    let quick = parse_rules(get(h, "quickFilters"), &format!("vue « {name} » : quickFilters"), warnings);
+    let colors = parse_rules(get(h, "colorRules"), &format!("vue « {name} » : colorRules"), warnings);
+    Some(View { kind, name, filters: get(h, "filters").and_then(parse_filter), sort, group_by: get(h, "groupBy").and_then(parse_sort), limit: usize_of(get(h, "limit")), layout, quick, colors })
 }
 
 impl Vues {
@@ -652,6 +707,12 @@ pub enum VuesEdit {
     SetCardFields { view: usize, fields: Vec<String> },
     SetCardCover { view: usize, cover: Option<String> },
     SetWipLimit { view: usize, column: String, limit: Option<u32> },
+    // gantt
+    SetGanttScale { view: usize, scale: GanttScale },
+    // the rules of the toolbar (`crate::vues_rules`)
+    /// the quick filters of a view, or of the target (`view` None)
+    SetQuickFilters { view: Option<usize>, rules: Vec<Rule> },
+    SetColorRules { view: usize, rules: Vec<Rule> },
 }
 
 const TOP_ORDER: &[&str] = &["formulas", "properties", "views"];
@@ -853,6 +914,23 @@ fn apply_one(doc: &mut Doc, edit: &VuesEdit) -> Result<(), EditError> {
             };
             set_map_entry(doc, *view, "wipLimit", pairs, column, limit.map(|n| n.to_string()))
         }
+        E::SetGanttScale { view, scale } => set_view_line(doc, *view, "scale", Some(scale.name().into())),
+        E::SetQuickFilters { view: None, rules } => {
+            let rules = rules.clone();
+            if rules.is_empty() {
+                target_child(doc, "quickFilters", None)
+            } else {
+                target_child(doc, "quickFilters", Some(&move |ind: &str| gen_rules(ind, "quickFilters", &rules, &q)))
+            }
+        }
+        E::SetQuickFilters { view: Some(view), rules } => {
+            let ind = view_indent(doc, *view)?;
+            set_item_key(doc, *view, "quickFilters", (!rules.is_empty()).then(|| gen_rules(&ind, "quickFilters", rules, &q)))
+        }
+        E::SetColorRules { view, rules } => {
+            let ind = view_indent(doc, *view)?;
+            set_item_key(doc, *view, "colorRules", (!rules.is_empty()).then(|| gen_rules(&ind, "colorRules", rules, &q)))
+        }
     }
 }
 
@@ -897,7 +975,7 @@ fn rename_refs(m: &Vues, from: &str, to: &str) -> Vec<VuesEdit> {
                     out.push(VuesEdit::SetOrder { view, order: fix_ids(&t.order) });
                 }
             }
-            Layout::Calendar(c) => {
+            Layout::Calendar(c) | Layout::Gantt(c) => {
                 for (key, value) in [(CalendarKey::Date, &c.date), (CalendarKey::End, &c.end), (CalendarKey::Color, &c.color), (CalendarKey::Title, &Some(c.title.clone()))] {
                     if value.as_deref() == Some(old.as_str()) {
                         out.push(VuesEdit::SetCalendarField { view, key, field: Some(new.clone()) });
@@ -1096,7 +1174,7 @@ mod tests {
         assert_eq!(v.views.len(), 1);
         assert_eq!(table(&v.views[0]).order, ["file.name"]);
         assert_eq!(v.warnings.len(), 2);
-        let v = Vues::parse("version: 1\ntarget: {kind: dossiers}\nviews:\n  - type: calendar\n  - type: kanban\n  - type: gantt\n    name: G\n").unwrap();
+        let v = Vues::parse("version: 1\ntarget: {kind: dossiers}\nviews:\n  - type: calendar\n  - type: kanban\n  - type: frise\n    name: G\n").unwrap();
         assert_eq!(v.warnings.len(), 4, "{:?}", v.warnings);
         assert_eq!(v.views[0].name, "Vue 1");
         assert!(v.views[2].is_foreign() && matches!(v.views[2].layout, Layout::Table(_)));
