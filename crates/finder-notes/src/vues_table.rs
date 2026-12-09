@@ -133,7 +133,7 @@ impl Default for VuesTexts {
             undated: "{count} sans date".into(),
             calendar: Default::default(),
             toolbar: crate::toolbar_texts::BaseTexts::french(),
-            kinds: vec![s("table", "Tableau"), s("calendar", "Calendrier"), s("kanban", "Kanban")],
+            kinds: vec![s("table", "Tableau"), s("calendar", "Calendrier"), s("kanban", "Kanban"), s("gantt", "Gantt")],
             field_titles: vec![
                 s("file.name", "Nom"),
                 s("file.basename", "Nom sans extension"),
@@ -272,6 +272,8 @@ pub struct TableInput<'a> {
     pub id: &'a str,
     pub max_height: Option<f32>,
     pub texts: &'a VuesTexts,
+    /// the colors of the color rules of the view, by path (`crate::vues_rules`)
+    pub row_colors: Option<&'a std::collections::HashMap<String, egui::Color32>>,
 }
 
 /// How a cell is edited
@@ -687,6 +689,14 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
         let Some(c) = specs.iter().position(|s| s.id == column.key) else { return false };
         let Some(&r) = index.get(row.id.as_str()) else { return false };
         let spec = &specs[c];
+        // a color rule: the row is tinted, with a band on its left
+        if let Some(color) = input.row_colors.and_then(|m| m.get(&row.id)) {
+            let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+            p.rect_filled(rect, 0.0, color.gamma_multiply(if ui.visuals().dark_mode { 0.22 } else { 0.14 }));
+            if c == 0 {
+                p.rect_filled(egui::Rect::from_min_size(rect.min, egui::vec2(3.0, rect.height())), 0.0, *color);
+            }
+        }
         // the icon of the system, drawn from the path
         if spec.id == "file.icon" {
             let item = &input.rows[r];
@@ -1169,7 +1179,7 @@ views:
             row("/r/d.pdf", vec![]),
         ];
         let texts = VuesTexts::default();
-        let input = TableInput { vues: &v, view: 0, rows: &rows, total: 4, ev: &ev, defs: &d, tags: &[], version: 1, now: now(), editable: true, configurable: true, id: "g", max_height: None, texts: &texts };
+        let input = TableInput { vues: &v, view: 0, rows: &rows, total: 4, ev: &ev, defs: &d, tags: &[], version: 1, now: now(), editable: true, configurable: true, id: "g", max_height: None, texts: &texts, row_colors: None };
         let ctx = egui::Context::default();
         let mut state = TableState::new();
         for n in 0..3 {
@@ -1195,7 +1205,7 @@ views:
         let ev = Evaluator::new(&v, &ctx_q);
         let rows = vec![row("/r/a.pdf", vec![("Montant", V::Num(12.0)), ("Statut", V::Str("Fini".into())), ("Payée", V::Bool(true))]), row("/r/b.pdf", vec![("Montant", V::Null)])];
         let texts = VuesTexts::default();
-        let input = TableInput { vues: &v, view: 0, rows: &rows, total: 2, ev: &ev, defs: &d, tags: &[], version: 1, now: now(), editable: true, configurable: true, id: "t", max_height: None, texts: &texts };
+        let input = TableInput { vues: &v, view: 0, rows: &rows, total: 2, ev: &ev, defs: &d, tags: &[], version: 1, now: now(), editable: true, configurable: true, id: "t", max_height: None, texts: &texts, row_colors: None };
         let ctx = egui::Context::default();
         let mut state = TableState::new();
         for n in 0..4 {

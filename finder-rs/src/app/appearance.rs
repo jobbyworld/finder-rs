@@ -1108,10 +1108,6 @@ impl FinderApp {
         }
     }
 
-    /// The native glass of a second window: found among the windows of the app (its viewport gives no handle), given
-    /// the backdrop of the shell and the filter of what is behind it like the first window (`shell::apply_effects`):
-    /// the blur, contrast and saturation apply with a backdrop and without one, not under a picture
-    #[cfg(target_os = "macos")]
     /// The picture `path` becomes the background of the app, in both themes (the action "Définir comme arrière-plan")
     pub(crate) fn set_background_image(&mut self, ctx: &egui::Context, path: &Path) {
         for look in &mut self.looks {
@@ -1121,6 +1117,10 @@ impl FinderApp {
         self.apply_theme(ctx);
     }
 
+    /// The native glass of a second window: found among the windows of the app (its viewport gives no handle), given
+    /// the backdrop of the shell and the filter of what is behind it like the first window (`shell::apply_effects`):
+    /// the blur, contrast and saturation apply with a backdrop and without one, not under a picture
+    #[cfg(target_os = "macos")]
     pub(crate) fn native_backdrop(&mut self, ctx: &egui::Context, shell: &finder_shell::shell::Shell) {
         use finder_shell::shell::Background;
         if self.native.is_none() && self.native_tries >= NATIVE_TRIES {

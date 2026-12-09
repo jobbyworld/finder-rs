@@ -13,9 +13,9 @@ expression language, so that the parser, the line-by-line edit and the toolbar c
 | the rows come from | a walk of the vault | an SQL query on `tags.db` (the `target`) |
 | the properties | the YAML front matter of the note | the meta properties (`meta_defs` / `meta_values`), the tags, the PDF metadata, the index |
 | an edit writes | the note | the database (`meta_values` with `source = 'user'`, or `items` for the tags), never a file |
-| views | `table`, `cards`, `list` | `table`, `calendar`, `kanban` |
+| views | `table`, `cards`, `list` | `table`, `calendar`, `kanban`, `gantt` |
 
-The model, the reading, the line-by-line edit and the check of the file are in `crates/finder-notes/src/vues.rs` (`Vues::parse`, `apply` of `VuesEdit`, `validate`), the query in `crates/finder-notes/src/vues_query.rs` (§ 8), the table view in `crates/finder-notes/src/vues_table.rs` (§ 6.1), the kanban in `crates/finder-widgets/src/kanban.rs` (the board) and `crates/finder-notes/src/vues_kanban.rs` (§ 6.3), the calendar in `crates/finder-widgets/src/calendar.rs` and `crates/finder-notes/src/vues_calendar.rs` (§ 6.2), the file drawn whole (tabs, toolbar) in `crates/finder-notes/src/vues_view.rs` (§ 10). The Python bindings are in `src/vues.rs` (`VuesFile`, `vues_view`, `vues_parse`, `vues_apply`, `vues_validate`, see `docs/framework/vues.md`). Both Finders open a `.vues` in the viewer (`vues_reader` of `examples/finder.py`, `finder-rs/src/vuesbody.rs`) and have the action *Créer une vue (.vues)* (category *Outils*), which writes `Vues.vues` in the target folder. Both have the Vue / Source choice in the topbar, like a `.base` (Source: the YAML in the code editor, the errors of `vues_validate` under it, a guarded save). *Créer une vue (.vues)* writes a model to correct: a table, a calendar and a kanban of the files of the folder, with the other keys in comments. Not done: the PDF thumbnail of a kanban card.
+The model, the reading, the line-by-line edit and the check of the file are in `crates/finder-notes/src/vues.rs` (`Vues::parse`, `apply` of `VuesEdit`, `validate`), the query in `crates/finder-notes/src/vues_query.rs` (§ 8), the table view in `crates/finder-notes/src/vues_table.rs` (§ 6.1), the kanban in `crates/finder-widgets/src/kanban.rs` (the board) and `crates/finder-notes/src/vues_kanban.rs` (§ 6.3), the calendar in `crates/finder-widgets/src/calendar.rs` and `crates/finder-notes/src/vues_calendar.rs` (§ 6.2), the gantt in `crates/finder-notes/src/vues_gantt.rs` (§ 6.5), the quick filters and the color rules in `crates/finder-notes/src/vues_rules.rs` (§ 6.4), the simple bar in `crates/finder-notes/src/vues_bar.rs` (§ 10), the file drawn whole (tabs, toolbar) in `crates/finder-notes/src/vues_view.rs` (§ 10). The Python bindings are in `src/vues.rs` (`VuesFile`, `vues_view`, `vues_parse`, `vues_apply`, `vues_validate`, see `docs/framework/vues.md`). Both Finders open a `.vues` in the viewer (`vues_reader` of `examples/finder.py`, `finder-rs/src/vuesbody.rs`) and have the action *Créer une vue (.vues)* (category *Outils*), which writes `Vues.vues` in the target folder. Both have the Vue / Source choice in the topbar, like a `.base` (Source: the YAML in the code editor, the errors of `vues_validate` under it, a guarded save). *Créer une vue (.vues)* writes a model to correct: a table, a calendar and a kanban of the files of the folder, with the other keys in comments. Not done: the PDF thumbnail of a kanban card.
 
 ## 1. The file
 
@@ -57,6 +57,7 @@ target:
 | `recursive` | `true` | `false`: only the direct entries of each root (`files.parent = root`) |
 | `filters` | none | a filter tree (§ 3) applied to every view |
 | `limit` | none | most rows read from the database (a guard for a root that is too large) |
+| `quickFilters` | none | quick filters of every view (§ 6.4) |
 
 A root is never a row itself. The paths are compared in their stored form (absolute, lower case on Windows).
 
@@ -164,12 +165,14 @@ Every view has:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `type` | `table` | `table`, `calendar`, `kanban`. Another type is drawn as a table with its name shown |
+| `type` | `table` | `table`, `calendar`, `kanban`, `gantt`. Another type is drawn as a table with its name shown |
 | `name` | `Vue <n>` | the title of the tab |
 | `filters` | none | a filter tree, added (`and`) to the one of the target |
 | `sort` | none | a list of `{ property: <id>, direction: asc \| desc }` |
 | `limit` | none | most rows shown |
 | `groupBy` | none | `{ property: <id>, direction: asc \| desc }`: the rows split by the value of a field (§ 7) |
+| `quickFilters` | none | the quick filters of the view (§ 6.4) |
+| `colorRules` | none | the color rules of the view (§ 6.4) |
 
 ### 6.1 `table`
 
@@ -264,6 +267,86 @@ moved (its own value is written), but moving it to *Sans valeur* leaves it where
 says so). The order of the cards inside a column comes from `sort` and is not stored: a card cannot be dropped
 between two others.
 
+### 6.4 Quick filters and color rules
+
+```yaml
+target:
+  quickFilters:                 # every view
+    - property: file.ext
+      op: is
+      value: pdf
+views:
+  - type: table
+    quickFilters:               # this view
+      - property: file.name
+        op: contains
+        value: rapport
+        pinned: true
+      - property: meta.Statut
+        op: is
+        value: Fini
+        active: false
+    colorRules:
+      - property: meta.Échéance
+        op: lt
+        value: today
+        color: "#e5484d"
+```
+
+A rule is a field, an operator and a value; the simple bar (§ 10) builds them with menus, so a person never types an
+expression. The model and the translation are in `crates/finder-notes/src/vues_rules.rs`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `property` | **required** | a field id (§ 4.1) |
+| `op` | **required** | see below |
+| `value` | `""` | the value as typed: a text, a number (`2,5` is read), a date, a tag path, the label of an option |
+| `pinned` | `false` | a quick filter shown as a chip under the bar |
+| `active` | `true` | `false`: the quick filter is kept but does not filter |
+| `color` | | the `#rrggbb` of a color rule |
+
+| Type of the field | Operators (`op`) |
+|---|---|
+| text, formula | `contains`, `notContains`, `is`, `isNot`, `startsWith`, `endsWith` (case ignored), `isEmpty`, `isNotEmpty` |
+| number | `is`, `isNot`, `gt`, `gte`, `lt`, `lte`, `isEmpty`, `isNotEmpty` |
+| date | `is` (the day), `lt` (before), `gt` (after), `lte`, `gte`, `isEmpty`, `isNotEmpty`; the value is `2025-01-31`, `31/01/2025`, `today` / `aujourd'hui`, `demain`, `hier`, `+7`, `-30` (days from today) |
+| bool | `isTrue`, `isFalse` |
+| choice | `is`, `isNot` (the label; a `multiple` choice: holds the label), `isEmpty`, `isNotEmpty` |
+| `file.tags`, `file.ownTags` | `hasTag`, `notHasTag` (with the children, like `file.hasTag`), `isEmpty`, `isNotEmpty` |
+
+Each rule is an expression (`file.name contains "rapport"` is `!file.name.isEmpty() && (file.name.lower().contains("rapport"))`):
+a comparison is false on an empty field. The **active quick filters** of the target and of the view are added (`and`)
+to the filters of the view when the query is built (§ 8), so the four views are filtered alike. A rule without a value
+filters nothing; a value that does not fit the field (a number that is not one) is an error of the query, shown above
+the view, and the rule is left out. A rule with an unknown `op` or no `property` is left out with a warning.
+
+The **color rules** are evaluated on the rows of the view, in order: the first one that matches gives its color to the
+row (a tinted row with a band on the left in a table, the band of a card, the color of an event or of a bar; it wins
+over `color` and over the colors of the groups).
+
+### 6.5 `gantt`
+
+```yaml
+- type: gantt
+  name: Planning
+  date: meta.Début
+  end: meta.Fin
+  scale: week
+  title: file.basename
+  color: meta.Statut
+  fields: [meta.Client]
+```
+
+The keys of a calendar (`date` **required**, `end`, `title`, `color`, `fields`; `mode` and `weekStart` are not used)
+and `scale`: `day`, `week` (default) or `month`, the width of a day on the time line. A row is a line: its title on the
+left, a bar from the day of `date` to the day of `end` (one day without it; the range of a `range` date property). The
+time line shows the months, the days or the weeks, the weekends (day scale) and today. ◀ / ▶ move a page, *Aujourd’hui*
+comes back, a horizontal wheel or shift + wheel moves by days. A bar is dragged to other days (`date` and `end` move
+together) and its right end changes `end`, when they are `meta.*` dates, written like the calendar (§ 6.2). A click
+selects, a double click opens; the tooltip gives the days and the `fields`. With a `groupBy` a header line starts
+each group and the bars take the color of their group. The rows without a date are counted under it. The drawing is
+`crates/finder-notes/src/vues_gantt.rs`.
+
 ## 7. Grouping
 
 ```yaml
@@ -283,6 +366,7 @@ of a group keep the order of the view (its `sort`). The `Grouper` menu of the to
 | `table` | a header row with a chevron, the label and the count (`Dupont (3)`): a click folds the group (kept in the state of the window, not in the file) |
 | `kanban` | a lane: the board of the columns repeated under a header that folds; a card moves between the columns of its lane, never to another lane (the group is the value of another field, which a move does not write); a lane is as high as its fullest column, at most 300 points |
 | `calendar` | a color per group (the palette of the tags) unless the view has a `color`, and above the calendar a legend with a box per group and its count: unticking one hides its events (kept in the state, not in the file) |
+| `gantt` | a header line per group, the bars in the color of their group unless the view has a `color` |
 
 The summaries of a table (`summaries`) stay over all the rows. The sort of a column (a click on a title) orders the rows
 inside the groups.
@@ -333,18 +417,35 @@ watcher says a root changed.
 ## 10. The view of a file
 
 `vues_view` draws a `.vues`: one tab per view (`name`) and a "+" that adds a table, then the toolbar of the active
-view, the count of its rows, the warnings of the file and the errors of the query, then the view. The toolbar is the
-one of the Bases with the menus of the `.vues` first:
+view, the count of its rows, the warnings of the file and the errors of the query, then the view.
+
+The toolbar is the **simple bar** by default (`crates/finder-notes/src/vues_bar.rs`), from the right:
+
+| Button | What it does |
+|---|---|
+| … | the view (name, type, limit, duplicate, new, delete), *Cible*, *Formules*, *Revenir à la barre classique* |
+| Couleur | the color rules (§ 6.4) |
+| Tri | `sort` |
+| Filtre | the quick filters of every view and of this view (§ 6.4), each *Où [champ] [opérateur] [valeur]* with a switch, a pin and a cross; the expressions under *Conditions avancées* |
+| Champs | a switch per field: the columns of a table (`order`), the lines of a card (`card.fields`, and `card.title`), of an event or of a bar (`fields`, `title`); the fields shown first, dragged by their handle |
+| Lignes / Cartes / Événements / Barres | the *Réglages* below for the type of the view, and *Grouper par* |
+| Rechercher dans la vue… | keeps the rows whose name or shown fields contain the text, case ignored (in the state of the window, not in the file) |
+
+Under it the pinned quick filters are chips (*Nom contient rapport ▾*): the switch of a chip turns it on or off
+(`active`), a click on its text opens it (field, operator, value, unpin, remove), *+ Filtre* adds a pinned filter to
+the view. The **classic bar** (the one of the Bases, below) comes back with *… > Revenir à la barre classique* or the
+action *Barre classique des vues (.vues)*; its button *Barre simple* goes back. The app keeps the choice
+(`vues_classic_bar`). The classic bar is the one of the Bases with the menus of the `.vues` first:
 
 | Menu | What it changes |
 |---|---|
 | Cible | `target.roots` (a folder added or removed), `kind`, `recursive`, `limit` |
-| Réglages | a table: its `summaries`; a calendar: `date`, `end`, `title`, `color`, `mode`, `weekStart`, `fields`; a kanban: `column` (a single choice or the children of a tag), the columns shown, `showEmpty`, `card.cover`, `card.title`, `card.fields`, `wipLimit` |
+| Réglages | a table: its `summaries`; a calendar: `date`, `end`, `title`, `color`, `mode`, `weekStart`, `fields`; a kanban: `column` (a single choice or the children of a tag), the columns shown, `showEmpty`, `card.cover`, `card.title`, `card.fields`, `wipLimit`; a gantt: `date`, `end`, `title`, `color`, `scale`, `fields` |
 | Propriétés | the columns of a table (`order`), not shown for a calendar or a kanban |
 | Trier | `sort` |
 | Filtres | the filters of the view, and the ones of all the views (`target.filters`) |
 | Formules | `formulas`, with a preview on the first rows; a formula renamed is renamed everywhere in the file |
-| Vue | `name`, `type` (Tableau, Calendrier, Kanban), `limit`, duplicate, new, delete |
+| Vue | `name`, `type` (Tableau, Calendrier, Kanban, Gantt), `limit`, duplicate, new, delete |
 
 The *Grouper* menu changes `groupBy` (§ 7). A file of a newer version is drawn read only. Every change is
 returned as a `VuesEdit` for `vues::apply` and shows at once; a change of view tells the app to build the query again.

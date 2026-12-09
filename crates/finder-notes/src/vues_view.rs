@@ -22,7 +22,7 @@ use crate::base_config::{self, ConfigState, MenuCombo, ToolbarInput, ToolbarSlot
 use crate::base_edit::BaseEdit;
 use crate::meta::{MetaDef, MetaType};
 use finder_widgets::tabs::{self, TabSet, TabViewOptions};
-use crate::vues::{self, CalendarKey, CalendarMode, ColumnSource, Layout, TargetKind, Vues, VuesEdit, KNOWN_FIELDS};
+use crate::vues::{self, CalendarKey, CalendarMode, ColumnSource, GanttScale, Layout, TargetKind, Vues, VuesEdit, KNOWN_FIELDS};
 use crate::vues_calendar::{self, CalendarInput, CalendarViewState};
 use crate::vues_kanban::{self, KanbanInput, KanbanViewState, TagMove};
 use crate::vues_query::{Evaluator, RowData, TagNode};
@@ -39,6 +39,16 @@ pub enum VuesMode {
     Edit,
     /// a `.vues` inside a markdown note: the tabs of the views and the cells, no toolbar and no configuration
     Read,
+}
+
+/// Which toolbar a `.vues` shows in edit mode
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum VuesBar {
+    /// search, settings, fields, filters (quick and pinned), sort, color, ⋯ ([`crate::vues_bar`])
+    #[default]
+    Simple,
+    /// the bar of the bases, with the expressions ([`crate::base_config`])
+    Classic,
 }
 
 /// What the view of a `.vues` draws
@@ -68,6 +78,8 @@ pub struct VuesViewInput<'a> {
     pub mode: VuesMode,
     /// a table with no row is replaced by an empty page ("Aucun élément"), without header
     pub empty_page: bool,
+    /// the toolbar of the edit mode
+    pub bar: VuesBar,
 }
 
 #[derive(Default, Debug)]
@@ -87,6 +99,8 @@ pub struct VuesViewOutput {
     pub selection: Option<Vec<String>>,
     /// the file does not read
     pub error: Option<String>,
+    /// the person asked for the other toolbar
+    pub bar: Option<VuesBar>,
 }
 
 /// The state of the view of a `.vues`: the view shown, the states of the table, the calendar and the kanban, the
@@ -102,11 +116,17 @@ pub struct VuesViewState {
     /// (hash of the text of the app it starts from, the text edited, the model, when)
     overlay: Option<(u64, String, Vues, Instant)>,
     bufs: MenuBufs,
+    gantt: crate::vues_gantt::GanttViewState,
+    bar: crate::vues_bar::BarState,
+    /// the rows kept by the search, for (the key of the rows, the view, the text, the fields)
+    searched: Option<(u64, Vec<RowData>)>,
+    /// the colors of the color rules by path, for (the key of the rows, the rules)
+    colored: Option<(u64, HashMap<String, egui::Color32>)>,
 }
 
 /// The texts being typed in the menus of the target and of the settings
 #[derive(Default)]
-struct MenuBufs {
+pub struct MenuBufs {
     root: String,
     limit: (String, String),
     wip: HashMap<String, String>,
@@ -186,7 +206,7 @@ pub fn catalog(v: &Vues, defs: &[MetaDef]) -> Vec<String> {
 }
 
 /// The fields that give a date
-fn date_fields(v: &Vues, defs: &[MetaDef]) -> Vec<String> {
+pub(crate) fn date_fields(v: &Vues, defs: &[MetaDef]) -> Vec<String> {
     let mut out: Vec<String> = defs.iter().filter(|d| d.ty == MetaType::Date).map(|d| format!("meta.{}", d.name)).collect();
     out.extend(["file.mtime", "file.lastOpened", "pdf.created", "pdf.modified"].iter().map(|s| (*s).to_owned()));
     out.extend(v.formulas.iter().map(|(k, _)| format!("formula.{k}")));
@@ -194,7 +214,7 @@ fn date_fields(v: &Vues, defs: &[MetaDef]) -> Vec<String> {
 }
 
 /// A combo of fields; Some(new value) when one is picked (Some(None): the empty one, offered when `none` is given)
-fn field_combo(ui: &mut Ui, id: (&str, usize, &str), current: Option<&str>, choices: &[String], v: &Vues, none: Option<&str>, hint: &str) -> Option<Option<String>> {
+pub(crate) fn field_combo(ui: &mut Ui, id: (&str, usize, &str), current: Option<&str>, choices: &[String], v: &Vues, none: Option<&str>, hint: &str) -> Option<Option<String>> {
     let mut picked = None;
     let shown = current.map(|c| v.title_of(c)).or(none.map(str::to_owned)).unwrap_or_default();
     MenuCombo::new(id).selected_text(shown).width(220.0).show_ui(ui, |ui| {
@@ -217,7 +237,7 @@ fn field_combo(ui: &mut Ui, id: (&str, usize, &str), current: Option<&str>, choi
 
 /// Boxes for a list of fields; the new list when one is ticked or unticked (the order of the list kept, a new one
 /// at the end)
-fn fields_check(ui: &mut Ui, current: &[String], choices: &[String], v: &Vues, hint: &str) -> Option<Vec<String>> {
+pub(crate) fn fields_check(ui: &mut Ui, current: &[String], choices: &[String], v: &Vues, hint: &str) -> Option<Vec<String>> {
     let mut out = None;
     let q = base_config::search_box(ui, "vues-fields-search", hint);
     // the boxes flow over the whole width of the menu; the list takes the room left in the window under it
@@ -239,7 +259,7 @@ fn fields_check(ui: &mut Ui, current: &[String], choices: &[String], v: &Vues, h
     out
 }
 
-fn target_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, t: &VuesTexts, out: &mut Vec<VuesEdit>) {
+pub(crate) fn target_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, t: &VuesTexts, out: &mut Vec<VuesEdit>) {
     ui.label(RichText::new(&t.roots).strong());
     if v.target.roots.is_empty() {
         ui.weak(&t.whole_base);
@@ -310,7 +330,7 @@ fn section(ui: &mut Ui, view: usize, title: &str, open: bool, content: impl FnOn
 const SUMMARIES: &[&str] = &["count", "sum", "average", "min", "max", "range", "empty", "filled"];
 
 #[allow(clippy::too_many_arguments)]
-fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: usize, defs: &[MetaDef], tags: &[TagNode], t: &VuesTexts, out: &mut Vec<VuesEdit>) {
+pub(crate) fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: usize, defs: &[MetaDef], tags: &[TagNode], t: &VuesTexts, out: &mut Vec<VuesEdit>) {
     let Some(w) = v.views.get(view) else { return };
     ui.set_min_width(SETTINGS_WIDTH);
     let all = catalog(v, defs);
@@ -340,7 +360,8 @@ fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: usize, defs:
             });
             });
         }
-        Layout::Calendar(c) => {
+        Layout::Calendar(c) | Layout::Gantt(c) => {
+            let gantt = matches!(w.layout, Layout::Gantt(_));
             let dates = date_fields(v, defs);
             let colors: Vec<String> = defs.iter().filter(|d| d.ty == MetaType::Choice).map(|d| format!("meta.{}", d.name)).chain(v.formulas.iter().map(|(k, _)| format!("formula.{k}"))).collect();
             grid(ui, 2, &mut |ui| {
@@ -355,6 +376,18 @@ fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: usize, defs:
                         out.push(VuesEdit::SetCalendarField { view, key, field: f });
                     }
                     ui.end_row();
+                }
+                if gantt {
+                    ui.label("Échelle");
+                    ui.horizontal(|ui| {
+                        for (s, label) in [(GanttScale::Day, "Jour"), (GanttScale::Week, "Semaine"), (GanttScale::Month, "Mois")] {
+                            if ui.selectable_label(c.scale == s, label).clicked() && c.scale != s {
+                                out.push(VuesEdit::SetGanttScale { view, scale: s });
+                            }
+                        }
+                    });
+                    ui.end_row();
+                    return;
                 }
                 ui.label(&t.mode);
                 ui.horizontal(|ui| {
@@ -547,6 +580,53 @@ pub fn vues_view(ui: &mut Ui, state: &mut VuesViewState, input: &VuesViewInput) 
     out.rejected = content_out.rejected;
     out.opened = content_out.opened;
     out.selection = content_out.selection;
+    out.bar = content_out.bar;
+    out
+}
+
+/// The fields a view shows, where the search looks
+fn searched_fields(w: &vues::View) -> Vec<String> {
+    match &w.layout {
+        Layout::Table(t) => t.order.clone(),
+        Layout::Kanban(k) => std::iter::once(k.card.title.clone()).chain(k.card.fields.iter().cloned()).collect(),
+        Layout::Calendar(c) | Layout::Gantt(c) => std::iter::once(c.title.clone()).chain(c.fields.iter().cloned()).collect(),
+    }
+}
+
+fn key_of(parts: impl Hash) -> u64 {
+    let mut h = DefaultHasher::new();
+    parts.hash(&mut h);
+    h.finish()
+}
+
+/// The rows whose name or shown fields contain `query` (case ignored)
+pub fn search_rows(rows: &[RowData], ev: &Evaluator, fields: &[String], query: &str, model: &Vues, now: NaiveDateTime, t: &VuesTexts) -> Vec<RowData> {
+    let q = query.trim().to_lowercase();
+    rows.iter()
+        .filter(|r| {
+            if r.name.to_lowercase().contains(&q) {
+                return true;
+            }
+            let note = ev.note(r);
+            fields.iter().filter(|f| f.as_str() != "file.icon").any(|f| ev.value(&note, f).is_ok_and(|v| cell_text(&v, model.format_of(f), now, t).to_lowercase().contains(&q)))
+        })
+        .cloned()
+        .collect()
+}
+
+/// The colors of the color rules of a view, by path: the first rule that matches a row gives its color
+pub fn rule_colors(rows: &[RowData], ev: &Evaluator, rules: &[crate::vues_rules::Rule], defs: &[MetaDef]) -> HashMap<String, egui::Color32> {
+    let compiled: Vec<(String, egui::Color32)> = rules.iter().filter_map(|r| Some((r.to_expr(defs).ok()??, egui::Color32::from_hex(r.color.as_deref()?).ok()?))).collect();
+    let mut out = HashMap::new();
+    if compiled.is_empty() {
+        return out;
+    }
+    for r in rows {
+        let note = ev.note(r);
+        if let Some((_, c)) = compiled.iter().find(|(e, _)| ev.value(&note, e).is_ok_and(|v| crate::base_expr::truthy(&v))) {
+            out.insert(r.path.clone(), *c);
+        }
+    }
     out
 }
 
@@ -568,19 +648,30 @@ fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize
             Some(Ok(rows.iter().take(5).map(|r| (r.name.clone(), ev.value(&ev.note(r), expr).map(|v| cell_text(&v, None, input.now, t)))).collect()))
         })
     };
+    let simple = input.bar == VuesBar::Simple;
     if input.mode == VuesMode::Edit {
         let mut lead_edits: Vec<VuesEdit> = vec![];
-        let (cfg, bufs) = (&mut state.config, &mut state.bufs);
-        let toolbar = ui
-            .add_enabled_ui(editable, |ui| {
-                base_config::toolbar_with(ui, cfg, &ti, &mut preview, &mut |ui, slot| match slot {
-                    ToolbarSlot::First => base_config::icon_menu(ui, base_config::ICON_TARGET, "target", &t.target, |ui| target_menu(ui, bufs, model, t, &mut lead_edits)),
-                    ToolbarSlot::AfterColumns => base_config::icon_menu(ui, base_config::ICON_SETTINGS, "settings", &t.settings, |ui| settings_menu(ui, bufs, model, view, input.defs, input.tags, t, &mut lead_edits)),
+        let (cfg, bufs, bar_state) = (&mut state.config, &mut state.bufs, &mut state.bar);
+        if simple {
+            let bi = crate::vues_bar::BarInput { model, view, defs: input.defs, tags: input.tags, texts: t, toolbar: &ti };
+            let o = ui.add_enabled_ui(editable, |ui| crate::vues_bar::bar(ui, bar_state, cfg, bufs, &bi, &mut preview)).inner;
+            config.extend(o.edits);
+            config.extend(o.base.edits.into_iter().map(|e| from_base_edit(e, &t.kinds)));
+            if o.classic {
+                out.bar = Some(VuesBar::Classic);
+            }
+        } else {
+            let toolbar = ui
+                .add_enabled_ui(editable, |ui| {
+                    base_config::toolbar_with(ui, cfg, &ti, &mut preview, &mut |ui, slot| match slot {
+                        ToolbarSlot::First => base_config::icon_menu(ui, base_config::ICON_TARGET, "target", &t.target, |ui| target_menu(ui, bufs, model, t, &mut lead_edits)),
+                        ToolbarSlot::AfterColumns => base_config::icon_menu(ui, base_config::ICON_SETTINGS, "settings", &t.settings, |ui| settings_menu(ui, bufs, model, view, input.defs, input.tags, t, &mut lead_edits)),
+                    })
                 })
-            })
-            .inner;
-        config.extend(lead_edits);
-        config.extend(toolbar.edits.into_iter().map(|e| from_base_edit(e, &t.kinds)));
+                .inner;
+            config.extend(lead_edits);
+            config.extend(toolbar.edits.into_iter().map(|e| from_base_edit(e, &t.kinds)));
+        }
         ui.horizontal_wrapped(|ui| {
             // a table says its count at the bottom
             if !matches!(w.layout, Layout::Table(_)) {
@@ -592,11 +683,40 @@ fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize
             for w in &model.warnings {
                 ui.colored_label(ui.visuals().warn_fg_color, RichText::new(w).small());
             }
+            if !simple && ui.small_button("Barre simple").on_hover_text("Recherche, champs, filtres épinglables, tri et couleurs").clicked() {
+                out.bar = Some(VuesBar::Simple);
+            }
         });
     }
     for e in input.errors {
         ui.colored_label(ui.visuals().error_fg_color, e);
     }
+    // the search of the simple bar keeps some of the rows; the color rules color them
+    let query = if simple && input.mode == VuesMode::Edit { state.bar.search.get(&view).map(|s| s.trim().to_owned()).unwrap_or_default() } else { String::new() };
+    let mut version = input.version;
+    let shown: &[RowData] = if query.is_empty() {
+        state.searched = None;
+        input.rows
+    } else {
+        let fields = searched_fields(w);
+        let key = key_of((input.version, view, &query, &fields));
+        if state.searched.as_ref().map(|s| s.0) != Some(key) {
+            state.searched = Some((key, search_rows(input.rows, input.ev, &fields, &query, model, input.now, t)));
+        }
+        version = version.wrapping_mul(31).wrapping_add(key);
+        &state.searched.as_ref().expect("searched").1
+    };
+    let colors_key = key_of((version, view, format!("{:?}", w.colors)));
+    if !w.colors.is_empty() {
+        if state.colored.as_ref().map(|c| c.0) != Some(colors_key) {
+            state.colored = Some((colors_key, rule_colors(shown, input.ev, &w.colors, input.defs)));
+        }
+        version = version.wrapping_mul(31).wrapping_add(colors_key);
+    } else {
+        state.colored = None;
+    }
+    let row_colors = state.colored.as_ref().map(|c| &c.1);
+    let rows = shown;
     // what is left under the toolbar (and under `max_height`); a table keeps a line for its summaries and its count
     let left = ui.available_height();
     // `max_height` infinite: automatic height, each view takes what its content needs
@@ -617,7 +737,8 @@ fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize
         Layout::Table(tl) => {
             let footer = (!tl.summaries.is_empty() as u8 + 1) as f32 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.y);
             let height = height.map(|h| (h - footer).max(100.0));
-            let ti = TableInput { vues: model, view, rows: input.rows, total: input.total, ev: input.ev, defs: input.defs, tags: input.tags, version: input.version, now: input.now, editable, configurable, id: input.id, max_height: height, texts: t };
+            let total = if query.is_empty() { input.total } else { rows.len() };
+            let ti = TableInput { vues: model, view, rows, total, ev: input.ev, defs: input.defs, tags: input.tags, version, now: input.now, editable, configurable, id: input.id, max_height: height, texts: t, row_colors };
             let o = vues_table::table_view(ui, &mut state.table, &ti);
             out.edits.extend(o.edits);
             out.tag_edits.extend(o.tag_edits);
@@ -627,15 +748,25 @@ fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize
             config.extend(o.config);
         }
         Layout::Calendar(_) => {
-            let ci = CalendarInput { vues: model, view, rows: input.rows, ev: input.ev, defs: input.defs, version: input.version, now: input.now, editable, configurable, id: input.id, max_height: height, texts: t };
+            let ci = CalendarInput { vues: model, view, rows, ev: input.ev, defs: input.defs, version, now: input.now, editable, configurable, id: input.id, max_height: height, texts: t, row_colors };
             let o = vues_calendar::calendar_view(ui, &mut state.calendar, &ci);
             out.edits.extend(o.edits);
             out.opened.extend(o.opened);
             out.selection = o.clicked.map(|c| vec![c]);
             config.extend(o.config);
         }
+        Layout::Gantt(_) => {
+            let ci = CalendarInput { vues: model, view, rows, ev: input.ev, defs: input.defs, version, now: input.now, editable, configurable, id: input.id, max_height: height, texts: t, row_colors };
+            let o = crate::vues_gantt::gantt_view(ui, &mut state.gantt, &ci);
+            out.edits.extend(o.edits);
+            out.opened.extend(o.opened);
+            out.selection = o.clicked.map(|c| vec![c]);
+            if configurable {
+                config.extend(o.config);
+            }
+        }
         Layout::Kanban(_) => {
-            let ki = KanbanInput { vues: model, view, rows: input.rows, ev: input.ev, defs: input.defs, tags: input.tags, version: input.version, now: input.now, editable, id: input.id, max_height: height, texts: t };
+            let ki = KanbanInput { vues: model, view, rows, ev: input.ev, defs: input.defs, tags: input.tags, version, now: input.now, editable, id: input.id, max_height: height, texts: t, row_colors };
             let o = vues_kanban::kanban_view(ui, &mut state.kanban, &ki);
             out.edits.extend(o.edits);
             out.tag_moves.extend(o.tag_moves);
@@ -644,7 +775,6 @@ fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -715,7 +845,7 @@ views:
             })
             .collect();
         let texts = VuesTexts::default();
-        let input = VuesViewInput { text, rows: &rows, total: 6, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "g", max_height: Some(600.0), texts: &texts, errors: &[], mode: VuesMode::Edit, empty_page: false };
+        let input = VuesViewInput { text, rows: &rows, total: 6, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "g", max_height: Some(600.0), texts: &texts, errors: &[], mode: VuesMode::Edit, empty_page: false, bar: VuesBar::Simple };
         let ctx = egui::Context::default();
         let mut state = VuesViewState::new();
         for view in 0..3 {
@@ -741,7 +871,7 @@ views:
         let rows = vec![RowData { path: "/r/a.pdf".into(), name: "a.pdf".into(), metas: vec![("Statut".into(), crate::base_expr::V::Str("Fini".into()))], ..Default::default() }];
         let texts = VuesTexts::default();
         let errors = vec!["filtre x : erreur".to_owned()];
-        let input = VuesViewInput { text: TEXT, rows: &rows, total: 1, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "v", max_height: Some(500.0), texts: &texts, errors: &errors, mode: VuesMode::Edit, empty_page: false };
+        let input = VuesViewInput { text: TEXT, rows: &rows, total: 1, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "v", max_height: Some(500.0), texts: &texts, errors: &errors, mode: VuesMode::Edit, empty_page: false, bar: VuesBar::Simple };
         let ctx = egui::Context::default();
         let mut state = VuesViewState::new();
         for view in 0..3 {
@@ -774,7 +904,7 @@ views:
         let ev = Evaluator::new(&v, &q);
         let rows = vec![RowData { path: "/r/a.pdf".into(), name: "a.pdf".into(), ..Default::default() }];
         let texts = VuesTexts::default();
-        let mut input = VuesViewInput { text: TEXT, rows: &rows, total: 1, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "r", max_height: Some(500.0), texts: &texts, errors: &[], mode: VuesMode::Read, empty_page: false };
+        let mut input = VuesViewInput { text: TEXT, rows: &rows, total: 1, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "r", max_height: Some(500.0), texts: &texts, errors: &[], mode: VuesMode::Read, empty_page: false, bar: VuesBar::Simple };
         let ctx = egui::Context::default();
         let mut height = |mode, t: f64| {
             input.mode = mode;
@@ -808,7 +938,7 @@ views:
         let ctx = egui::Context::default();
         for (view, kind) in ["table", "calendar", "kanban"].iter().enumerate() {
             for (max, limit) in [(Some(400.0), 520.0), (Some(f32::INFINITY), 4000.0)] {
-                let input = VuesViewInput { text: TEXT, rows: &rows, total: 90, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "h", max_height: max, texts: &texts, errors: &[], mode: VuesMode::Read, empty_page: false };
+                let input = VuesViewInput { text: TEXT, rows: &rows, total: 90, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "h", max_height: max, texts: &texts, errors: &[], mode: VuesMode::Read, empty_page: false, bar: VuesBar::Simple };
                 let mut state = VuesViewState::new();
                 state.view = view;
                 let mut used = 0.0;
@@ -825,5 +955,78 @@ views:
                 assert!(used < limit, "{kind} with {max:?}: {used}");
             }
         }
+    }
+
+    #[test]
+    fn the_simple_bar_draws_the_four_views_and_the_search_and_the_colors_keep_their_rows() {
+        use crate::base_expr::V;
+        let text = "version: 1
+target:
+  roots: ['.']
+views:
+  - type: table
+    name: T
+    order: [file.name, Statut]
+    quickFilters:
+      - property: file.name
+        op: contains
+        value: pdf
+        pinned: true
+    colorRules:
+      - property: Statut
+        op: is
+        value: Fini
+        color: '#46a758'
+  - type: calendar
+    name: C
+    date: Échéance
+  - type: kanban
+    name: K
+    column: Statut
+  - type: gantt
+    name: G
+    date: Échéance
+";
+        let d = defs();
+        let tags: Vec<TagNode> = vec![];
+        let now = chrono::NaiveDate::from_ymd_opt(2025, 12, 1).unwrap().and_hms_opt(10, 0, 0).unwrap();
+        let v = Vues::parse(text).unwrap();
+        assert!(v.warnings.is_empty(), "{:?}", v.warnings);
+        let q = Ctx { file: std::path::Path::new("/r/v.vues"), roots: vec!["/r".into()], sep: '/', fold_paths: false, defs: &d, tags: &tags, now, force_residual: false };
+        let ev = Evaluator::new(&v, &q);
+        let day = |n: i64| crate::vues_query::day(1_764_547_200.0 + n as f64 * 86_400.0);
+        let rows: Vec<RowData> = (0..6)
+            .map(|i| RowData { path: format!("/r/{i}.pdf"), name: format!("{i}.pdf"), metas: vec![("Statut".into(), if i % 2 == 0 { V::Str("Fini".into()) } else { V::Null }), ("Échéance".into(), day(i))], ..Default::default() })
+            .collect();
+        let texts = VuesTexts::default();
+        let found = search_rows(&rows, &ev, &["file.name".into(), "Statut".into()], "FINI", &v, now, &texts);
+        assert_eq!(found.len(), 3);
+        assert_eq!(search_rows(&rows, &ev, &[], "4.p", &v, now, &texts).len(), 1);
+        let colors = rule_colors(&rows, &ev, &v.views[0].colors, &d);
+        assert_eq!(colors.len(), 3);
+        assert_eq!(colors.get("/r/0.pdf"), egui::Color32::from_hex("#46a758").ok().as_ref());
+        let input = VuesViewInput { text, rows: &rows, total: 6, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "s", max_height: Some(600.0), texts: &texts, errors: &[], mode: VuesMode::Edit, empty_page: false, bar: VuesBar::Simple };
+        let ctx = egui::Context::default();
+        let mut state = VuesViewState::new();
+        state.bar.search.insert(0, "3".into());
+        for view in 0..4 {
+            state.view = view;
+            for n in 0..3 {
+                let mut out = VuesViewOutput::default();
+                let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1100.0, 800.0))), time: Some(view as f64 + n as f64 * 0.1), ..Default::default() };
+                let mut o = ctx.run_ui(raw, |ui| out = vues_view(ui, &mut state, &input));
+                o.textures_delta.clear();
+                assert!(!out.view_changed && out.config.is_empty() && out.edits.is_empty() && out.bar.is_none() && out.error.is_none(), "view {view}: {out:?}");
+            }
+        }
+        // the search of the table kept one row
+        assert_eq!(state.searched.as_ref().map(|s| s.1.len()), None, "the search is of the table only");
+        state.view = 0;
+        let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1100.0, 800.0))), time: Some(9.0), ..Default::default() };
+        let mut o = ctx.run_ui(raw, |ui| {
+            vues_view(ui, &mut state, &input);
+        });
+        o.textures_delta.clear();
+        assert_eq!(state.searched.as_ref().map(|s| s.1.len()), Some(1));
     }
 }

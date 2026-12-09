@@ -17,13 +17,24 @@ use eframe::egui::{self, RichText};
 use finder_notes::note_view::OpenRequest;
 use finder_notes::vues::{self, Vues};
 use finder_notes::vues_table::VuesTexts;
-use finder_notes::vues_view::{vues_view, VuesMode, VuesViewInput, VuesViewState};
+use finder_notes::vues_view::{vues_view, VuesBar, VuesMode, VuesViewInput, VuesViewState};
 
 use crate::model::NoteMode;
 use finder_store::tagstore::TagStore;
 use crate::viewer::{leave_source, source_ui, Source};
 
 const MESSAGE_SECONDS: f32 = 8.0;
+
+/// The `.vues` show the classic bar of the bases (expressions) instead of the simple one (kept by the app between runs)
+static CLASSIC_BAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn classic_bar() -> bool {
+    CLASSIC_BAR.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_classic_bar(on: bool) {
+    CLASSIC_BAR.store(on, std::sync::atomic::Ordering::Relaxed);
+}
 /// the rows are read again at most this often when another program writes the database
 const REQUERY_EVERY: Duration = Duration::from_millis(600);
 
@@ -206,8 +217,12 @@ fn show_in(b: &mut VuesBody, ui: &mut egui::Ui, opens: &mut Vec<OpenRequest>, he
         errors: &built.errors,
         mode: if embedded { VuesMode::Read } else { VuesMode::Edit },
         empty_page: embedded,
+        bar: if classic_bar() { VuesBar::Classic } else { VuesBar::Simple },
     };
     let out = vues_view(ui, &mut b.state, &input);
+    if let Some(bar) = out.bar {
+        set_classic_bar(bar == VuesBar::Classic);
+    }
     if let Some(s) = &out.selection {
         b.selection = s.iter().map(PathBuf::from).collect();
     }

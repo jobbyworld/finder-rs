@@ -210,7 +210,7 @@ fn error_text(ui: &Ui, text: &str) -> RichText {
     RichText::new(text).color(ui.visuals().error_fg_color)
 }
 
-fn property_combo(ui: &mut Ui, id: egui::Id, current: &str, available: &[String], base: &Base, hint: &str) -> Option<String> {
+pub(crate) fn property_combo(ui: &mut Ui, id: egui::Id, current: &str, available: &[String], base: &Base, hint: &str) -> Option<String> {
     let mut picked = None;
     MenuCombo::new(id).selected_text(base.title_of(current)).width(220.0).show_ui(ui, |ui| {
         let q = search_box(ui, id, hint);
@@ -332,7 +332,7 @@ fn direction_button(ui: &mut Ui, descending: bool, t: &BaseTexts) -> bool {
     ui.button(if descending { &t.descending } else { &t.ascending }).clicked()
 }
 
-fn sort_menu(ui: &mut Ui, i: &ToolbarInput, out: &mut ToolbarOutput) {
+pub(crate) fn sort_menu(ui: &mut Ui, i: &ToolbarInput, out: &mut ToolbarOutput) {
     let view = i.view_ref();
     let available = available_with(i.result, &view.sort.iter().map(|s| s.property.clone()).collect::<Vec<_>>());
     let mut sort = view.sort.clone();
@@ -373,7 +373,7 @@ fn sort_menu(ui: &mut Ui, i: &ToolbarInput, out: &mut ToolbarOutput) {
     }
 }
 
-fn group_menu(ui: &mut Ui, i: &ToolbarInput, out: &mut ToolbarOutput) {
+pub(crate) fn group_menu(ui: &mut Ui, i: &ToolbarInput, out: &mut ToolbarOutput) {
     let view = i.view_ref();
     let available = available_with(i.result, &view.group_by.iter().map(|s| s.property.clone()).collect::<Vec<_>>());
     let current = view.group_by.clone();
@@ -531,7 +531,7 @@ fn filter_section(ui: &mut Ui, draft: &mut Option<Draft>, current: Option<&Filte
     Some(cleaned)
 }
 
-fn filters_menu(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, out: &mut ToolbarOutput) {
+pub(crate) fn filters_menu(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, out: &mut ToolbarOutput) {
     let view = i.view_ref();
     ui.label(RichText::new(&i.texts.view_filters).strong());
     if let Some(f) = filter_section(ui, &mut cfg.view_draft, view.filters.as_ref(), &format!("view{}", i.view), i.texts) {
@@ -546,7 +546,7 @@ fn filters_menu(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, out: &mut 
 
 // ---- formulas
 
-fn formulas_menu(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, preview: &mut dyn FnMut(&str) -> Option<Result<Vec<(String, Result<String, String>)>, String>>, out: &mut ToolbarOutput) {
+pub(crate) fn formulas_menu(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, preview: &mut dyn FnMut(&str) -> Option<Result<Vec<(String, Result<String, String>)>, String>>, out: &mut ToolbarOutput) {
     let t = i.texts;
     if cfg.preview_epoch != i.epoch {
         cfg.preview_epoch = i.epoch;
@@ -690,7 +690,7 @@ fn formula_status(ui: &mut Ui, cfg: &mut ConfigState, text: &str, parsed: &Resul
 
 // ---- the view
 
-fn view_menu(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, out: &mut ToolbarOutput) {
+pub(crate) fn view_menu(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, out: &mut ToolbarOutput) {
     let t = i.texts;
     let view = i.view_ref();
     let shown_name = if view.name.is_empty() { view.kind.clone() } else { view.name.clone() };

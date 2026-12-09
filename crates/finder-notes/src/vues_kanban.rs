@@ -70,6 +70,8 @@ pub struct KanbanInput<'a> {
     pub id: &'a str,
     pub max_height: Option<f32>,
     pub texts: &'a VuesTexts,
+    /// the colors of the color rules of the view, by path (`crate::vues_rules`)
+    pub row_colors: Option<&'a std::collections::HashMap<String, egui::Color32>>,
 }
 
 /// Where the columns come from
@@ -228,7 +230,7 @@ fn cards_of(input: &KanbanInput, layout: &KanbanLayout, board: &Board) -> Vec<Ka
                 // the field "icon" is not a line: it draws the icon of the file before the title
                 fields: layout.card.fields.iter().filter(|id| id.as_str() != "file.icon").map(|id| (input.vues.title_of(id), text(id))).collect(),
                 image,
-                color: None,
+                color: input.row_colors.and_then(|m| m.get(&row.path)).copied(),
                 icon: layout.card.fields.iter().any(|id| id == "file.icon").then(|| (row.path.clone(), row.is_dir)),
             }
         })
@@ -403,7 +405,7 @@ mod tests {
             RowData { path: "/r/a.pdf".into(), name: "a.pdf".into(), metas: vec![("Statut".into(), V::Str("Fini".into())), ("Client".into(), V::Str("Dupont".into()))], ..Default::default() },
             RowData { path: "/r/b.md".into(), name: "b.md".into(), ..Default::default() },
         ];
-        let input = KanbanInput { vues: &v, view: 0, rows: &rows, ev: &ev, defs: &d, tags: &t, version: 1, now, editable: true, id: "k", max_height: None, texts: &texts };
+        let input = KanbanInput { vues: &v, view: 0, rows: &rows, ev: &ev, defs: &d, tags: &t, version: 1, now, editable: true, id: "k", max_height: None, texts: &texts, row_colors: None };
         let ctx = egui::Context::default();
         let mut state = KanbanViewState::new();
         for n in 0..3 {
