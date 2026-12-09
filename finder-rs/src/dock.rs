@@ -140,6 +140,24 @@ pub fn restore(saved: Option<&str>) -> Tree<Pane> {
 /// with the layout rules, the share of the opacity of the sheet kept by the tabs that are not active (finder.py)
 pub(crate) const INACTIVE_SHEET: f32 = 0.45;
 
+/// The sheet of the dock region with its opacity, resolved once per frame and theme (the panes, the tabs and the corners
+/// of the dock ask for it many times in a frame)
+fn region_sheet(dark: bool) -> Option<egui::Color32> {
+    thread_local! {
+        static CACHE: std::cell::Cell<Option<(u64, bool, Option<egui::Color32>)>> = const { std::cell::Cell::new(None) };
+    }
+    let frame = finder_shell::layout::frame();
+    if let Some((f, d, sheet)) = CACHE.get() {
+        if f == frame && d == dark {
+            return sheet;
+        }
+    }
+    let dock = finder_shell::layout::resolve_for("dock", Some(dark));
+    let sheet = dock.sheet_set(dark).map(|sheet| sheet.gamma_multiply(dock.opacity));
+    CACHE.set(Some((frame, dark, sheet)));
+    sheet
+}
+
 /// The sheet of the dock: what the panes and their active tab are filled with
 pub(crate) fn sheet(visuals: &egui::Visuals) -> egui::Color32 {
     // the active tab and its pane are one piece; the rest (bars, inactive tabs, gaps) is the tint of the bands
@@ -147,9 +165,7 @@ pub(crate) fn sheet(visuals: &egui::Visuals) -> egui::Color32 {
     // like finder.py (set_glass_style(dock=...)): the glass level of the docks, else the glass of the active layer
     // with the opacity of the region, like the bars (`Resolved::sheet_fill`): the transparency of the shell lightens
     // them all, else in Split the top bar and the bottom bar would not have the color of the docks
-    let dock = finder_shell::layout::resolve_for("dock", Some(visuals.dark_mode));
-    dock.sheet_set(visuals.dark_mode)
-        .map(|sheet| sheet.gamma_multiply(dock.opacity))
+    region_sheet(visuals.dark_mode)
         .or_else(|| finder_style::style::surface_fill(visuals, finder_style::style::Surface::Dock))
         .unwrap_or_else(|| crate::app::region_fill(finder_style::style::Layer::Active, "dock", visuals))
 }
@@ -494,12 +510,8 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
 }
 
 impl Behavior<'_> {
-    /// Whether the tile has the focus: the last one clicked, else the central pane of the active tab. One at a time.
     fn is_focused(&self, tiles: &Tiles<Pane>, tile_id: TileId) -> bool {
-        match self.app.focus_tile {
-            Some(t) => t == tile_id,
-            None => matches!(tiles.get(tile_id), Some(Tile::Pane(Pane::Central(n))) if *n == self.app.active_tab_number()),
-        }
+        is_focused(self.app, tiles, tile_id)
     }
 
     /// What the app gives to the look of its tabs: the sheet of the dock for the active tab, the outlines and the
@@ -586,7 +598,19 @@ pub(crate) fn side_content(app: &mut FinderApp, ui: &mut egui::Ui, pane: Pane) {
     }
 }
 
+/// Whether the tile has the focus: the last one clicked, else the central pane of the active tab. One at a time.
+fn is_focused(app: &FinderApp, tiles: &Tiles<Pane>, tile_id: TileId) -> bool {
+    match app.focus_tile {
+        Some(t) => t == tile_id,
+        None => matches!(tiles.get(tile_id), Some(Tile::Pane(Pane::Central(n))) if *n == app.active_tab_number()),
+    }
+}
+
 pub fn show(app: &mut FinderApp, tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
+    // the tile that had the focus was closed: the focus goes back to the central pane of the active tab
+    if app.focus_tile.is_some_and(|t| tree.tiles.get(t).is_none()) {
+        app.focus_tile = None;
+    }
     // the glass of the bands is laid down once the sheets are known: it is not under them, so the
     // active glass does not depend on the inactive one
     // the margin of the dock (`layout.dock.margin`) replaces the one of the central area around it: the dock is drawn in
@@ -647,10 +671,7 @@ pub fn show(app: &mut FinderApp, tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
     shapes.extend(behavior.fills.drain(..));
     {
         for (tile, area) in &behavior.panes {
-            let focused = match behavior.app.focus_tile {
-                Some(t) => t == *tile,
-                None => matches!(tree.tiles.get(*tile), Some(Tile::Pane(Pane::Central(n))) if *n == behavior.app.active_tab_number()),
-            };
+            let focused = is_focused(behavior.app, &tree.tiles, *tile);
             let (width, color) = behavior.app.outline(ui.visuals(), focused);
             let pts = pane_outline(*area, behavior.active_tabs.get(tile).copied(), behavior.barred.contains(tile), pane_radius(ui.visuals().dark_mode));
             ui.painter().add(egui::Shape::closed_line(dedup(pts, true), egui::Stroke::new(width, color)));

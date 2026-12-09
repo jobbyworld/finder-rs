@@ -29,6 +29,10 @@ fn has_selection(app: &FinderApp) -> bool {
 fn one_selected(app: &FinderApp) -> bool {
     app.selected.len() == 1
 }
+/// one picture selected, that the background of the app can show
+fn one_picture(app: &FinderApp) -> bool {
+    app.selected.len() == 1 && app.selected.iter().all(|p| crate::app::is_image(p))
+}
 /// the terminals are shown (the Actions pane has the focus when it is used, not a terminal)
 #[cfg(feature = "terminal")]
 fn terminal_shown(app: &FinderApp) -> bool {
@@ -156,6 +160,11 @@ pub static ACTIONS: &[Action] = &[
         let folder = target_directory(app);
         app.make_vues(&folder);
     }},
+    Action { label: "Définir comme arrière-plan de l'application", icon: "image", shortcut: None, enabled: one_picture, run: |app, ctx| {
+        if let Some(path) = app.selected_paths().into_iter().next() {
+            app.set_background_image(ctx, &path);
+        }
+    } },
     Action { label: "Réglages…", icon: "gear", shortcut: cmd(Key::Comma), enabled: always, run: |_, ctx| crate::app::settings::request_open(ctx) },
     Action { label: "Dossiers ignorés par l'indexation…", icon: "gear", shortcut: None, enabled: always, run: |app, _| app.index_ignore_edit = Some(String::new()) },
     Action { label: "Copier le chemin", icon: "copy", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::C)), enabled: has_selection, run: |app, ctx| {

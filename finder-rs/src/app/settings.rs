@@ -61,8 +61,8 @@ impl Default for Settings {
 
 const WIDTH_SIDEBAR: f32 = 220.0;
 
-/// The title of the settings window (a second window of the app does not take it for its own: `claim_new_window`)
-pub(crate) const TITLE: &str = "Réglages";
+/// The title of the settings window
+const TITLE: &str = "Réglages";
 
 impl FinderApp {
     /// Opens the window when it was asked for, and draws it while it is open. Called by the first window only
