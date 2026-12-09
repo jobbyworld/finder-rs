@@ -40,6 +40,9 @@ pub struct KanbanCard {
     pub title: String,
     /// (label, text) lines under the title; an empty text is left out
     pub fields: Vec<(String, String)>,
+    /// the chips of a line of `fields`, same index (the tags, the options of a list): (text, color, is a tag), drawn by
+    /// `KanbanOptions::chip` in place of its text
+    pub chips: Vec<Vec<(String, Color32, bool)>>,
     /// an image (an uri of the loaders of egui) above the title
     pub image: Option<String>,
     /// a band at the left of the card
@@ -61,11 +64,13 @@ pub struct KanbanOptions {
     pub image_height: f32,
     /// the rounding of a card
     pub card_radius: u8,
+    /// draws a chip of `KanbanCard::chips` (the app gives the one of its tags); None: the lines keep their text
+    pub chip: Option<fn(&mut Ui, &str, Color32, bool)>,
 }
 
 impl Default for KanbanOptions {
     fn default() -> Self {
-        KanbanOptions { id: "kanban".into(), column_width: 260.0, draggable: true, empty_text: String::new(), max_height: None, image_height: 90.0, card_radius: 8 }
+        KanbanOptions { id: "kanban".into(), column_width: 260.0, draggable: true, empty_text: String::new(), max_height: None, image_height: 90.0, card_radius: 8, chip: None }
     }
 }
 
@@ -138,14 +143,24 @@ fn draw_card(ui: &mut Ui, card: &KanbanCard, selected: bool, faded: bool, o: &Ka
                     }
                     ui.add(egui::Label::new(RichText::new(&card.title).strong()).wrap());
                 });
-                for (label, text) in &card.fields {
+                for (n, (label, text)) in card.fields.iter().enumerate() {
                     if text.is_empty() {
                         continue;
                     }
+                    let chips = card.chips.get(n).filter(|c| !c.is_empty()).zip(o.chip);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         ui.label(RichText::new(format!("{label} :")).small().weak());
-                        ui.label(RichText::new(text).small());
+                        match chips {
+                            Some((chips, draw)) => {
+                                for (text, color, tag) in chips {
+                                    draw(ui, text, *color, *tag);
+                                }
+                            }
+                            None => {
+                                ui.label(RichText::new(text).small());
+                            }
+                        }
                     });
                 }
             })

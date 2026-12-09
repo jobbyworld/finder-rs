@@ -1,10 +1,11 @@
-//! `cargo xtask bundle-macos`: Finder.app (and a .dmg) from the executable of finder-rs.
+//! `cargo xtask bundle-macos`: Finder.app (and a .dmg) from the executable of finder-rs. Without `--binary` it
+//! first builds `target/dist/finder` (`cargo build --profile dist -p finder-rs`), so the bundle is never an old build.
 //!
 //! The bundle holds the executable, an Info.plist, the icon and the style sheets: nothing else to install. It is
 //! signed ad hoc (`codesign -s -`), so on another Mac the first start asks the user to confirm in
 //! System Settings > Privacy.
 
-use crate::{app_version, option, repo};
+use crate::{app_version, build_dist, option, repo};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -50,7 +51,13 @@ fn info_plist(name: &str, bundle_id: &str, version: &str, icon: bool) -> String 
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let repo = repo();
-    let binary = option(args, "--binary").map(PathBuf::from).unwrap_or_else(|| repo.join("target/dist/finder"));
+    let binary = match option(args, "--binary") {
+        Some(path) => PathBuf::from(path),
+        None => {
+            build_dist()?;
+            repo.join("target/dist/finder")
+        }
+    };
     let out = option(args, "--out").map(PathBuf::from).unwrap_or_else(|| repo.join("dist"));
     let name = option(args, "--name").unwrap_or_else(|| "Finder".to_string());
     let bundle_id = option(args, "--bundle-id").unwrap_or_else(|| "org.finder-rs.Finder".to_string());

@@ -12,7 +12,7 @@
 //!   order, dragged by their handle.
 //! * **Filtre**: the quick filters (`quickFilters`, [`crate::vues_rules`]) of every view and of this view, each one
 //!   *Où [champ] [opérateur] [valeur]*, switched on or off, pinned or not; and the conditions written as expressions.
-//! * **Tri**, **Couleur** (`colorRules`), **…** (the view, the target, the formulas, back to the classic bar).
+//! * **Tri**, **Couleur** (`colorRules`), **…** (the view, the target, the formulas).
 //! * Under the bar, the **pinned** quick filters as chips: a click on the switch of a chip turns it on or off, a click
 //!   on its text opens it.
 //!
@@ -47,8 +47,6 @@ pub struct BarState {
 pub struct BarOutput {
     pub edits: Vec<VuesEdit>,
     pub base: ToolbarOutput,
-    /// the person asked for the classic bar
-    pub classic: bool,
 }
 
 /// What the simple bar needs
@@ -135,6 +133,9 @@ fn bar_menu(ui: &mut Ui, icon: Option<(&'static [u8], &str)>, title: &str, activ
     let widgets = ui.ctx().global_style().visuals.widgets.clone();
     let content = move |ui: &mut Ui| {
         ui.style_mut().visuals.widgets = widgets;
+        // the menus are compact: the button above already names them
+        ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
+        ui.spacing_mut().interact_size.y = ui.spacing().interact_size.y.min(20.0);
         content(ui)
     };
     let color = if active { ui.visuals().hyperlink_color } else { ui.visuals().text_color() };
@@ -162,12 +163,6 @@ fn settings_title(layout: &Layout) -> &'static str {
     }
 }
 
-/// A title of a menu, and a line under it
-fn heading(ui: &mut Ui, title: &str) {
-    ui.label(RichText::new(title).strong().size(ui.text_style_height(&egui::TextStyle::Body) + 2.0));
-    ui.add_space(2.0);
-}
-
 /// Draws the simple bar and the chips of the pinned filters
 #[allow(clippy::too_many_arguments)]
 pub fn bar(ui: &mut Ui, state: &mut BarState, cfg: &mut ConfigState, bufs: &mut MenuBufs, i: &BarInput, preview: &mut dyn FnMut(&str) -> Option<Result<Vec<(String, Result<String, String>)>, String>>) -> BarOutput {
@@ -183,24 +178,21 @@ pub fn bar(ui: &mut Ui, state: &mut BarState, cfg: &mut ConfigState, bufs: &mut 
             // from the right: ⋯, Couleur, Tri, Filtre, Champs, Lignes, the search
             bar_menu(ui, None, "…", false, |ui| more_menu(ui, cfg, bufs, i, preview, &mut out));
             bar_menu(ui, None, "Couleur", !w.colors.is_empty(), |ui| color_menu(ui, state, i, &mut out));
-            bar_menu(ui, Some((base_config::ICON_SORT, "sort")), "Tri", !w.sort.is_empty(), |ui| {
-                ui.set_min_width(380.0);
-                heading(ui, "Tri");
-                if w.sort.is_empty() {
-                    ui.weak("Aucun tri appliqué ici");
-                }
+            bar_menu(ui, Some((ICON_SORT, "sort")), "Tri", !w.sort.is_empty(), |ui| {
+                ui.set_min_width(280.0);
                 base_config::sort_menu(ui, i.toolbar, &mut out.base);
             });
             let active = i.model.target.quick.iter().chain(&w.quick).filter(|r| r.active).count() + usize::from(w.filters.is_some()) + usize::from(i.model.target.filters.is_some());
-            bar_menu(ui, Some((base_config::ICON_FILTER, "filter")), "Filtre", active > 0, |ui| filter_menu(ui, state, cfg, i, &mut out));
-            bar_menu(ui, Some((base_config::ICON_COLUMNS, "columns")), "Champs", false, |ui| fields_menu(ui, state, i, &mut out));
+            bar_menu(ui, Some((ICON_FILTER, "filter")), "Filtre", active > 0, |ui| filter_menu(ui, state, cfg, i, &mut out));
+            bar_menu(ui, Some((ICON_COLUMNS, "columns")), "Champs", false, |ui| fields_menu(ui, state, i, &mut out));
             bar_menu(ui, Some((ICON_SLIDERS, "sliders")), settings_title(&w.layout), w.group_by.is_some(), |ui| {
-                ui.set_min_width(400.0);
-                heading(ui, settings_title(&w.layout));
-                crate::vues_view::settings_menu(ui, bufs, i.model, view, i.defs, i.tags, i.texts, &mut out.edits);
+                // the group first: it is what changes the most
+                ui.horizontal(|ui| {
+                    ui.label("Grouper par");
+                    base_config::group_menu(ui, i.toolbar, &mut out.base);
+                });
                 ui.separator();
-                ui.label(RichText::new("Grouper par").strong());
-                base_config::group_menu(ui, i.toolbar, &mut out.base);
+                crate::vues_view::settings_menu(ui, bufs, i.model, view, i.defs, i.tags, i.texts, &mut out.edits);
             });
             // the search
             let text = state.search.entry(view).or_default();
@@ -219,6 +211,12 @@ pub fn bar(ui: &mut Ui, state: &mut BarState, cfg: &mut ConfigState, bufs: &mut 
     chips(ui, state, i, &mut out);
     out
 }
+
+
+/// The icons of the buttons of the bar (`assets/icons`)
+const ICON_COLUMNS: &[u8] = include_bytes!("../../../assets/icons/columns.svg");
+const ICON_FILTER: &[u8] = include_bytes!("../../../assets/icons/filter.svg");
+const ICON_SORT: &[u8] = include_bytes!("../../../assets/icons/sort.svg");
 
 // ---- the rules
 
@@ -287,7 +285,7 @@ fn value_ui(ui: &mut Ui, state: &mut BarState, list: List, n: usize, r: &Rule, i
     if let Some(options) = options {
         let mut picked = None;
         let shown = if r.value.is_empty() { "Choisir…".to_owned() } else { r.value.clone() };
-        MenuCombo::new(("vues-bar-value", list.key(), n)).selected_text(shown).width(170.0).show_ui(ui, |ui| {
+        MenuCombo::new(("vues-bar-value", list.key(), n)).selected_text(shown).width(130.0).show_ui(ui, |ui| {
             let q = base_config::search_box(ui, ("vues-bar-value-search", list.key(), n), "Chercher…");
             ScrollArea::vertical().id_salt(("vues-bar-value-list", list.key(), n)).max_height(base_config::list_height(ui)).auto_shrink([false, true]).show(ui, |ui| {
                 for o in options.iter().filter(|o| base_config::matches_search(&q, o, o)) {
@@ -301,7 +299,7 @@ fn value_ui(ui: &mut Ui, state: &mut BarState, list: List, n: usize, r: &Rule, i
     }
     let key = (list.key(), n);
     let buf = state.values.entry(key.clone()).or_insert_with(|| r.value.clone());
-    let resp = ui.add(TextEdit::singleline(buf).hint_text(kind.hint()).desired_width(170.0));
+    let resp = ui.add(TextEdit::singleline(buf).hint_text(kind.hint()).desired_width(130.0));
     if resp.lost_focus() {
         let typed = buf.clone();
         state.values.remove(&key);
@@ -337,13 +335,13 @@ fn rule_row(ui: &mut Ui, state: &mut BarState, list: List, n: usize, r: &Rule, i
         }
         field_icon(ui, kind);
         let title = i.model.title_of(&r.property);
-        if let Some(f) = pick_field(ui, (list.key(), n), &title, i, 160.0) {
+        if let Some(f) = pick_field(ui, (list.key(), n), &title, i, 130.0) {
             if f != r.property {
                 let fresh = Rule::new(&f, i.defs);
                 action = Some(RowAction::Changed(Rule { property: f, op: fresh.op, value: String::new(), ..r.clone() }));
             }
         }
-        MenuCombo::new(("vues-bar-op", list.key(), n)).selected_text(r.op.label(kind)).width(120.0).show_ui(ui, |ui| {
+        MenuCombo::new(("vues-bar-op", list.key(), n)).selected_text(r.op.label(kind)).width(110.0).show_ui(ui, |ui| {
             for op in kind.ops() {
                 if ui.selectable_label(r.op == *op, op.label(kind)).clicked() && r.op != *op {
                     action = Some(RowAction::Changed(Rule { op: *op, ..r.clone() }));
@@ -399,14 +397,25 @@ fn color_swatch(ui: &mut Ui, list: List, n: usize, r: &Rule, action: &mut Option
     let _ = (list, n);
 }
 
-/// A list of rules and its button "+ Ajouter"
-fn rules_ui(ui: &mut Ui, state: &mut BarState, list: List, i: &BarInput, empty: &str, out: &mut BarOutput) {
+/// A list of rules under a line with its title (and its tip) and its button "+ Ajouter"
+fn rules_ui(ui: &mut Ui, state: &mut BarState, list: List, i: &BarInput, title: &str, tip: &str, out: &mut BarOutput) {
     let rules = list.rules(i.model);
-    if rules.is_empty() {
-        ui.weak(empty);
-    }
     let mut next = rules.clone();
     let mut changed = false;
+    let added = ui
+        .horizontal(|ui| {
+            ui.label(RichText::new(title).strong()).on_hover_text(tip);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| pick_field(ui, (list.key(), "add"), "+ Ajouter", i, 100.0)).inner
+        })
+        .inner;
+    if let Some(f) = added {
+        let mut r = Rule::new(&f, i.defs);
+        if let List::Colors(_) = list {
+            r.color = Some(format!("#{:06x}", crate::tags::PALETTE[next.len() % crate::tags::PALETTE.len()]));
+        }
+        next.push(r);
+        changed = true;
+    }
     let mut remove = None;
     for (n, r) in rules.iter().enumerate() {
         match rule_row(ui, state, list, n, r, i) {
@@ -423,41 +432,26 @@ fn rules_ui(ui: &mut Ui, state: &mut BarState, list: List, i: &BarInput, empty: 
         state.values.retain(|k, _| k.0 != list.key());
         changed = true;
     }
-    ui.add_space(4.0);
-    if let Some(f) = ui.horizontal(|ui| pick_field(ui, (list.key(), "add"), "+ Ajouter", i, 110.0)).inner {
-        let mut r = Rule::new(&f, i.defs);
-        if let List::Colors(_) = list {
-            r.color = Some(format!("#{:06x}", crate::tags::PALETTE[next.len() % crate::tags::PALETTE.len()]));
-        }
-        next.push(r);
-        changed = true;
-    }
     if changed {
         out.edits.push(list.edit(next));
     }
 }
 
 fn filter_menu(ui: &mut Ui, state: &mut BarState, cfg: &mut ConfigState, i: &BarInput, out: &mut BarOutput) {
-    ui.set_min_width(640.0);
-    heading(ui, "Filtre");
-    ui.label(RichText::new("Toutes les vues").strong()).on_hover_text("Ces filtres s’appliquent à chaque vue du fichier");
-    rules_ui(ui, state, List::Global, i, "Aucun filtre", out);
+    ui.set_min_width(420.0);
+    let pin = "Un filtre épinglé s’affiche sous la barre : un clic sur son interrupteur l’active ou le désactive";
+    rules_ui(ui, state, List::Global, i, "Toutes les vues", &format!("Ces filtres s’appliquent à chaque vue du fichier. {pin}"), out);
     ui.separator();
-    let name = i.model.views.get(i.view).map(|w| w.name.clone()).unwrap_or_default();
-    ui.label(RichText::new(format!("Cette vue ({name})")).strong()).on_hover_text("Ces filtres s’appliquent à la vue affichée seulement");
-    rules_ui(ui, state, List::View(i.view), i, "Aucun filtre", out);
+    rules_ui(ui, state, List::View(i.view), i, "Cette vue", &format!("Ces filtres s’appliquent à la vue affichée seulement. {pin}"), out);
     ui.separator();
-    ui.weak("Un filtre épinglé s’affiche sous la barre : un clic sur son interrupteur l’active ou le désactive.");
     egui::CollapsingHeader::new("Conditions avancées (expressions)").id_salt(("vues-bar-advanced", i.view)).default_open(i.model.target.filters.is_some() || i.model.views.get(i.view).is_some_and(|w| w.filters.is_some())).show(ui, |ui| {
         base_config::filters_menu(ui, cfg, i.toolbar, &mut out.base);
     });
 }
 
 fn color_menu(ui: &mut Ui, state: &mut BarState, i: &BarInput, out: &mut BarOutput) {
-    ui.set_min_width(600.0);
-    heading(ui, "Couleur");
-    ui.weak("La première règle vérifiée donne sa couleur à la ligne, à la carte, à l’événement ou à la barre.");
-    rules_ui(ui, state, List::Colors(i.view), i, "Aucune règle de couleur ici", out);
+    ui.set_min_width(420.0);
+    rules_ui(ui, state, List::Colors(i.view), i, "Règles", "La première règle vérifiée donne sa couleur à la ligne, à la carte, à l’événement ou à la barre", out);
 }
 
 // ---- the fields
@@ -541,19 +535,18 @@ fn field_switches(ui: &mut Ui, i: &BarInput, out: &mut BarOutput) {
 
 fn fields_menu(ui: &mut Ui, state: &mut BarState, i: &BarInput, out: &mut BarOutput) {
     let Some(w) = i.model.views.get(i.view) else { return };
-    ui.set_min_width(360.0);
-    ui.set_max_width(400.0);
+    ui.set_min_width(280.0);
+    ui.set_max_width(340.0);
     let title_combo = |ui: &mut Ui, current: &str, out: &mut BarOutput, make: &dyn Fn(String) -> VuesEdit| {
         ui.horizontal(|ui| {
             ui.label("Titre");
-            if let Some(f) = pick_field(ui, ("title", i.view), &i.model.title_of(current), i, 200.0) {
+            if let Some(f) = pick_field(ui, ("title", i.view), &i.model.title_of(current), i, 180.0) {
                 out.edits.push(make(f));
             }
         });
     };
     match &w.layout {
         Layout::Table(_) => {
-            heading(ui, "Colonnes");
             field_switches(ui, i, out);
         }
         Layout::Kanban(k) => {
@@ -575,7 +568,6 @@ fn fields_menu(ui: &mut Ui, state: &mut BarState, i: &BarInput, out: &mut BarOut
             }
         }
         Layout::Calendar(c) | Layout::Gantt(c) => {
-            heading(ui, "Champs des événements");
             let view = i.view;
             title_combo(ui, &c.title, out, &|f| VuesEdit::SetCalendarField { view, key: crate::vues::CalendarKey::Title, field: Some(f) });
             field_switches(ui, i, out);
@@ -586,8 +578,7 @@ fn fields_menu(ui: &mut Ui, state: &mut BarState, i: &BarInput, out: &mut BarOut
 // ---- ⋯
 
 fn more_menu(ui: &mut Ui, cfg: &mut ConfigState, bufs: &mut MenuBufs, i: &BarInput, preview: &mut dyn FnMut(&str) -> Option<Result<Vec<(String, Result<String, String>)>, String>>, out: &mut BarOutput) {
-    ui.set_min_width(360.0);
-    heading(ui, "Vue");
+    ui.set_min_width(300.0);
     base_config::view_menu(ui, cfg, i.toolbar, &mut out.base);
     ui.separator();
     let config = finder_style::style::menu_config().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
@@ -598,11 +589,6 @@ fn more_menu(ui: &mut Ui, cfg: &mut ConfigState, bufs: &mut MenuBufs, i: &BarInp
     SubMenuButton::new("Formules").config(config).ui(ui, |ui| {
         base_config::formulas_menu(ui, cfg, i.toolbar, preview, &mut out.base);
     });
-    ui.separator();
-    if ui.button("Revenir à la barre classique").clicked() {
-        out.classic = true;
-        ui.close();
-    }
 }
 
 // ---- the chips
@@ -643,7 +629,6 @@ fn chips(ui: &mut Ui, state: &mut BarState, i: &BarInput, out: &mut BarOutput) {
                         let widgets = ui.ctx().global_style().visuals.widgets.clone();
                         MenuButton::new(label).config(config).ui(ui, |ui| {
                             ui.style_mut().visuals.widgets = widgets;
-                            ui.set_min_width(620.0);
                             ui.label(RichText::new(if list == List::Global { "Filtre de toutes les vues" } else { "Filtre de cette vue" }).strong());
                             let mut next = rules.clone();
                             match rule_row(ui, state, list, n, r, i) {

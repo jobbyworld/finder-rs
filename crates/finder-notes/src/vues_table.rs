@@ -20,7 +20,7 @@
 use std::collections::HashMap;
 
 use chrono::{NaiveDate, NaiveDateTime};
-use egui::{Align2, Frame, Sense, TextStyle, Ui};
+use egui::{Align2, Sense, TextStyle, Ui};
 
 use crate::base::SortKey;
 use crate::base_expr::V;
@@ -456,15 +456,6 @@ fn base_is_filled(v: &V) -> bool {
 
 // ---- the state
 
-/// The choice list open under a cell
-#[derive(Clone, Debug)]
-struct ChoiceEditor {
-    row: String,
-    column: usize,
-    anchor: egui::Rect,
-    fresh: bool,
-}
-
 /// The calendar open under a date cell, with the value it is changing
 #[derive(Clone, Debug)]
 struct DateEditor {
@@ -493,10 +484,11 @@ pub struct TableState {
     values: Vec<Vec<Result<V, String>>>,
     texts: Vec<Vec<String>>,
     specs: Vec<ColumnSpec>,
-    editor: Option<ChoiceEditor>,
     date_editor: Option<DateEditor>,
     /// the paths of all the tags, in the order of the tree
     tag_paths: Vec<String>,
+    /// the color of each tag, by its path (the chips of the tags, as in the views of the files)
+    tag_colors: HashMap<String, egui::Color32>,
     /// the own tags of the files that were changed, until the next version of the rows
     shown_tags: HashMap<String, Vec<String>>,
     told: Option<(usize, Snapshot)>,
@@ -580,7 +572,33 @@ fn compute(state: &mut TableState, input: &TableInput, order: &[String]) {
     state.shown.clear();
     state.shown_tags.clear();
     state.tag_paths = input.tags.iter().filter_map(|t| crate::vues_kanban::tag_path(input.tags, t.id)).collect();
+    state.tag_colors = tag_colors(input.tags);
     state.computed = Some((input.version, input.view));
+}
+
+/// The chips of a value, as the cells of the views of the files draw them: the tags (their last level, in their
+/// color) of `file.tags` and `file.ownTags`, the options of a list (in the color of the option); empty for the rest
+pub fn value_chips(id: &str, v: &V, defs: &[MetaDef], tag_colors: &HashMap<String, egui::Color32>) -> Vec<(String, egui::Color32, bool)> {
+    let items: Vec<String> = match v {
+        V::List(l) => l.iter().map(|x| x.show()).collect(),
+        V::Str(s) if !s.is_empty() => vec![s.clone()],
+        _ => return vec![],
+    };
+    if matches!(id, "file.tags" | "file.ownTags") {
+        return items.iter().map(|p| (crate::tags::last_level(p).to_owned(), tag_colors.get(p).copied().unwrap_or(egui::Color32::GRAY), true)).collect();
+    }
+    let Some(def) = id.strip_prefix("meta.").and_then(|name| defs.iter().find(|d| d.name == name)).filter(|d| d.ty == MetaType::Choice) else { return vec![] };
+    // an option without a color has the gray of the properties pane
+    let neutral = egui::Color32::from_rgb(100, 116, 139);
+    items.into_iter().map(|l| {
+        let color = def.config.options.iter().find(|o| o.label == l).and_then(|o| egui::Color32::from_hex(&o.color).ok()).unwrap_or(neutral);
+        (l, color, false)
+    }).collect()
+}
+
+/// The color of each tag by its path ("Client/Actif"), as the chips of the tags draw it
+pub fn tag_colors(tags: &[crate::vues_query::TagNode]) -> HashMap<String, egui::Color32> {
+    tags.iter().filter_map(|t| Some((crate::vues_kanban::tag_path(tags, t.id)?, egui::Color32::from_hex(&t.color).unwrap_or(egui::Color32::GRAY)))).collect()
 }
 
 /// Draws the table view. See the module
@@ -608,7 +626,6 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
         for (k, w) in &layout.column_size {
             state.grid.columns.widths.insert(k.clone(), *w);
         }
-        state.editor = None;
         let snap = snapshot(&state.grid, &order);
         state.told = Some((input.view, snap));
     }
@@ -662,13 +679,13 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
     }
     let index: HashMap<&str, usize> = input.rows.iter().enumerate().map(|(i, r)| (r.path.as_str(), i)).collect();
     let mut pending: Vec<(String, usize, Option<String>, V)> = vec![];
-    let mut open_editor: Option<(String, usize, egui::Rect)> = None;
     let mut open_date: Option<(String, usize, egui::Rect, DateTimeRange)> = None;
     let specs = state.specs.clone();
     let values = &state.values;
     let shown = &state.shown;
     let shown_tags = &state.shown_tags;
     let tag_paths = &state.tag_paths;
+    let tag_colors = &state.tag_colors;
     let mut tag_edits: Vec<TagEdit> = vec![];
     let texts = input.texts;
     let error_color = ui.visuals().error_fg_color;
@@ -721,16 +738,13 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
             painter.text(at, Align2::LEFT_CENTER, t, TextStyle::Body.resolve(ui.style()), if spec.unknown { ui.visuals().weak_text_color() } else { error_color });
             return true;
         }
-        if !input.editable {
-            return false;
-        }
         if let EditKind::Tags { own } = spec.edit {
             // the tags as chips, a click opens the tree of the tags; the ones of a folder are desaturated
             let item = &input.rows[r];
             let inherited: Vec<String> = if own { vec![] } else { item.tags.iter().filter(|t| !item.own_tags.contains(t)).cloned().collect() };
             let own_now: Vec<String> = shown_tags.get(&item.path).cloned().unwrap_or_else(|| item.own_tags.clone());
             let all: Vec<String> = own_now.iter().chain(inherited.iter()).cloned().collect();
-            let mut tags = crate::tags::Tags::new(all, HashMap::new());
+            let mut tags = crate::tags::Tags::new(all, tag_colors.clone());
             let before = tags.tags.clone();
             let mut o = crate::tags::TagsOptions::new(egui::Id::unique(("vues-tags", &row.id, c)));
             o.small = false;
@@ -745,6 +759,7 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
             o.dropdown = true;
             o.suggestions = tag_paths.clone();
             o.muted = inherited.iter().cloned().collect();
+            o.editable = input.editable;
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
             child.set_clip_rect(rect.intersect(ui.clip_rect()));
             if crate::tags::tags_edit(&mut child, &mut tags, &o) {
@@ -755,6 +770,35 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
             return true;
         }
         let Some(def) = spec.def.map(|i| &input.defs[i]) else { return false };
+        if let EditKind::Choice { multiple } = spec.edit {
+            // the editor of the lists of the views of the files and of the properties pane: chips, a list under the cell
+            use crate::property_set::{choice_combo, ChoiceChange, ChoiceSpec, PropOption};
+            let options: Vec<PropOption> = def.config.options.iter().map(|o| PropOption { id: o.id.to_string(), label: o.label.clone(), color: egui::Color32::from_hex(&o.color).ok() }).collect();
+            let selected: Vec<String> = match &current {
+                Some(V::Str(l)) => def.config.find(l).into_iter().map(|i| i.to_string()).collect(),
+                Some(V::List(l)) => l.iter().filter_map(|x| def.config.find(&x.show())).map(|i| i.to_string()).collect(),
+                _ => vec![],
+            };
+            let salt = egui::Id::unique(("vues-choice-cell", input.id, &row.id, c));
+            let mut typed = String::new();
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
+            child.set_clip_rect(rect.intersect(ui.clip_rect()));
+            let choice = ChoiceSpec { salt, options: &options, selected: &selected, multiple, open: false, editable: input.editable, width: rect.width(), add_hint: "", note: None, flat: true, muted: false };
+            let ids: Option<Vec<i64>> = match choice_combo(&mut child, &choice, &mut typed) {
+                Some(ChoiceChange::Choose(ids)) => Some(ids.iter().filter_map(|i| i.parse().ok()).collect()),
+                Some(ChoiceChange::Clear) => Some(vec![]),
+                _ => None,
+            };
+            if let Some(ids) = ids {
+                let stored = (!ids.is_empty()).then(|| meta::encode_ids(&ids, multiple));
+                let v = stored.as_deref().map_or(V::Null, |s| crate::vues_query::meta_value(def, s));
+                pending.push((row.id.clone(), c, stored, v));
+            }
+            return true;
+        }
+        if !input.editable {
+            return false;
+        }
         match spec.edit {
             EditKind::Bool => {
                 let mut checked = matches!(current, Some(V::Bool(true)));
@@ -775,34 +819,6 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
                     open_date = Some((row.id.clone(), c, rect, range_of(current.as_ref())));
                 }
                 painter.text(at, Align2::LEFT_CENTER, text, TextStyle::Body.resolve(ui.style()), ui.visuals().text_color());
-                true
-            }
-            EditKind::Choice { .. } => {
-                let resp = ui.interact(rect, egui::Id::unique(("vues-choice-cell", &row.id, c)), Sense::click());
-                if resp.hovered() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                }
-                if resp.clicked() {
-                    open_editor = Some((row.id.clone(), c, rect));
-                }
-                // the chips of the options, in their color
-                let mut x = rect.left() + 6.0;
-                let labels: Vec<String> = match &current {
-                    Some(V::Str(s)) => vec![s.clone()],
-                    Some(V::List(l)) => l.iter().map(|v| v.show()).collect(),
-                    _ => vec![],
-                };
-                let font = TextStyle::Small.resolve(ui.style());
-                for l in labels {
-                    // the colors of the chips of the tags; an option without a color has the gray of the meta pane
-                    let color = def.config.options.iter().find(|o| o.label == l).and_then(|o| egui::Color32::from_hex(&o.color).ok()).unwrap_or(egui::Color32::from_gray(150));
-                    let colors = finder_widgets::chips::chip_colors(color, ui.visuals().dark_mode, false);
-                    let galley = painter.layout_no_wrap(l, font.clone(), colors.text);
-                    let chip = egui::Rect::from_min_size(egui::pos2(x, rect.center().y - galley.size().y / 2.0 - 2.0), galley.size() + egui::vec2(12.0, 4.0));
-                    painter.rect(chip, chip.height() / 2.0, colors.fill, egui::Stroke::new(1.2, colors.edge), egui::StrokeKind::Inside);
-                    painter.galley(chip.min + egui::vec2(6.0, 2.0), galley, colors.text);
-                    x = chip.right() + 4.0;
-                }
                 true
             }
             _ => false,
@@ -828,16 +844,10 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
             out.tag_edits.push(e);
         }
     }
-    if let Some((row, column, anchor)) = open_editor {
-        state.editor = Some(ChoiceEditor { row, column, anchor, fresh: true });
-        state.date_editor = None;
-    }
     if let Some((row, column, anchor, value)) = open_date {
         state.date_editor = Some(DateEditor { row, column, anchor, value });
-        state.editor = None;
     }
     date_editor(ui, state, input, &mut out);
-    choice_editor(ui, state, input, &mut out);
 
     if let Some((row, key, text)) = grid_out.edited {
         if let Some(c) = state.specs.iter().position(|s| s.id == key) {
@@ -961,65 +971,6 @@ fn date_editor(ui: &mut Ui, state: &mut TableState, input: &TableInput, out: &mu
         push(state, input, &ed.row.clone(), ed.column, stored, v, None, out);
     }
     state.date_editor = (!got.closed).then_some(ed);
-}
-
-/// The options of the choice of the cell that was clicked, in a popup under it
-fn choice_editor(ui: &mut Ui, state: &mut TableState, input: &TableInput, out: &mut TableOutput) {
-    let Some(ed) = state.editor.clone() else { return };
-    let (Some(r), Some(def)) = (input.rows.iter().position(|x| x.path == ed.row), state.specs.get(ed.column).and_then(|s| s.def).map(|i| &input.defs[i])) else {
-        state.editor = None;
-        return;
-    };
-    let current = state.shown.get(&(ed.row.clone(), ed.column)).map(|s| s.0.clone()).or_else(|| state.values[r][ed.column].as_ref().ok().cloned()).unwrap_or(V::Null);
-    let mut ids: Vec<i64> = match &current {
-        V::Str(l) => def.config.find(l).into_iter().collect(),
-        V::List(l) => l.iter().filter_map(|x| def.config.find(&x.show())).collect(),
-        _ => vec![],
-    };
-    let multiple = def.is_multiple();
-    let mut changed = false;
-    let mut close = false;
-    let id = egui::Id::unique(("finder-vues-choice", input.id, input.view));
-    let area = egui::Area::new(id).order(egui::Order::Foreground).fixed_pos(ed.anchor.left_bottom()).constrain(true).show(ui.ctx(), |ui| {
-        Frame::popup(ui.style()).show(ui, |ui| {
-            ui.set_min_width(ed.anchor.width().max(160.0));
-            if !multiple && ui.selectable_label(ids.is_empty(), &input.texts.none).clicked() {
-                changed = !ids.is_empty();
-                ids.clear();
-                close = true;
-            }
-            for o in &def.config.options {
-                let on = ids.contains(&o.id);
-                if multiple {
-                    let mut b = on;
-                    if ui.checkbox(&mut b, &o.label).changed() {
-                        if b {
-                            ids.push(o.id);
-                        } else {
-                            ids.retain(|i| *i != o.id);
-                        }
-                        changed = true;
-                    }
-                } else if ui.selectable_label(on, &o.label).clicked() {
-                    changed = !on;
-                    ids = vec![o.id];
-                    close = true;
-                }
-            }
-        });
-    });
-    let inside = ui.ctx().pointer_interact_pos().is_some_and(|p| area.response.rect.contains(p));
-    let outside = ui.input(|i| i.pointer.any_pressed()) && !ed.fresh && !inside;
-    if ui.input(|i| i.key_pressed(egui::Key::Escape)) || outside || close {
-        state.editor = None;
-    } else if let Some(e) = state.editor.as_mut() {
-        e.fresh = false;
-    }
-    if changed {
-        let stored = (!ids.is_empty()).then(|| meta::encode_ids(&ids, multiple));
-        let v = stored.as_deref().map_or(V::Null, |s| crate::vues_query::meta_value(def, s));
-        push(state, input, &ed.row.clone(), ed.column, stored, v, None, out);
-    }
 }
 
 fn draw_summaries(ui: &mut Ui, state: &TableState, input: &TableInput, summaries: &[(String, String)]) {

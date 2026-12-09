@@ -8,7 +8,6 @@
 
 use std::collections::HashMap;
 
-use egui::containers::menu::MenuButton;
 use egui::{RichText, ScrollArea, TextEdit, Ui};
 
 use crate::base::{Base, Filter, SortKey, ViewResult};
@@ -47,7 +46,6 @@ pub struct ConfigState {
     confirm_delete: bool,
     view_draft: Option<Draft>,
     global_draft: Option<Draft>,
-    display_names: HashMap<String, String>,
     formula_text: HashMap<String, String>,
     formula_name: HashMap<String, String>,
     new_name: String,
@@ -58,10 +56,6 @@ pub struct ConfigState {
     previewed: bool,
     previews: HashMap<String, Result<Vec<(String, Result<String, String>)>, String>>,
     preview_epoch: u64,
-    /// the name typed for a new note, when the row is open
-    pub new_note: Option<String>,
-    /// the name typed is not a name of a note
-    pub new_note_error: bool,
 }
 
 /// What the toolbar needs
@@ -70,22 +64,16 @@ pub struct ToolbarInput<'a> {
     pub view: usize,
     pub result: Option<&'a ViewResult>,
     pub texts: &'a BaseTexts,
-    /// the button of the new note is offered
-    pub can_create: bool,
     /// changes when the formulas or the notes shown change: the previews are made again
     pub epoch: u64,
     /// the types a view can have, as (type, label); None: table, cards and list of the texts
     pub kinds: Option<&'a [(String, String)]>,
-    /// the menu of the group is shown
-    pub group: bool,
-    /// the menu of the columns (`order`) is shown
-    pub columns: bool,
 }
 
 impl<'a> ToolbarInput<'a> {
     /// The toolbar of a base: the three types of Obsidian, every menu
-    pub fn new(base: &'a Base, view: usize, result: Option<&'a ViewResult>, texts: &'a BaseTexts, can_create: bool, epoch: u64) -> Self {
-        ToolbarInput { base, view, result, texts, can_create, epoch, kinds: None, group: true, columns: true }
+    pub fn new(base: &'a Base, view: usize, result: Option<&'a ViewResult>, texts: &'a BaseTexts, epoch: u64) -> Self {
+        ToolbarInput { base, view, result, texts, epoch, kinds: None }
     }
 }
 
@@ -93,30 +81,6 @@ impl<'a> ToolbarInput<'a> {
 #[derive(Default, Debug)]
 pub struct ToolbarOutput {
     pub edits: Vec<BaseEdit>,
-    /// the name typed for a new note, confirmed
-    pub create: Option<String>,
-}
-
-/// A menu of the toolbar (a button that opens a popup)
-pub fn menu(ui: &mut Ui, title: &str, content: impl FnOnce(&mut Ui)) {
-    MenuButton::new(title).config(finder_style::style::menu_config().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)).ui(ui, content);
-}
-
-/// The icons of the buttons of the toolbar (`assets/icons`)
-pub const ICON_VIEW: &[u8] = include_bytes!("../../../assets/icons/eye.svg");
-pub const ICON_TARGET: &[u8] = include_bytes!("../../../assets/icons/target.svg");
-pub const ICON_COLUMNS: &[u8] = include_bytes!("../../../assets/icons/columns.svg");
-pub const ICON_SETTINGS: &[u8] = include_bytes!("../../../assets/icons/gear.svg");
-pub const ICON_SORT: &[u8] = include_bytes!("../../../assets/icons/sort.svg");
-pub const ICON_GROUP: &[u8] = include_bytes!("../../../assets/icons/group.svg");
-pub const ICON_FILTER: &[u8] = include_bytes!("../../../assets/icons/filter.svg");
-pub const ICON_FORMULA: &[u8] = include_bytes!("../../../assets/icons/formula.svg");
-
-/// A menu of the toolbar with an SVG icon before its title (the icon has the color of the text)
-pub fn icon_menu(ui: &mut Ui, icon: &'static [u8], name: &str, title: &str, content: impl FnOnce(&mut Ui)) {
-    let side = BAR_FONT_SIZE + 3.0;
-    let image = egui::Image::from_bytes(format!("bytes://glyph/{name}.svg"), icon).tint(ui.visuals().text_color()).fit_to_exact_size(egui::vec2(side, side));
-    MenuButton::new((image, title)).config(finder_style::style::menu_config().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)).ui(ui, content);
 }
 
 /// The height of the lists of properties of the menus, before they scroll
@@ -143,16 +107,6 @@ pub fn search_box(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, hint:
 /// Whether a property (its title or its id) answers the search typed in a [`search_box`]
 pub fn matches_search(query: &str, title: &str, id: &str) -> bool {
     query.is_empty() || title.to_lowercase().contains(query) || id.to_lowercase().contains(query)
-}
-
-/// The size of the text of the toolbar buttons
-const BAR_FONT_SIZE: f32 = 10.0;
-
-/// A thin vertical line between two buttons of the toolbar
-pub fn bar_separator(ui: &mut Ui) {
-    let h = ui.spacing().interact_size.y * 0.7;
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(1.0, h), egui::Sense::hover());
-    ui.painter().vline(rect.center().x, rect.y_range(), egui::Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color));
 }
 
 /// A list of choices for the content of a menu. egui's `ComboBox` opens its list in a layer of its own, and for the menu
@@ -233,91 +187,6 @@ fn available_with(result: Option<&ViewResult>, extra: &[String]) -> Vec<String> 
         }
     }
     v
-}
-
-// ---- columns
-
-/// A column being dragged in the menu of the columns
-#[derive(Clone)]
-struct ColumnDrag {
-    view: usize,
-    id: String,
-}
-
-fn columns_menu(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, out: &mut ToolbarOutput) {
-    let view = &i.view_ref();
-    let order: Vec<String> = if view.order.is_empty() { vec!["file.name".to_owned()] } else { view.order.clone() };
-    let t = i.texts;
-    let mut new_order = order.clone();
-    let mut changed = false;
-    let mut rects: Vec<egui::Rect> = Vec::with_capacity(order.len());
-    for id in order.iter() {
-        let row = ui.horizontal(|ui| {
-            let mut shown = true;
-            if ui.checkbox(&mut shown, "").on_hover_text(&t.hide).changed() {
-                new_order.retain(|x| x != id);
-                changed = true;
-            }
-            // the handle: the column is dragged by its title, like the headers of a table
-            let title = i.base.title_of(&strip_title(id));
-            let drag = ui.dnd_drag_source(egui::Id::unique(("base-column-drag", i.view, id)), ColumnDrag { view: i.view, id: id.clone() }, |ui| {
-                ui.label(format!("≡  {title}"));
-            });
-            drag.response.on_hover_cursor(egui::CursorIcon::Grab);
-            let current = i.base.display_names.iter().find(|(k, _)| k == id).map(|(_, v)| v.clone()).unwrap_or_default();
-            let text = cfg.display_names.entry(id.clone()).or_insert_with(|| current.clone());
-            let r = ui.add(TextEdit::singleline(text).hint_text(&title).desired_width(150.0));
-            if r.lost_focus() && *text != current {
-                out.edits.push(BaseEdit::SetDisplayName { id: id.clone(), name: if text.trim().is_empty() { None } else { Some(text.trim().to_owned()) } });
-            }
-            if !r.has_focus() && *text == current {
-                cfg.display_names.remove(id);
-            }
-            ui.label(RichText::new(id).color(ui.visuals().weak_text_color()));
-        });
-        rects.push(row.response.rect);
-    }
-    // the drop: a line where the column goes, the order changes when the mouse is released
-    if let (Some(d), Some(pos)) = (egui::DragAndDrop::payload::<ColumnDrag>(ui.ctx()).filter(|d| d.view == i.view), ui.ctx().pointer_interact_pos()) {
-        if let (Some(from), Some(last)) = (order.iter().position(|x| *x == d.id), rects.last()) {
-            let to = rects.iter().position(|r| pos.y < r.center().y).unwrap_or(rects.len());
-            let y = rects.get(to).map_or(last.bottom() + 1.0, |r| r.top() - 1.0);
-            let x = ui.min_rect().x_range();
-            ui.painter().hline(x, y, ui.visuals().selection.stroke);
-            if ui.input(|inp| inp.pointer.any_released()) {
-                egui::DragAndDrop::clear_payload(ui.ctx());
-                let col = new_order.iter().position(|x| *x == d.id);
-                if let Some(col) = col.filter(|_| to != from && to != from + 1) {
-                    let moved = new_order.remove(col);
-                    new_order.insert(if to > from { to - 1 } else { to }, moved);
-                    changed = true;
-                }
-            }
-        }
-    }
-    let available = available_with(i.result, &[]);
-    let rest: Vec<&String> = available.iter().filter(|p| !order.contains(p)).collect();
-    if !rest.is_empty() {
-        ui.separator();
-        ui.label(RichText::new(&t.add_property).color(ui.visuals().weak_text_color()));
-        let q = search_box(ui, ("base-columns-search", i.view), &t.search_property);
-        ScrollArea::vertical().id_salt("base-columns-rest").max_height(list_height(ui)).min_scrolled_height(list_height(ui)).auto_shrink([false, true]).show(ui, |ui| {
-            for p in rest.into_iter().filter(|p| matches_search(&q, &i.base.title_of(p), p)) {
-                let mut shown = false;
-                if ui.checkbox(&mut shown, i.base.title_of(p)).changed() {
-                    new_order.push(p.clone());
-                    changed = true;
-                }
-            }
-        });
-    }
-    if changed {
-        out.edits.push(BaseEdit::SetOrder { view: i.view, order: new_order });
-    }
-}
-
-fn strip_title(id: &str) -> String {
-    id.to_owned()
 }
 
 impl ToolbarInput<'_> {
@@ -751,111 +620,6 @@ pub(crate) fn view_menu(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, ou
             }
         });
     }
-}
-
-/// Draws the toolbar. `preview` evaluates a formula on the first notes of the view (None while the notes are busy)
-pub fn toolbar(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, preview: &mut dyn FnMut(&str) -> Option<Result<Vec<(String, Result<String, String>)>, String>>) -> ToolbarOutput {
-    toolbar_with(ui, cfg, i, preview, &mut |_, _| {})
-}
-
-/// Where the caller draws its menus in the toolbar
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ToolbarSlot {
-    /// before everything
-    First,
-    /// after the menu of the columns
-    AfterColumns,
-}
-
-/// The toolbar with menus of the caller drawn first, in the same row (the `.vues` add the target and the settings of
-/// a calendar or a kanban)
-pub fn toolbar_with(ui: &mut Ui, cfg: &mut ConfigState, i: &ToolbarInput, preview: &mut dyn FnMut(&str) -> Option<Result<Vec<(String, Result<String, String>)>, String>>, leading: &mut dyn FnMut(&mut Ui, ToolbarSlot)) -> ToolbarOutput {
-    let mut out = ToolbarOutput::default();
-    let t = i.texts;
-    cfg.previewed = false;
-    // one bar: a rounded frame like the segmented controls, flat buttons separated by thin lines
-    let v = ui.visuals().clone();
-    let base = f32::from(v.widgets.inactive.corner_radius.nw);
-    let outer = if base == 0.0 { 0.0 } else { (base.clamp(6.0, 12.0) + 2.0).min(14.0) };
-    egui::Frame::new()
-        .fill(v.widgets.inactive.weak_bg_fill.gamma_multiply(0.9))
-        .stroke(egui::Stroke::new(1.0, v.widgets.noninteractive.bg_stroke.color))
-        .corner_radius(outer)
-        .inner_margin(egui::Margin::symmetric(3, 2))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let s = ui.style_mut();
-                s.spacing.item_spacing.x = 2.0;
-                // the text of the bar is as small as the titles of the tabs above it
-                for style in [egui::TextStyle::Button, egui::TextStyle::Body] {
-                    if let Some(f) = s.text_styles.get_mut(&style) {
-                        f.size = BAR_FONT_SIZE;
-                    }
-                }
-                s.override_font_id = None;
-                s.visuals.widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
-                s.visuals.widgets.open.weak_bg_fill = egui::Color32::TRANSPARENT;
-                for w in [&mut s.visuals.widgets.inactive, &mut s.visuals.widgets.hovered, &mut s.visuals.widgets.active, &mut s.visuals.widgets.open] {
-                    w.bg_stroke = egui::Stroke::NONE;
-                }
-                icon_menu(ui, ICON_VIEW, "view", &t.view_options, |ui| view_menu(ui, cfg, i, &mut out));
-                bar_separator(ui);
-                let start = ui.next_widget_position().x;
-                leading(ui, ToolbarSlot::First);
-                if ui.next_widget_position().x > start {
-                    bar_separator(ui);
-                }
-                if i.columns {
-                    icon_menu(ui, ICON_COLUMNS, "columns", &t.properties, |ui| columns_menu(ui, cfg, i, &mut out));
-                    bar_separator(ui);
-                }
-                let start = ui.next_widget_position().x;
-                leading(ui, ToolbarSlot::AfterColumns);
-                if ui.next_widget_position().x > start {
-                    bar_separator(ui);
-                }
-                icon_menu(ui, ICON_SORT, "sort", &t.sort, |ui| sort_menu(ui, i, &mut out));
-                if i.group {
-                    bar_separator(ui);
-                    icon_menu(ui, ICON_GROUP, "group", &t.group, |ui| group_menu(ui, i, &mut out));
-                }
-                bar_separator(ui);
-                icon_menu(ui, ICON_FILTER, "filter", &t.filters, |ui| filters_menu(ui, cfg, i, &mut out));
-                bar_separator(ui);
-                icon_menu(ui, ICON_FORMULA, "formula", &t.formulas, |ui| formulas_menu(ui, cfg, i, preview, &mut out));
-                if i.can_create {
-                    bar_separator(ui);
-                    if ui.button(&t.new_note).clicked() {
-                        cfg.new_note = if cfg.new_note.is_some() { None } else { Some(String::new()) };
-                    }
-                }
-            });
-        });
-    if i.can_create {
-        let mut close = false;
-        if let Some(name) = cfg.new_note.as_mut() {
-            ui.horizontal(|ui| {
-                let r = ui.add(TextEdit::singleline(name).hint_text(&t.new_note_hint).desired_width(240.0));
-                let enter = r.lost_focus() && ui.input(|inp| inp.key_pressed(egui::Key::Enter));
-                let ok = !name.trim().is_empty();
-                if (ui.add_enabled(ok, egui::Button::new(&t.create)).clicked() || (enter && ok)) && ok {
-                    out.create = Some(name.trim().to_owned());
-                    close = true;
-                }
-                if ui.button(&t.cancel).clicked() {
-                    close = true;
-                }
-            });
-            if cfg.new_note_error {
-                ui.label(error_text(ui, &t.invalid_note_name));
-            }
-        }
-        if close {
-            cfg.new_note = None;
-            cfg.new_note_error = false;
-        }
-    }
-    out
 }
 
 #[cfg(test)]

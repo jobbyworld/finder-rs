@@ -236,8 +236,6 @@ struct Saved {
     /// an accent chosen with the color picker
     accent_custom: Option<[u8; 3]>,
     show_hidden: bool,
-    /// the `.vues` show the classic bar of the bases instead of the simple one
-    vues_classic_bar: bool,
     /// Windows: the folders in the blue of the Finder, not the yellow of the Explorer
     blue_folders: bool,
     /// reload the style sheet when its file changes
@@ -304,7 +302,6 @@ impl Default for Saved {
             looks: Default::default(),
             accent_custom: None,
             show_hidden: false,
-            vues_classic_bar: false,
             blue_folders: !cfg!(target_os = "macos"),
             watch_sheet: false,
             dock: None,
@@ -640,7 +637,6 @@ impl FinderApp {
             looks: self.looks.clone(),
             accent_custom: self.accent_custom,
             show_hidden: self.show_hidden,
-            vues_classic_bar: crate::vuesbody::classic_bar(),
             blue_folders: self.blue_folders,
             sheet_name: Some(self.sheet.clone()),
             show_dock: false,
@@ -709,7 +705,6 @@ impl FinderApp {
         let sheet = saved.sheet_name.clone().unwrap_or_else(|| "finder".to_owned());
         crate::sheets::set_current(&sheet);
         let core = default_core();
-        crate::vuesbody::set_classic_bar(saved.vues_classic_bar);
         let mut views = Views::new(&core, &folder, saved.show_hidden);
         views.set_column_widths(&saved.column_widths);
         views.set_hidden_columns(&saved.hidden_columns);
@@ -890,7 +885,6 @@ impl eframe::App for FinderApp {
             looks: self.looks.clone(),
             accent_custom: self.accent_custom,
             show_hidden: self.show_hidden,
-            vues_classic_bar: crate::vuesbody::classic_bar(),
             blue_folders: self.blue_folders,
             watch_sheet: self.watch_sheet,
             dock: self.dock.as_ref().and_then(|d| serde_json::to_string(d).ok()),

@@ -53,7 +53,7 @@ pub fn build(store: Option<&TagStore>, text: &str, path: &Path, view: usize, key
         Err(_) => return built, // the view shows the error of the file
     };
     built.defs = store.meta_defs();
-    built.tags = store.all().into_iter().map(|t| TagNode { id: t.id, name: t.name, parent: t.parent }).collect();
+    built.tags = store.all().into_iter().map(|t| TagNode { id: t.id, name: t.name, parent: t.parent, color: t.color }).collect();
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
     let roots: Vec<String> = vues.resolve_roots(&dir, home.as_deref()).iter().map(|r| key(r)).collect();

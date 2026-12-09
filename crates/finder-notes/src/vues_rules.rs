@@ -22,6 +22,7 @@ pub enum Op {
     Contains,
     NotContains,
     StartsWith,
+    NotStartsWith,
     EndsWith,
     IsEmpty,
     IsNotEmpty,
@@ -38,7 +39,7 @@ pub enum Op {
 }
 
 impl Op {
-    pub const ALL: [Op; 16] = [Op::Is, Op::IsNot, Op::Contains, Op::NotContains, Op::StartsWith, Op::EndsWith, Op::IsEmpty, Op::IsNotEmpty, Op::Gt, Op::Gte, Op::Lt, Op::Lte, Op::HasTag, Op::NotHasTag, Op::IsTrue, Op::IsFalse];
+    pub const ALL: [Op; 17] = [Op::Is, Op::IsNot, Op::Contains, Op::NotContains, Op::StartsWith, Op::NotStartsWith, Op::EndsWith, Op::IsEmpty, Op::IsNotEmpty, Op::Gt, Op::Gte, Op::Lt, Op::Lte, Op::HasTag, Op::NotHasTag, Op::IsTrue, Op::IsFalse];
 
     /// The name in the file
     pub fn name(self) -> &'static str {
@@ -48,6 +49,7 @@ impl Op {
             Op::Contains => "contains",
             Op::NotContains => "notContains",
             Op::StartsWith => "startsWith",
+            Op::NotStartsWith => "notStartsWith",
             Op::EndsWith => "endsWith",
             Op::IsEmpty => "isEmpty",
             Op::IsNotEmpty => "isNotEmpty",
@@ -89,6 +91,7 @@ impl Op {
             Op::Contains => "contient",
             Op::NotContains => "ne contient pas",
             Op::StartsWith => "commence par",
+            Op::NotStartsWith => "ne commence pas par",
             Op::EndsWith => "finit par",
             Op::IsEmpty => "est vide",
             Op::IsNotEmpty => "n’est pas vide",
@@ -125,7 +128,7 @@ impl Kind {
     /// The operators of the kind, the first one being the one of a new rule
     pub fn ops(self) -> &'static [Op] {
         match self {
-            Kind::Text => &[Op::Contains, Op::NotContains, Op::Is, Op::IsNot, Op::StartsWith, Op::EndsWith, Op::IsEmpty, Op::IsNotEmpty],
+            Kind::Text => &[Op::Contains, Op::NotContains, Op::Is, Op::IsNot, Op::StartsWith, Op::NotStartsWith, Op::EndsWith, Op::IsEmpty, Op::IsNotEmpty],
             Kind::Number => &[Op::Is, Op::IsNot, Op::Gt, Op::Gte, Op::Lt, Op::Lte, Op::IsEmpty, Op::IsNotEmpty],
             Kind::Date => &[Op::Is, Op::Lt, Op::Gt, Op::Lte, Op::Gte, Op::IsEmpty, Op::IsNotEmpty],
             Kind::Bool => &[Op::IsTrue, Op::IsFalse],
@@ -254,6 +257,7 @@ impl Rule {
             (Op::Contains, _) => format!("{f}.lower().contains({low})"),
             (Op::NotContains, _) => not(format!("{f}.lower().contains({low})")),
             (Op::StartsWith, _) => format!("{f}.lower().startsWith({low})"),
+            (Op::NotStartsWith, _) => not(format!("{f}.lower().startsWith({low})")),
             (Op::EndsWith, _) => format!("{f}.lower().endsWith({low})"),
             (op, k) => return Err(format!("« {} » ne s’applique pas à ce champ ({k:?})", op.name())),
         };
@@ -432,6 +436,7 @@ mod tests {
         assert!(r("meta.Échéance", Op::Lt, "demain matin").is_err());
         assert_eq!(r("file.name", Op::Contains, "TeSt").unwrap().unwrap(), "!file.name.isEmpty() && (file.name.lower().contains(\"test\"))");
         assert_eq!(r("meta.Nom long", Op::IsEmpty, "").unwrap().unwrap(), "meta[\"Nom long\"].isEmpty()");
+        assert_eq!(r("file.name", Op::NotStartsWith, "Rap").unwrap().unwrap(), "!file.name.isEmpty() && (!(file.name.lower().startsWith(\"rap\")))");
         assert_eq!(r("file.tags", Op::HasTag, "Client/Actif").unwrap().unwrap(), "file.hasTag(\"Client/Actif\")");
         assert_eq!(date_expr("+7").unwrap(), "(today() + \"7 days\")");
         assert_eq!(date_expr("31/01/2025").unwrap(), "date(\"2025-01-31\")");

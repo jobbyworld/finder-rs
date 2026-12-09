@@ -209,6 +209,8 @@ fn file_uri(path: &str) -> String {
 }
 
 fn cards_of(input: &KanbanInput, layout: &KanbanLayout, board: &Board) -> Vec<KanbanCard> {
+    let tag_colors = crate::vues_table::tag_colors(input.tags);
+    let shown: Vec<&String> = layout.card.fields.iter().filter(|id| id.as_str() != "file.icon").collect();
     input
         .rows
         .iter()
@@ -228,7 +230,8 @@ fn cards_of(input: &KanbanInput, layout: &KanbanLayout, board: &Board) -> Vec<Ka
                 column: column_of(board, row, input.defs),
                 title,
                 // the field "icon" is not a line: it draws the icon of the file before the title
-                fields: layout.card.fields.iter().filter(|id| id.as_str() != "file.icon").map(|id| (input.vues.title_of(id), text(id))).collect(),
+                fields: shown.iter().map(|id| (input.vues.title_of(id), text(id))).collect(),
+                chips: shown.iter().map(|id| input.ev.value(&note, id).map(|v| crate::vues_table::value_chips(id, &v, input.defs, &tag_colors)).unwrap_or_default()).collect(),
                 image,
                 color: input.row_colors.and_then(|m| m.get(&row.path)).copied(),
                 icon: layout.card.fields.iter().any(|id| id == "file.icon").then(|| (row.path.clone(), row.is_dir)),
@@ -276,6 +279,9 @@ pub fn kanban_view(ui: &mut Ui, state: &mut KanbanViewState, input: &KanbanInput
         },
         draggable: input.editable,
         max_height: height,
+        chip: Some(|ui, text, color, tag| {
+            crate::tags::tag_badge(ui, text, color, tag, true);
+        }),
         ..Default::default()
     };
     let mut moved = None;
@@ -339,7 +345,7 @@ mod tests {
     }
 
     fn tags() -> Vec<TagNode> {
-        let t = |id, name: &str, parent| TagNode { id, name: name.into(), parent };
+        let t = |id, name: &str, parent| TagNode { id, name: name.into(), parent, color: String::new() };
         vec![t(1, "Étape", None), t(2, "Devis", Some(1)), t(3, "Signé", Some(1)), t(4, "Autre", None)]
     }
 

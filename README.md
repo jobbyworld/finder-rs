@@ -17,7 +17,7 @@ A file manager in pure Rust, built on [egui](https://github.com/emilk/egui): one
 ```bash
 cargo run --release -p finder-rs -- [folder]       # run
 cargo build --profile dist -p finder-rs            # the executable of the release: target/dist/finder
-cargo xtask bundle-macos                           # macOS: dist/Finder.app and dist/Finder.dmg
+cargo xtask bundle-macos                           # macOS: builds target/dist, then dist/Finder.app and dist/Finder.dmg
 cargo xtask shellext install                       # Windows 11: "Ouvrir avec Finder" in the short context menu
 cargo xtask debug [folder]                         # the app with --debug (events logged to the terminal and a file)
 cargo test --workspace

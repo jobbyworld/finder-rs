@@ -40,6 +40,8 @@ pub struct TagNode {
     pub id: i64,
     pub name: String,
     pub parent: Option<i64>,
+    /// `#rrggbb`, the color of its chip (gray when it does not read)
+    pub color: String,
 }
 
 /// What the query needs to know about the app and the database
@@ -1232,7 +1234,7 @@ mod tests {
     }
 
     fn tags() -> Vec<TagNode> {
-        let t = |id, name: &str, parent| TagNode { id, name: name.into(), parent };
+        let t = |id, name: &str, parent| TagNode { id, name: name.into(), parent, color: String::new() };
         vec![t(1, "Client", None), t(2, "Actif", Some(1)), t(3, "Ancien", Some(1)), t(4, "Facture", None), t(5, "Urgent", None)]
     }
 
@@ -1431,6 +1433,8 @@ mod tests {
             ("meta[\"Client\"].contains(\"&\")", true, &["b/contrat.docx", "b/facture 2.pdf"]),
             ("Client.startsWith(\"Dup\")", true, &["a/devis.PDF", "a/notes.md", "a/sub/facture_01.pdf", "a/sub/photo.jpg"]),
             ("Client.endsWith(\"fils\")", true, &["b/contrat.docx", "b/facture 2.pdf"]),
+            // a quick filter "ne commence pas par" (vues_rules): an empty field does not match
+            ("!meta.Client.isEmpty() && (!(meta.Client.lower().startsWith(\"dup\")))", false, &["b/contrat.docx", "b/facture 2.pdf"]),
             ("Client == null", true, &["archives/.cache", "archives/vieux.pdf", "sans extension"]),
             ("meta.Payée", true, &["a/sub/facture_01.pdf"]),
             ("meta.Payée == false", true, &["b/facture 2.pdf"]),
