@@ -137,7 +137,7 @@ fn bar_menu(ui: &mut Ui, icon: Option<(&'static [u8], &str)>, title: &str, activ
         ui.style_mut().visuals.widgets = widgets;
         content(ui)
     };
-    let color = if active { ui.visuals().selection.stroke.color } else { ui.visuals().text_color() };
+    let color = if active { ui.visuals().hyperlink_color } else { ui.visuals().text_color() };
     let text = RichText::new(if active { format!("{title} •") } else { title.to_owned() }).color(color);
     let config = finder_style::style::menu_config().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
     match icon {
@@ -357,7 +357,7 @@ fn rule_row(ui: &mut Ui, state: &mut BarState, list: List, n: usize, r: &Rule, i
         }
         if !color {
             let side = ui.text_style_height(&egui::TextStyle::Body);
-            let tint = if r.pinned { ui.visuals().selection.stroke.color } else { ui.visuals().weak_text_color() };
+            let tint = if r.pinned { ui.visuals().hyperlink_color } else { ui.visuals().weak_text_color() };
             let pin = egui::Image::from_bytes("bytes://glyph/pin.svg", ICON_PIN).tint(tint).fit_to_exact_size(vec2(side, side));
             if ui.add(egui::Button::image(pin).frame(false)).on_hover_text(if r.pinned { "Désépingler (ne plus montrer sous la barre)" } else { "Épingler sous la barre" }).clicked() {
                 action = Some(RowAction::Changed(Rule { pinned: !r.pinned, ..r.clone() }));
