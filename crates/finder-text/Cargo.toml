@@ -12,7 +12,7 @@ finder-style = { path = "../finder-style" }
 egui = "0.38.0"
 egui_extras = { version = "0.38.0", features = ["file", "image", "svg", "gif", "datepicker", "serde"] }
 egui_commonmark = "0.27.0"  # still used by markdown_to_pdf
-egui-md = { git = "https://github.com/jobbyworld/egui-md", rev = "ad0468c87b9153470e5b4b130b6530ecb8438904", default-features = false, features = ["syntect", "emoji", "svg-text"] }
+egui-md = { git = "https://github.com/jobbyworld/egui-md", rev = "6c73ef22348489a9421359cf5479f38f3f239db1", default-features = false, features = ["syntect", "emoji", "svg-text"] }
 mermaid-svg = { version = "0.8", optional = true }
 pulldown-cmark = { version = "0.13", default-features = false }
 usvg = { version = "0.50", default-features = false, features = ["text", "system-fonts"], optional = true }
