@@ -193,7 +193,7 @@ impl TabStyle {
             inactive_tint(dark, true)
         };
         let default_inactive_text = if joined {
-            visuals.weak_text_color().gamma_multiply(if dark { 1.0 } else { 0.7 })
+            visuals.weak_text_color().gamma_multiply(if dark { 1.0 } else { 0.85 })
         } else {
             text.gamma_multiply(0.75)
         };
