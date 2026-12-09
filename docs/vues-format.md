@@ -307,7 +307,7 @@ expression. The model and the translation are in `crates/finder-notes/src/vues_r
 
 | Type of the field | Operators (`op`) |
 |---|---|
-| text, formula | `contains`, `notContains`, `is`, `isNot`, `startsWith`, `endsWith` (case ignored), `isEmpty`, `isNotEmpty` |
+| text, formula | `contains`, `notContains`, `is`, `isNot`, `startsWith`, `notStartsWith`, `endsWith` (case ignored), `isEmpty`, `isNotEmpty` |
 | number | `is`, `isNot`, `gt`, `gte`, `lt`, `lte`, `isEmpty`, `isNotEmpty` |
 | date | `is` (the day), `lt` (before), `gt` (after), `lte`, `gte`, `isEmpty`, `isNotEmpty`; the value is `2025-01-31`, `31/01/2025`, `today` / `aujourd'hui`, `demain`, `hier`, `+7`, `-30` (days from today) |
 | bool | `isTrue`, `isFalse` |
@@ -419,11 +419,11 @@ watcher says a root changed.
 `vues_view` draws a `.vues`: one tab per view (`name`) and a "+" that adds a table, then the toolbar of the active
 view, the count of its rows, the warnings of the file and the errors of the query, then the view.
 
-The toolbar is the **simple bar** by default (`crates/finder-notes/src/vues_bar.rs`), from the right:
+The toolbar (`crates/finder-notes/src/vues_bar.rs`), from the right:
 
 | Button | What it does |
 |---|---|
-| … | the view (name, type, limit, duplicate, new, delete), *Cible*, *Formules*, *Revenir à la barre classique* |
+| … | the view (`name`, `type`, `limit`, duplicate, new, delete), *Cible* (`target.roots`, `kind`, `recursive`, `limit`), *Formules* (`formulas`, with a preview on the first rows; a formula renamed is renamed everywhere in the file) |
 | Couleur | the color rules (§ 6.4) |
 | Tri | `sort` |
 | Filtre | the quick filters of every view and of this view (§ 6.4), each *Où [champ] [opérateur] [valeur]* with a switch, a pin and a cross; the expressions under *Conditions avancées* |
@@ -433,19 +433,12 @@ The toolbar is the **simple bar** by default (`crates/finder-notes/src/vues_bar.
 
 Under it the pinned quick filters are chips (*Nom contient rapport ▾*): the switch of a chip turns it on or off
 (`active`), a click on its text opens it (field, operator, value, unpin, remove), *+ Filtre* adds a pinned filter to
-the view. The **classic bar** (the one of the Bases, below) comes back with *… > Revenir à la barre classique* or the
-action *Barre classique des vues (.vues)*; its button *Barre simple* goes back. The app keeps the choice
-(`vues_classic_bar`). The classic bar is the one of the Bases with the menus of the `.vues` first:
+the view.
 
-| Menu | What it changes |
-|---|---|
-| Cible | `target.roots` (a folder added or removed), `kind`, `recursive`, `limit` |
-| Réglages | a table: its `summaries`; a calendar: `date`, `end`, `title`, `color`, `mode`, `weekStart`, `fields`; a kanban: `column` (a single choice or the children of a tag), the columns shown, `showEmpty`, `card.cover`, `card.title`, `card.fields`, `wipLimit`; a gantt: `date`, `end`, `title`, `color`, `scale`, `fields` |
-| Propriétés | the columns of a table (`order`), not shown for a calendar or a kanban |
-| Trier | `sort` |
-| Filtres | the filters of the view, and the ones of all the views (`target.filters`) |
-| Formules | `formulas`, with a preview on the first rows; a formula renamed is renamed everywhere in the file |
-| Vue | `name`, `type` (Tableau, Calendrier, Kanban, Gantt), `limit`, duplicate, new, delete |
+The settings of the type of the view (*Lignes / Cartes / Événements / Barres*): a table: its `summaries`; a calendar:
+`date`, `end`, `title`, `color`, `mode`, `weekStart`, `fields`; a kanban: `column` (a single choice or the children of
+a tag), the columns shown, `showEmpty`, `card.cover`, `card.title`, `card.fields`, `wipLimit`; a gantt: `date`, `end`,
+`title`, `color`, `scale`, `fields`.
 
 The *Grouper* menu changes `groupBy` (§ 7). A file of a newer version is drawn read only. Every change is
 returned as a `VuesEdit` for `vues::apply` and shows at once; a change of view tells the app to build the query again.

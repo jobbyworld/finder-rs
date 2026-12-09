@@ -369,14 +369,11 @@ pub fn show(viewer: &mut Viewer, ui: &mut egui::Ui, core: &Arc<Mutex<Core>>) -> 
     }
     // the name of the file and the close button are in the topbar of the window
     #[cfg(feature = "pdf")]
-    {
-        ui.horizontal_wrapped(|ui| {
-            if let Body::Pdf(p) = &mut viewer.body {
-                pdf_bar(ui, p);
-            }
-        });
+    if let Body::Pdf(p) = &mut viewer.body {
+        ui.horizontal_wrapped(|ui| pdf_bar(ui, p));
     }
-    if mode_before.is_none() {
+    // a line under the bar of a pdf, an image or a code; a `.vues` starts with its tabs
+    if mode_before.is_none() && !matches!(viewer.body, Body::Vues(_)) {
         ui.separator();
     }
     let path = viewer.path.clone();
