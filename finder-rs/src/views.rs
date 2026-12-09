@@ -126,23 +126,27 @@ impl Views {
     }
 }
 
-fn sort_name(key: SortKey) -> &'static str {
+fn sort_name(key: &SortKey) -> &str {
     match key {
         SortKey::Name => "name",
         SortKey::Modified => "modified",
         SortKey::Size => "size",
         SortKey::Kind => "kind",
+        SortKey::Column(key) => key,
     }
 }
 
-fn sort_key(name: &str) -> Option<SortKey> {
-    Some(match name {
+/// The sort key of the app from the key of a column; a column of the app keeps its key (a view that does not
+/// have it sorts by name)
+fn sort_key(name: &str) -> SortKey {
+    match name {
         "name" => SortKey::Name,
         "modified" => SortKey::Modified,
         "size" => SortKey::Size,
         "kind" => SortKey::Kind,
-        _ => return None,
-    })
+        "" => SortKey::Name,
+        key => SortKey::Column(key.to_string()),
+    }
 }
 
 /// The columns that are not in the views: the tags of an item and when it was last opened
@@ -158,8 +162,18 @@ fn hooks(app: &FinderApp) -> Hooks<'_> {
             if tags.is_empty() {
                 Value::None
             } else {
-                Value::Text(tags.iter().map(|(_, name, _)| name.clone()).collect::<Vec<_>>().join(", "))
+                Value::Text(tags.iter().map(|(_, name, _, _)| name.clone()).collect::<Vec<_>>().join(", "))
             }
+        })),
+        // the order of the tree of the tags: the first tag of a row in the tree, then the next ones (a row with
+        // fewer tags comes first among those that start alike)
+        sort: Some(Box::new(move |path| {
+            let mut ranks: Vec<usize> = app.row_tags(path).iter().map(|(_, _, _, rank)| *rank).collect();
+            if ranks.is_empty() {
+                return Value::None;
+            }
+            ranks.sort_unstable();
+            Value::Text(ranks.iter().map(|r| format!("{r:05}")).collect::<Vec<_>>().join(" "))
         })),
     };
     let opened = Extra {
@@ -174,12 +188,13 @@ fn hooks(app: &FinderApp) -> Hooks<'_> {
             Some(d) => Value::Num(d.as_secs_f64()),
             None => Value::None,
         })),
+        sort: None,
     };
     let mut extras = vec![tags, opened];
     extras.extend(crate::metaui::extras(app, crate::metaui::RESERVED));
     // the colors of the tags as dots on the icon (the list and the tree have the column of the tags)
     let badges: Option<Box<dyn Fn(&std::path::Path) -> Vec<egui::Color32> + '_>> =
-        (app.view == ViewMode::Icons).then(|| Box::new(move |path: &std::path::Path| app.row_tags(path).iter().map(|(color, _, _)| *color).collect()) as _);
+        (app.view == ViewMode::Icons).then(|| Box::new(move |path: &std::path::Path| app.row_tags(path).iter().map(|(color, _, _, _)| *color).collect()) as _);
     Hooks { badges, extras }
 }
 
@@ -215,7 +230,7 @@ fn feed_folder(view: &mut FolderView, app: &FinderApp, paths: &Option<Vec<PathBu
     // a field being typed in keeps the focus
     view.keep_focus = !app.path_editing;
     view.columns.set_name_text(app.search.clone());
-    view.columns.sort_key = sort_name(app.sort_key).into();
+    view.columns.sort_key = sort_name(&app.sort_key).into();
     view.columns.ascending = app.ascending;
     if &view.paths != paths {
         view.paths = paths.clone();
@@ -295,7 +310,7 @@ pub fn show(app: &mut FinderApp, ui: &mut egui::Ui) {
             t.show_hidden = app.show_hidden;
             t.keep_focus = !app.path_editing;
             t.columns.set_name_text(app.search.clone());
-            t.columns.sort_key = sort_name(app.sort_key).into();
+            t.columns.sort_key = sort_name(&app.sort_key).into();
             t.columns.ascending = app.ascending;
             if t.paths != paths {
                 t.paths = paths.clone();
@@ -390,10 +405,8 @@ pub fn show(app: &mut FinderApp, ui: &mut egui::Ui) {
         app.pending_pane = Some(if key == "Étiquettes" { crate::dock::Pane::Tags } else { crate::dock::Pane::Properties });
     }
     app.selected = back.selected.into_iter().collect();
-    if let Some(key) = sort_key(&back.sort.0) {
-        app.sort_key = key;
-        app.ascending = back.sort.1;
-    }
+    app.sort_key = sort_key(&back.sort.0);
+    app.ascending = back.sort.1;
     app.column_widths = app.views.column_widths();
     app.set_items(&ctx, back.shown);
     if let Some(folder) = back.folder {

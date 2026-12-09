@@ -1,11 +1,14 @@
 //! `cargo xtask <command>`: the tooling of the repository, in Rust.
 //!
 //! ```text
-//! cargo xtask bundle-macos [--binary PATH] [--out DIR] [--name NAME] [--bundle-id ID] [--version V] [--no-dmg]
-//!                                                                     (builds target/dist first unless --binary)
+//! cargo xtask bundle-macos [--binary PATH] [--out DIR] [--name NAME] [--bundle-id ID] [--version V] [--no-dmg] [--link]
+//!                           [--profile P]       (builds target/<P> first unless --binary; P is dist by default)
 //! cargo xtask shellext install|uninstall|status [--program PATH]      (Windows 11: "Ouvrir avec Finder")
-//! cargo xtask debug [FOLDER] [--log FILE]                             (builds target/dist, runs it with --debug)
+//! cargo xtask debug [FOLDER] [--log FILE] [--profile P]               (builds target/<P>, runs it with --debug)
 //! ```
+//!
+//! `--profile` is a cargo profile of the workspace: `dist` (fat LTO, the smallest that runs fast; slow to build),
+//! `fast` (thin LTO, quick rebuilds), `small`, `release` or `dev`.
 
 mod bundle_macos;
 mod shellext;
@@ -31,27 +34,44 @@ pub fn app_version() -> String {
         .unwrap_or_else(|| "0.0.0".to_string())
 }
 
-/// `cargo build --profile dist -p finder-rs`, so that what is bundled or run is the code of the checkout (cargo
-/// does nothing when the build is up to date).
-pub fn build_dist() -> Result<(), String> {
+/// The profile given by `--profile`, `dist` by default.
+pub fn profile(args: &[String]) -> String {
+    option(args, "--profile").unwrap_or_else(|| "dist".to_string())
+}
+
+/// `cargo build --profile <profile> -p finder-rs`, so that what is bundled or run is the code of the checkout (cargo
+/// does nothing when the build is up to date). Returns the executable.
+pub fn build_app(profile: &str) -> Result<PathBuf, String> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let status = std::process::Command::new(cargo)
-        .args(["build", "--profile", "dist", "-p", "finder-rs"])
+        .args(["build", "--profile", profile, "-p", "finder-rs"])
         .current_dir(repo())
         .status()
         .map_err(|e| format!("cargo: {e}"))?;
-    if status.success() { Ok(()) } else { Err(format!("cargo build --profile dist failed: {status}")) }
+    if !status.success() {
+        return Err(format!("cargo build --profile {profile} failed: {status}"));
+    }
+    // the folder of a profile is its name, except `dev` (target/debug)
+    let dir = if profile == "dev" { "debug" } else { profile };
+    let binary = repo().join("target").join(dir).join(if cfg!(windows) { "finder.exe" } else { "finder" });
+    if binary.is_file() { Ok(binary) } else { Err(format!("{} not found after the build", binary.display())) }
 }
 
 fn debug(args: &[String]) -> Result<(), String> {
-    build_dist()?;
-    let binary = repo().join("target/dist").join(if cfg!(windows) { "finder.exe" } else { "finder" });
-    if !binary.is_file() {
-        return Err(format!("{} not found (cargo build --profile dist -p finder-rs)", binary.display()));
+    let binary = build_app(&profile(args))?;
+    // what is not `--profile P` goes to the application
+    let mut rest = Vec::new();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if arg == "--profile" {
+            iter.next();
+        } else {
+            rest.push(arg);
+        }
     }
     let status = std::process::Command::new(&binary)
         .arg("--debug")
-        .args(args)
+        .args(rest)
         .status()
         .map_err(|e| format!("{}: {e}", binary.display()))?;
     if status.success() { Ok(()) } else { Err(format!("finder exited with {status}")) }

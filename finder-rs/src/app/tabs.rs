@@ -9,7 +9,7 @@ impl FinderApp {
             views: Views::new(&self.core, &folder, self.show_hidden),
             history: History::new(folder),
             view: self.view,
-            sort_key: self.sort_key,
+            sort_key: self.sort_key.clone(),
             ascending: self.ascending,
             search: String::new(),
             items: Vec::new(),

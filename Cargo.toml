@@ -12,6 +12,14 @@ lto = "fat"          # measured on finder-rs: 44.1 MiB with "thin" and 16 codege
 codegen-units = 1
 strip = true
 
+# for this Mac, day to day: thin LTO in 16 parallel units, so a rebuild after a change is short; bigger than
+# `dist` (about +8 MiB), as fast to run. `cargo xtask bundle-macos --link --profile fast` makes an app that follows it.
+[profile.fast]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
+strip = true
+
 # the smallest: optimizes for size (27.3 MiB on finder-rs with every feature), a little slower to run.
 # No panic = "abort": egui-md catches the panic of a diagram that mermaid-svg cannot draw.
 [profile.small]

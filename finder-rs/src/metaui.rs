@@ -177,6 +177,7 @@ pub fn extras<'a>(app: &'a FinderApp, reserved: &[&str]) -> Vec<finder_files::fi
                         let text = app.meta_formula(&for_value, path);
                         if text.is_empty() { Value::None } else { Value::Text((*text).clone()) }
                     })),
+                    sort: None,
                 };
             }
             finder_files::files::Extra {
@@ -186,6 +187,7 @@ pub fn extras<'a>(app: &'a FinderApp, reserved: &[&str]) -> Vec<finder_files::fi
                 cell: Box::new(move |ui, path| edit_cell(ui, app, &for_cell, path)),
                 ty: d.ty.data_type(),
                 value: Some(Box::new(move |path| resolved_column_value(&for_value, &app.meta_resolved(&for_value, path)))),
+                sort: None,
             }
         })
         .collect()

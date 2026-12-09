@@ -22,8 +22,9 @@ impl FinderApp {
         self.selected.clear();
     }
 
-    /// The tags of an item to draw: the color, the name and where the tag comes from. Kept until the store changes
-    pub fn row_tags(&self, path: &Path) -> std::rc::Rc<Vec<(Color32, String, How)>> {
+    /// The tags of an item to draw: the color, the name, where the tag comes from and its rank in the tree. Kept until
+    /// the store changes
+    pub fn row_tags(&self, path: &Path) -> std::rc::Rc<Vec<(Color32, String, How, usize)>> {
         let Some(store) = &self.tags else { return Default::default() };
         let mut cache = self.tag_cache.borrow_mut();
         if cache.0 != store.version {
@@ -39,11 +40,13 @@ impl FinderApp {
             *known = (store.version + 1, store.all());
         }
         let all = &known.1;
-        let mut tags: Vec<(Color32, String, How)> = all
+        // the last number is the rank of the tag in the tree (`all` is in its order), for the sort of the views
+        let mut tags: Vec<(Color32, String, How, usize)> = all
             .iter()
-            .filter_map(|t| effective.get(&t.id).map(|how| (tagsui::parse_color(&t.color), t.name.clone(), *how)))
+            .enumerate()
+            .filter_map(|(rank, t)| effective.get(&t.id).map(|how| (tagsui::parse_color(&t.color), t.name.clone(), *how, rank)))
             .collect();
-        tags.sort_by_key(|(_, _, how)| match how { How::Own => 0, How::Folder => 1, How::Parent => 2 });
+        tags.sort_by_key(|(_, _, how, _)| match how { How::Own => 0, How::Folder => 1, How::Parent => 2 });
         let value = std::rc::Rc::new(tags);
         cache.1.insert(path.to_path_buf(), value.clone());
         value

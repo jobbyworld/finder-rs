@@ -465,7 +465,7 @@ pub struct FinderApp {
     pub index_ignore: finder_store::indexignore::IgnoreRules,
     pub index_ignore_edit: Option<String>,
     /// the tags of the rows shown, by path, until the store changes
-    tag_cache: std::cell::RefCell<(u64, std::collections::HashMap<PathBuf, std::rc::Rc<Vec<(Color32, String, How)>>>)>,
+    tag_cache: std::cell::RefCell<(u64, std::collections::HashMap<PathBuf, std::rc::Rc<Vec<(Color32, String, How, usize)>>>)>,
     /// the tag paths of the rows shown, and the tags of the store with their colors, until the store changes
     tag_paths_cache: std::cell::RefCell<(u64, std::collections::HashMap<PathBuf, std::rc::Rc<tagsui::RowTags>>)>,
     library_cache: std::cell::RefCell<(u64, std::rc::Rc<tagsui::Library>)>,
@@ -853,7 +853,7 @@ impl eframe::App for FinderApp {
             view: self.view,
             theme: self.theme,
             accent: self.accent,
-            sort_key: self.sort_key,
+            sort_key: self.sort_key.clone(),
             ascending: self.ascending,
             show_sidebar: self.show_sidebar,
             show_dock: self.show_dock,

@@ -174,8 +174,8 @@ pub static ACTIONS: &[Action] = &[
     Action { label: "Afficher dans le gestionnaire", icon: "reveal", shortcut: None, enabled: has_selection, run: |app, _| {
         if let Some(p) = app.selected_paths().first() { reveal(p); }
     }},
-    // Windows: the property sheet of the Explorer (size, dates, attributes, security, details)
-    #[cfg(target_os = "windows")]
+    // Windows: the property sheet of the Explorer; macOS: the information window of the Finder
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     Action { label: "Afficher les propriétés", icon: "page", shortcut: None, enabled: has_selection, run: |app, _| {
         if let Some(p) = app.selected_paths().first() { show_properties(p); }
     }},
@@ -292,6 +292,24 @@ pub fn show_properties(path: &Path) {
     if let Err(e) = unsafe { ShellExecuteExW(&mut info) } {
         finder_style::dlog!("propriétés", "{}: {e}", path.display());
     }
+}
+
+/// Opens the information window of the Finder for a file or a folder (Get Info: size, dates, tags, sharing and
+/// permissions, "Open with"), in front. Through AppleScript, like `trash`; `osascript` runs in a thread.
+#[cfg(target_os = "macos")]
+pub fn show_properties(path: &Path) {
+    let script = format!(
+        "tell application id \"com.apple.finder\"\nopen information window of (POSIX file \"{}\" as alias)\nactivate\nend tell",
+        path.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"")
+    );
+    let path = path.to_path_buf();
+    std::thread::spawn(move || match std::process::Command::new("osascript").arg("-e").arg(script).output() {
+        Ok(out) if !out.status.success() => {
+            finder_style::dlog!("propriétés", "{}: {}", path.display(), String::from_utf8_lossy(&out.stderr).trim());
+        }
+        Err(e) => finder_style::dlog!("propriétés", "{}: {e}", path.display()),
+        _ => {}
+    });
 }
 
 /// Puts a file in the trash of the system (macOS: through the Finder, so that Put Back works).

@@ -233,6 +233,9 @@ pub struct Extra<'a> {
     pub icon: Option<finder_widgets::columns::ColumnIcon>,
     /// the value of a row: without it the column does not sort or filter
     pub value: Option<Box<dyn Fn(&Path) -> Value + 'a>>,
+    /// the key of the sort of a row when it is not its value (the tags: their order in the tree, while the
+    /// filter reads their names)
+    pub sort: Option<Box<dyn Fn(&Path) -> Value + 'a>>,
 }
 
 impl Hooks<'_> {
@@ -326,6 +329,8 @@ impl Column {
 #[derive(Default)]
 pub struct Values {
     pub map: HashMap<(usize, PathBuf), Value>,
+    /// the keys of the sort of the columns that have their own (`Extra::sort`)
+    pub sort_map: HashMap<(usize, PathBuf), Value>,
     pub since: Option<Instant>,
 }
 
@@ -333,6 +338,7 @@ impl Values {
     pub fn refresh(&mut self) {
         if self.since.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
             self.map.clear();
+            self.sort_map.clear();
             self.since = Some(Instant::now());
         }
     }
@@ -388,6 +394,19 @@ impl Rules {
     }
 }
 
+/// The key of the sort of an item in a column: its value, or the key the app gives (`Extra::sort`)
+pub fn sort_value_of(e: &Entry, column: Column, hooks: &Hooks<'_>, values: &mut Values) -> Value {
+    let Column::Extra(i) = column else { return value_of(e, column, hooks, values) };
+    let Some(function) = &hooks.extras[i].sort else { return value_of(e, column, hooks, values) };
+    let key = (i, e.path.clone());
+    if let Some(v) = values.sort_map.get(&key) {
+        return v.clone();
+    }
+    let v = function(&e.path);
+    values.sort_map.insert(key, v.clone());
+    v
+}
+
 /// The items kept by the filters and sorted. `filter_dirs` false keeps the folders whatever the
 /// filters say (the tree: a folder holds items that may match)
 pub fn arrange<T>(
@@ -410,7 +429,7 @@ pub fn arrange<T>(
     if !sorted {
         return items;
     }
-    let keys: Vec<Value> = items.iter().map(|item| value_of(entry(item), rules.sort, hooks, values)).collect();
+    let keys: Vec<Value> = items.iter().map(|item| sort_value_of(entry(item), rules.sort, hooks, values)).collect();
     let mut order: Vec<usize> = (0..items.len()).collect();
     order.sort_by(|&a, &b| {
         let by = keys[a].compare(&keys[b]).then_with(|| natural_cmp(&entry(&items[a]).name, &entry(&items[b]).name));

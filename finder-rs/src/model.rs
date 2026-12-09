@@ -6,12 +6,14 @@ use std::time::SystemTime;
 use finder_files::watcher::Entry;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum SortKey {
     Name,
     Modified,
     Size,
     Kind,
+    /// a column of the app (tags, last opened, a property), by its key: the title of the column
+    Column(String),
 }
 
 /// How a file is shown in the viewer of a note

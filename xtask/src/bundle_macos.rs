@@ -1,11 +1,17 @@
 //! `cargo xtask bundle-macos`: Finder.app (and a .dmg) from the executable of finder-rs. Without `--binary` it
-//! first builds `target/dist/finder` (`cargo build --profile dist -p finder-rs`), so the bundle is never an old build.
+//! first builds `target/<profile>/finder` (`cargo build --profile <profile> -p finder-rs`; `--profile`, `dist` by
+//! default), so the bundle is never an old build.
 //!
 //! The bundle holds the executable, an Info.plist, the icon and the style sheets: nothing else to install. It is
 //! signed ad hoc (`codesign -s -`), so on another Mac the first start asks the user to confirm in
 //! System Settings > Privacy.
+//!
+//! `--link` makes a bundle for this Mac only: `Contents/MacOS/finder` is a symbolic link to the executable (absolute
+//! path) and `Resources/style_sheets` one to `assets/style_sheets`, so a `cargo build` of the same profile is enough
+//! to update the app (quit it and start it again). No `.dmg` and no signature of the bundle (codesign refuses a main
+//! executable that is a link; the executable keeps the signature of the linker).
 
-use crate::{app_version, build_dist, option, repo};
+use crate::{app_version, build_app, option, profile, repo};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -53,17 +59,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let repo = repo();
     let binary = match option(args, "--binary") {
         Some(path) => PathBuf::from(path),
-        None => {
-            build_dist()?;
-            repo.join("target/dist/finder")
-        }
+        None => build_app(&profile(args))?,
     };
     let out = option(args, "--out").map(PathBuf::from).unwrap_or_else(|| repo.join("dist"));
     let name = option(args, "--name").unwrap_or_else(|| "Finder".to_string());
     let bundle_id = option(args, "--bundle-id").unwrap_or_else(|| "org.finder-rs.Finder".to_string());
     let version = option(args, "--version").unwrap_or_else(app_version);
     if !binary.is_file() {
-        return Err(format!("executable not found: {} (cargo build --profile dist -p finder-rs)", binary.display()));
+        return Err(format!("executable not found: {}", binary.display()));
     }
     let app = out.join(format!("{name}.app"));
     if app.exists() {
@@ -73,7 +76,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let resources = app.join("Contents/Resources");
     std::fs::create_dir_all(&macos).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&resources).map_err(|e| e.to_string())?;
-    std::fs::copy(&binary, macos.join("finder")).map_err(|e| e.to_string())?;
+    let link = args.iter().any(|a| a == "--link");
+    if link {
+        let target = binary.canonicalize().map_err(|e| format!("{}: {e}", binary.display()))?;
+        std::os::unix::fs::symlink(&target, macos.join("finder")).map_err(|e| e.to_string())?;
+    } else {
+        std::fs::copy(&binary, macos.join("finder")).map_err(|e| e.to_string())?;
+    }
     let icon = repo.join("assets/app_icon/finder.icns");
     let has_icon = icon.is_file();
     if has_icon {
@@ -81,10 +90,16 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     // the style sheets the app can be themed with (it embeds a copy too; this folder lets one add or edit sheets)
     let sheets = repo.join("assets/style_sheets");
-    if sheets.is_dir() {
+    if sheets.is_dir() && link {
+        std::os::unix::fs::symlink(&sheets, resources.join("style_sheets")).map_err(|e| e.to_string())?;
+    } else if sheets.is_dir() {
         copy_dir(&sheets, &resources.join("style_sheets"))?;
     }
     std::fs::write(app.join("Contents/Info.plist"), info_plist(&name, &bundle_id, &version, has_icon)).map_err(|e| e.to_string())?;
+    if link {
+        println!("-> {} (linked to {})", app.display(), binary.display());
+        return Ok(());
+    }
     run_tool("codesign", &["--force", "--deep", "-s", "-", &app.to_string_lossy()])?;
     println!("-> {}", app.display());
     if !args.iter().any(|a| a == "--no-dmg") {

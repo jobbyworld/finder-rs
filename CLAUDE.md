@@ -12,8 +12,9 @@ cargo run --release -p finder-rs -- [folder]
 cargo build --profile dist -p finder-rs          # target/dist/finder (fat LTO, one codegen unit; slow)
 cargo test --workspace                           # the tests of every crate
 cargo xtask bundle-macos                         # builds target/dist, then dist/Finder.app and dist/Finder.dmg
+cargo xtask bundle-macos --link --profile fast   # dist/Finder.app links to target/fast/finder (thin LTO; this Mac only, no dmg)
 cargo xtask shellext install | uninstall | status   # Windows 11 short context menu
-cargo xtask debug [folder]                       # target/dist/finder --debug
+cargo xtask debug [folder] [--profile fast]      # target/dist/finder --debug (or target/fast)
 ```
 
 Debug mode: `--debug`, `--log FILE` or `FINDER_DEBUG=1` log the events (files added, updated or removed in the SQL base,
