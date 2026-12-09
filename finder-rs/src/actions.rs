@@ -174,6 +174,11 @@ pub static ACTIONS: &[Action] = &[
     Action { label: "Afficher dans le gestionnaire", icon: "reveal", shortcut: None, enabled: has_selection, run: |app, _| {
         if let Some(p) = app.selected_paths().first() { reveal(p); }
     }},
+    // Windows: the property sheet of the Explorer (size, dates, attributes, security, details)
+    #[cfg(target_os = "windows")]
+    Action { label: "Afficher les propriétés", icon: "page", shortcut: None, enabled: has_selection, run: |app, _| {
+        if let Some(p) = app.selected_paths().first() { show_properties(p); }
+    }},
     Action { label: "Précédent", icon: "chevron-left", shortcut: cmd(Key::ArrowLeft), enabled: |a| a.history.can_back(), run: |app, _| app.back() },
     Action { label: "Suivant", icon: "chevron-right", shortcut: cmd(Key::ArrowRight), enabled: |a| a.history.can_forward(), run: |app, _| app.forward() },
     Action { label: "Saisir un chemin", icon: "rename", shortcut: cmd(Key::L), enabled: always, run: |app, _| app.path_edit_request = true },
@@ -262,6 +267,31 @@ pub fn reveal(path: &Path) {
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let _ = std::process::Command::new("xdg-open").arg(path.parent().unwrap_or(path)).spawn();
+}
+
+/// Opens the property sheet of the Explorer for a file or a folder (the verb "properties" of the shell).
+#[cfg(target_os = "windows")]
+pub fn show_properties(path: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW};
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOW;
+
+    let wide = |text: &std::ffi::OsStr| text.encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let file = wide(std::ffi::OsStr::new(&windows_path(path)));
+    let verb = wide(std::ffi::OsStr::new("properties"));
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_INVOKEIDLIST,
+        lpVerb: PCWSTR(verb.as_ptr()),
+        lpFile: PCWSTR(file.as_ptr()),
+        nShow: SW_SHOW.0,
+        ..Default::default()
+    };
+    // SAFETY: `info` is filled and the two strings outlive the call
+    if let Err(e) = unsafe { ShellExecuteExW(&mut info) } {
+        finder_style::dlog!("propriétés", "{}: {e}", path.display());
+    }
 }
 
 /// Puts a file in the trash of the system (macOS: through the Finder, so that Put Back works).
