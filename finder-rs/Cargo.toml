@@ -31,6 +31,10 @@ rusqlite = { version = "0.32", features = ["bundled", "functions"] }
 fs4 = { version = "1.1.0", features = ["sync"] }
 zune-heic = { version = "0.5", optional = true }
 
+# the native dialog to choose a file (the picture of the background): AppKit, the common dialog of Windows, the portal of
+# the desktop on Linux
+rfd = "0.15"
+
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 trash = "5"
 

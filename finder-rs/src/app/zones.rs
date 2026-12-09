@@ -337,7 +337,7 @@ impl FinderApp {
         if system {
             &["bg.source", "bg.material", "shell.effect.opacity", "shell.effect.blur", "shell.effect.contrast", "shell.effect.saturation"]
         } else {
-            &["bg.source", "shell.image", "shell.pick", "shell.effect.opacity", "shell.effect.blur", "shell.effect.luminance", "shell.effect.contrast", "shell.effect.saturation"]
+            &["bg.source", "shell.browse", "shell.pick", "shell.effect.opacity", "shell.effect.blur", "shell.effect.luminance", "shell.effect.contrast", "shell.effect.saturation"]
         }
     }
 }

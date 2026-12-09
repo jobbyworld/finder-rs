@@ -501,7 +501,9 @@ impl FinderApp {
                 finder_shell::shell::Background::Image(path) => path.clone(),
                 _ => String::new(),
             };
-            add(&mut rows, "shell.image", "Image", &back, Kind::Text, path, "Le chemin d'une image (shell.background)");
+            let label = Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Choisir une image…".to_owned());
+            let note = if path.is_empty() { "Choisir l'image du fond dans un sélecteur de fichier".to_owned() } else { path };
+            add(&mut rows, "shell.browse", "Image", &back, Kind::Action { label }, String::new(), &note);
             if let Some(chosen) = self.selected.iter().next().filter(|p| is_image(p)) {
                 let name = chosen.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 add(&mut rows, "shell.pick", "Utiliser la sélection", &back, Kind::Action { label: name }, String::new(), "");
@@ -528,11 +530,11 @@ impl FinderApp {
         let blocks = format!("Blocs ({theme})");
         let dock_now = finder_shell::layout::resolve_for("dock", Some(dark));
         let gap_now = finder_shell::layout::block_gap().unwrap_or(dock_now.gap);
-        add(&mut rows, "block.gap", "Espacement", &blocks, range(0.0, 40.0), format!("{gap_now:.0}"), "Entre deux blocs, et entre les blocs et la fenêtre quand ils sont séparés ; dans le dock, entre les panes");
+        add(&mut rows, "block.gap", "Espacement", &blocks, range(0.0, finder_shell::layout::MAX_GAP.into()), format!("{gap_now:.0}"), "Entre deux blocs, et entre les blocs et la fenêtre quand ils sont séparés ; dans le dock, entre les panes");
         let round_now = finder_shell::layout::block_round().or_else(|| finder_shell::sheet::layout_rounding("sidebar", dark)).unwrap_or(12.0);
-        add(&mut rows, "block.round", "Arrondi des barres", &blocks, range(0.0, 40.0), format!("{round_now:.0}"), "La barre latérale, la barre d'outils et la barre d'état ; la fenêtre le suit (arrondi + espace autour). Carrées en Unifié, et en Découpé sauf dans les angles");
+        add(&mut rows, "block.round", "Arrondi des barres", &blocks, range(0.0, finder_shell::layout::MAX_ROUND.into()), format!("{round_now:.0}"), "La barre latérale, la barre d'outils et la barre d'état ; la fenêtre le suit (arrondi + espace autour). Carrées en Unifié, et en Découpé sauf dans les angles");
         let dock_round_now = finder_shell::layout::dock_round().or_else(|| finder_shell::sheet::layout_rounding("dock", dark)).unwrap_or(12.0);
-        add(&mut rows, "dock.round", "Arrondi des docks", &blocks, range(0.0, 40.0), format!("{dock_round_now:.0}"), "Le dock central, le dock de droite et leurs onglets (layout.dock.rounding, tabs.radius). Gardent leur arrondi en Découpé");
+        add(&mut rows, "dock.round", "Arrondi des docks", &blocks, range(0.0, finder_shell::layout::MAX_ROUND.into()), format!("{dock_round_now:.0}"), "Le dock central, le dock de droite et leurs onglets (layout.dock.rounding, tabs.radius). Gardent leur arrondi en Découpé");
         let (inactive_width, inactive_color) = self.outline(&visuals_of(dark), false);
         let (active_width, active_color) = self.outline(&visuals_of(dark), true);
         let bar_now = finder_shell::layout::resolve_for("sidebar", Some(dark)).outline;
@@ -794,55 +796,60 @@ impl FinderApp {
         let d = dark as usize;
         // the settings of the blocks: spacing, rounding, outline, colors
         if let Change::Set { id, value } = &change {
-            let number = value.trim().parse::<f32>().unwrap_or(0.0);
+            // a number that does not parse (a field being emptied to type another) changes nothing
+            let parsed = value.trim().parse::<f32>().ok().filter(|v| v.is_finite());
             let hex = |v: &str| if v.len() == 9 { v.to_owned() } else { format!("{v}ff") };
+            // a width is a shape, the same in both themes; a color belongs to the theme shown
+            let width = id.ends_with(".width");
+            let themes: &[usize] = if width { &[0, 1] } else if d == 0 { &[0] } else { &[1] };
+            let value_of = |max: f32| if width { parsed.map(|n| serde_json::json!(n.clamp(0.0, max))) } else { Some(serde_json::json!(hex(value))) };
             match id.as_str() {
-                "block.gap" => {
-                    finder_shell::layout::set_block_gap(Some(number.clamp(0.0, 40.0)));
-                    return;
-                }
-                "block.round" => {
-                    finder_shell::layout::set_block_round(Some(number.clamp(0.0, 40.0)));
-                    self.apply_theme(ui.ctx());
-                    return;
-                }
-                "dock.round" => {
-                    finder_shell::layout::set_dock_round(Some(number.clamp(0.0, 40.0)));
-                    self.apply_theme(ui.ctx());
+                "block.gap" | "block.round" | "dock.round" => {
+                    let Some(number) = parsed else { return };
+                    match id.as_str() {
+                        "block.gap" => finder_shell::layout::set_block_gap(Some(number)),
+                        "block.round" => finder_shell::layout::set_block_round(Some(number)),
+                        _ => finder_shell::layout::set_dock_round(Some(number)),
+                    }
+                    if id != "block.gap" {
+                        self.apply_theme(ui.ctx());
+                    }
                     return;
                 }
                 "bars.line.width" | "bars.line.color" => {
-                    let (key, json) = if id == "bars.line.width" { ("outline_width", serde_json::json!(number.clamp(0.0, 6.0))) } else { ("outline_color", serde_json::json!(hex(value))) };
-                    for theme_look in &mut self.looks {
+                    let Some(json) = value_of(6.0) else { return };
+                    let key = if width { "outline_width" } else { "outline_color" };
+                    for &t in themes {
                         for region in ["sidebar", "topbar", "bottombar"] {
-                            theme_look.regions.entry(region.to_owned()).or_default().insert(key.to_owned(), json.clone());
+                            self.looks[t].regions.entry(region.to_owned()).or_default().insert(key.to_owned(), json.clone());
                         }
                     }
                     self.apply_theme(ui.ctx());
                     return;
                 }
                 "line.width" | "line.color" => {
-                    let (key, json) = if id == "line.width" { ("outline_width", serde_json::json!(number.clamp(0.0, 6.0))) } else { ("outline_color", serde_json::json!(hex(value))) };
-                    for theme_look in &mut self.looks {
-                        theme_look.regions.entry("dock".to_owned()).or_default().insert(key.to_owned(), json.clone());
-                        // the panes of the docks that have not the focus are drawn with the inactive stroke of the tabs
-                        let tab_key = if id == "line.width" { "tab_inactive_width" } else { "tab_inactive_color" };
-                        theme_look.regions.entry("dock".to_owned()).or_default().insert(tab_key.to_owned(), json.clone());
+                    let Some(json) = value_of(6.0) else { return };
+                    // the panes of the docks that have not the focus are drawn with the inactive stroke of the tabs
+                    let keys = if width { ["outline_width", "tab_inactive_width"] } else { ["outline_color", "tab_inactive_color"] };
+                    for &t in themes {
+                        let dock = self.looks[t].regions.entry("dock".to_owned()).or_default();
+                        for key in keys {
+                            dock.insert(key.to_owned(), json.clone());
+                        }
                     }
                     self.apply_theme(ui.ctx());
                     return;
                 }
                 "dock.tab_inactive_fill" => {
-                    for theme_look in &mut self.looks {
-                        theme_look.regions.entry("dock".to_owned()).or_default().insert("tab_inactive_fill".to_owned(), serde_json::json!(hex(value)));
-                    }
+                    self.looks[d].regions.entry("dock".to_owned()).or_default().insert("tab_inactive_fill".to_owned(), serde_json::json!(hex(value)));
                     self.apply_theme(ui.ctx());
                     return;
                 }
                 "focus.width" | "focus.color" => {
-                    let (key, json) = if id == "focus.width" { ("tab_active_width", serde_json::json!(number.clamp(0.0, 6.0))) } else { ("tab_active_color", serde_json::json!(hex(value))) };
-                    for theme_look in &mut self.looks {
-                        theme_look.regions.entry("dock".to_owned()).or_default().insert(key.to_owned(), json.clone());
+                    let Some(json) = value_of(6.0) else { return };
+                    let key = if width { "tab_active_width" } else { "tab_active_color" };
+                    for &t in themes {
+                        self.looks[t].regions.entry("dock".to_owned()).or_default().insert(key.to_owned(), json.clone());
                     }
                     self.apply_theme(ui.ctx());
                     return;
@@ -852,7 +859,12 @@ impl FinderApp {
                     return;
                 }
                 _ if id.starts_with("adv.") => {
-                    let json = if id.ends_with("_round") { serde_json::json!(number.clamp(0.0, 40.0)) } else { serde_json::json!(hex(value)) };
+                    let json = if id.ends_with("_round") {
+                        let Some(number) = parsed else { return };
+                        serde_json::json!(number.clamp(0.0, finder_shell::layout::MAX_ROUND))
+                    } else {
+                        serde_json::json!(hex(value))
+                    };
                     self.looks[d].regions.entry("advanced".to_owned()).or_default().insert(id["adv.".len()..].to_owned(), json);
                     self.apply_theme(ui.ctx());
                     return;
@@ -1001,9 +1013,20 @@ impl FinderApp {
                     look.shell.insert("background".into(), serde_json::json!(value));
                 }
             }
-            "shell.image" | "shell.pick" => {
-                let path = if id == "shell.pick" { self.selected.iter().next().filter(|p| is_image(p)).map(|p| p.display().to_string()).unwrap_or_default() } else { expand(Path::new(value.trim())).display().to_string() };
-                if !path.is_empty() && path != "." {
+            "shell.browse" => {
+                let current = match &finder_shell::shell::effective(dark).background {
+                    finder_shell::shell::Background::Image(path) => Some(PathBuf::from(path)),
+                    _ => None,
+                };
+                let start = current.as_deref().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_else(|| self.folder().to_path_buf());
+                if let Some(path) = pick_image(&start) {
+                    look.image_wanted = false;
+                    look.shell.insert("background".into(), serde_json::json!(path.display().to_string()));
+                }
+            }
+            "shell.pick" => {
+                let path = self.selected.iter().next().filter(|p| is_image(p)).map(|p| p.display().to_string()).unwrap_or_default();
+                if !path.is_empty() {
                     look.image_wanted = false;
                     look.shell.insert("background".into(), serde_json::json!(path));
                 }
@@ -1085,14 +1108,28 @@ impl FinderApp {
         }
     }
 
+    /// The picture `path` becomes the background of the app, in both themes (the action "Définir comme arrière-plan")
+    pub(crate) fn set_background_image(&mut self, ctx: &egui::Context, path: &Path) {
+        for look in &mut self.looks {
+            look.image_wanted = false;
+            look.shell.insert("background".into(), serde_json::json!(path.display().to_string()));
+        }
+        self.apply_theme(ctx);
+    }
+
     /// The native glass of a second window: found among the windows of the app (its viewport gives no handle), given
     /// the backdrop of the shell and the filter of what is behind it like the first window (`shell::apply_effects`):
     /// the blur, contrast and saturation apply with a backdrop and without one, not under a picture
     #[cfg(target_os = "macos")]
     pub(crate) fn native_backdrop(&mut self, ctx: &egui::Context, shell: &finder_shell::shell::Shell) {
         use finder_shell::shell::Background;
-        if self.native.is_none() && ctx.cumulative_frame_nr() > 2 {
-            self.native = finder_shell::window::claim_new_window(super::settings::TITLE);
+        if self.native.is_none() && self.native_tries >= NATIVE_TRIES {
+            return;
+        }
+        if self.native.is_none() {
+            self.native = finder_shell::window::claim_new_window(NEW_WINDOW_TITLE);
+            self.native_tries = self.native_tries.saturating_add(1);
+            ctx.request_repaint(); // the window of the system appears a few frames after the viewport
         }
         let Some(native) = &self.native else { return };
         let material = match &shell.background {
@@ -1126,4 +1163,12 @@ fn settings_page_of(id: &str) -> &'static str {
         _ if id.starts_with("terminal.") => "terminal",
         _ => "appearance",
     }
+}
+
+/// The extensions of the pictures a background can be (`is_image`)
+pub(crate) const IMAGE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
+
+/// A picture chosen in the native dialog of the system, None if it was cancelled
+fn pick_image(start: &Path) -> Option<PathBuf> {
+    rfd::FileDialog::new().set_title("Image du fond").add_filter("Images", &IMAGE_EXTENSIONS).set_directory(start).pick_file()
 }
