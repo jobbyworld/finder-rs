@@ -348,7 +348,7 @@ impl FinderApp {
         add("notes.narrow", "Colonne 640 px", "Notes", Kind::Bool, on(crate::notes::narrow_column()), "Le texte des notes est dans une colonne de 640 points, centrée");
         add("notes.scroll", "Défiler si ça dépasse", "Notes", Kind::Bool, on(crate::notes::scroll_overflow()), "Un tableau ou un bloc plus large que la colonne défile sur le côté au lieu de se réduire");
         add("dock.tabs", "Barre d'onglets toujours visible", "Général", Kind::Bool, on(dock::always_show_tabs()), "Montre la barre d'onglets même pour un seul dossier ou fichier, pour le repérer et le glisser vers une division");
-        add("notes.toc", "Sommaire flottant", "Notes", Kind::Bool, on(crate::notes::floating_toc()), "Une pastille ronde apparaît quand on défile et ouvre la table des matières");
+        add("notes.toc", "Sommaire flottant", "Notes", Kind::Bool, on(crate::notes::floating_toc()), "Une pastille ronde apparaît quand on défile une note ou un PDF et ouvre sa table des matières (les signets d’un PDF)");
         // the style sheets (tokens of both themes and the look of the app, see assets/style_sheets)
         let sheets = crate::sheets::names();
         if !sheets.is_empty() {

@@ -149,6 +149,8 @@ pub struct PdfBody {
     /// the bookmarks in a column at the left (None until read from the document)
     outline_open: bool,
     outline: Option<Vec<Bookmark>>,
+    /// the floating table of contents of the bookmarks, the one of the notes (`Notes > Sommaire flottant`)
+    toc: markdown::FloatingToc,
 }
 
 pub struct Viewer {
@@ -196,6 +198,7 @@ fn pdf_body_new(path: &Path) -> Option<Body> {
         thumb_size: 140.0,
         outline_open: false,
         outline: None,
+        toc: markdown::FloatingToc::default(),
     })))
 }
 
@@ -510,20 +513,23 @@ fn pdf_body(ui: &mut egui::Ui, p: &mut PdfBody) {
         ui.colored_label(ui.visuals().error_fg_color, format!("⚠ {error}"));
         return;
     }
+    let floating = crate::notes::floating_toc() && !p.outline_open && !p.grid;
+    if (p.outline_open || floating) && p.outline.is_none() {
+        p.outline = Some(p.doc.lock().unwrap_or_else(|e| e.into_inner()).outline());
+    }
     if p.outline_open {
-        if p.outline.is_none() {
-            p.outline = Some(p.doc.lock().unwrap_or_else(|e| e.into_inner()).outline());
-        }
+        let current = current_mark(p.outline.as_deref().unwrap_or(&[]), p.view.page());
         egui::Panel::left("viewer-pdf-outline").resizable(true).default_size(220.0).show(ui, |ui| {
             let marks = p.outline.as_deref().unwrap_or(&[]);
             if marks.is_empty() {
                 ui.label(RichText::new("Pas de signets").weak());
             }
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                for mark in marks {
+                for (i, mark) in marks.iter().enumerate() {
                     ui.horizontal(|ui| {
                         ui.add_space(12.0 * mark.level as f32);
-                        let go = ui.add(egui::Button::new(&mark.title).frame(false).wrap_mode(egui::TextWrapMode::Truncate));
+                        // the bookmark of the page shown is selected, as the heading of the note in its table of contents
+                        let go = ui.add(egui::Button::selectable(current == Some(i), mark.title.as_str()).wrap_mode(egui::TextWrapMode::Truncate));
                         if go.clicked() {
                             if let Some(Target::Page { page, y }) = &mark.target {
                                 p.view.go_to(page + 1, y.unwrap_or(0.0));
@@ -557,7 +563,63 @@ fn pdf_body(ui: &mut egui::Ui, p: &mut PdfBody) {
         return;
     }
     let background = if ui.visuals().dark_mode { egui::Color32::from_rgb(0x4a, 0x4b, 0x50) } else { egui::Color32::from_rgb(0xd4, 0xd5, 0xd9) };
+    let area = ui.available_rect_before_wrap();
     pdf_view::pdf_view(ui, &mut p.view, &PdfViewOptions { background: Some(background), ..Default::default() });
+    if floating {
+        // the round button of the notes, over the pages: it shows while the pages scroll and opens the bookmarks;
+        // a PDF without bookmarks has none
+        let marks = p.outline.as_deref().unwrap_or(&[]);
+        let items = toc_items(marks, p.view.page(), area);
+        if let Some(i) = p.toc.show(ui, area, p.view.scroll_offset().1, &items) {
+            if let Some(Target::Page { page, y }) = &marks[i].target {
+                p.view.go_to(page + 1, y.unwrap_or(0.0));
+            }
+        }
+    }
+}
+
+/// The page (from 0) a bookmark goes to; one that goes elsewhere (a link) is at the page of the one before it
+#[cfg(feature = "pdf")]
+fn mark_pages(marks: &[Bookmark]) -> Vec<usize> {
+    let mut last = 0;
+    marks
+        .iter()
+        .map(|m| {
+            if let Some(Target::Page { page, .. }) = &m.target {
+                last = *page;
+            }
+            last
+        })
+        .collect()
+}
+
+/// The bookmark of the page shown (from 1): the first one on that page, else the last one before it
+#[cfg(feature = "pdf")]
+fn current_mark(marks: &[Bookmark], page: usize) -> Option<usize> {
+    let pages = mark_pages(marks);
+    let page = page.saturating_sub(1);
+    pages.iter().position(|p| *p == page).or_else(|| pages.iter().rposition(|p| *p < page)).or(if marks.is_empty() { None } else { Some(0) })
+}
+
+/// The bookmarks as the headings of the floating table of contents. Its active heading is the first one visible in
+/// `area`: the bookmarks of the pages before the one shown are put above the area, those of the page shown at its top,
+/// the others below it, so the active one is `current_mark`.
+#[cfg(feature = "pdf")]
+fn toc_items(marks: &[Bookmark], page: usize, area: egui::Rect) -> Vec<markdown::TocItem> {
+    let page = page.saturating_sub(1);
+    mark_pages(marks)
+        .into_iter()
+        .zip(marks)
+        .enumerate()
+        .map(|(index, (p, m))| {
+            let y = match p.cmp(&page) {
+                std::cmp::Ordering::Less => area.top() - 10.0,
+                std::cmp::Ordering::Equal => area.top(),
+                std::cmp::Ordering::Greater => area.bottom() + 10.0,
+            };
+            markdown::TocItem { index, depth: m.level, number: String::new(), text: m.title.clone(), y }
+        })
+        .collect()
 }
 
 #[cfg(feature = "pdf")]
@@ -667,6 +729,25 @@ fn pdf_bar(ui: &mut egui::Ui, p: &mut PdfBody) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "pdf")]
+    #[test]
+    fn the_bookmark_of_the_page_shown_is_the_first_on_it_else_the_last_before() {
+        let mark = |page: Option<usize>| Bookmark { title: String::new(), level: 0, target: page.map(|page| Target::Page { page, y: None }) };
+        // pages from 0: 0, 2, (a link: at page 2), 2, 5
+        let marks = vec![mark(Some(0)), mark(Some(2)), mark(None), mark(Some(2)), mark(Some(5))];
+        assert_eq!(current_mark(&marks, 1), Some(0));
+        assert_eq!(current_mark(&marks, 2), Some(0));
+        assert_eq!(current_mark(&marks, 3), Some(1));
+        assert_eq!(current_mark(&marks, 5), Some(3));
+        assert_eq!(current_mark(&marks, 9), Some(4));
+        assert_eq!(current_mark(&[], 1), None);
+        // the floating table of contents finds the same one
+        let area = egui::Rect::from_min_size(egui::pos2(0.0, 100.0), egui::vec2(400.0, 600.0));
+        let items = toc_items(&marks, 4, area);
+        assert_eq!(items.iter().position(|t| t.y >= area.top() - 1.0 && t.y < area.bottom()), None);
+        assert_eq!(items.iter().rposition(|t| t.y < area.top()), current_mark(&marks, 4));
+    }
 
     #[test]
     fn the_source_of_a_vues_is_saved_only_over_the_disk_it_started_from_and_keeps_crlf() {
