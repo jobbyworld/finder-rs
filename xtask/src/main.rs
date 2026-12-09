@@ -2,8 +2,9 @@
 //!
 //! ```text
 //! cargo xtask bundle-macos [--binary PATH] [--out DIR] [--name NAME] [--bundle-id ID] [--version V] [--no-dmg]
+//!                                                                     (builds target/dist first unless --binary)
 //! cargo xtask shellext install|uninstall|status [--program PATH]      (Windows 11: "Ouvrir avec Finder")
-//! cargo xtask debug [FOLDER] [--log FILE]                             (Finder with --debug, from target/dist)
+//! cargo xtask debug [FOLDER] [--log FILE]                             (builds target/dist, runs it with --debug)
 //! ```
 
 mod bundle_macos;
@@ -30,7 +31,20 @@ pub fn app_version() -> String {
         .unwrap_or_else(|| "0.0.0".to_string())
 }
 
+/// `cargo build --profile dist -p finder-rs`, so that what is bundled or run is the code of the checkout (cargo
+/// does nothing when the build is up to date).
+pub fn build_dist() -> Result<(), String> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let status = std::process::Command::new(cargo)
+        .args(["build", "--profile", "dist", "-p", "finder-rs"])
+        .current_dir(repo())
+        .status()
+        .map_err(|e| format!("cargo: {e}"))?;
+    if status.success() { Ok(()) } else { Err(format!("cargo build --profile dist failed: {status}")) }
+}
+
 fn debug(args: &[String]) -> Result<(), String> {
+    build_dist()?;
     let binary = repo().join("target/dist").join(if cfg!(windows) { "finder.exe" } else { "finder" });
     if !binary.is_file() {
         return Err(format!("{} not found (cargo build --profile dist -p finder-rs)", binary.display()));

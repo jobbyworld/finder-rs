@@ -11,7 +11,7 @@ README: [README.md](README.md). Architecture: [docs/architecture.md](docs/archit
 cargo run --release -p finder-rs -- [folder]
 cargo build --profile dist -p finder-rs          # target/dist/finder (fat LTO, one codegen unit; slow)
 cargo test --workspace                           # the tests of every crate
-cargo xtask bundle-macos                         # dist/Finder.app and dist/Finder.dmg
+cargo xtask bundle-macos                         # builds target/dist, then dist/Finder.app and dist/Finder.dmg
 cargo xtask shellext install | uninstall | status   # Windows 11 short context menu
 cargo xtask debug [folder]                       # target/dist/finder --debug
 ```
