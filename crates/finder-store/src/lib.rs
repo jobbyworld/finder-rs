@@ -8,8 +8,10 @@
 //! - [`indexquery`]: the criteria of the Index pane and the SQL query they make;
 //! - [`notelinks`]: the links `[[...]]` of a note answered by the table `files`, and the creation of a missing note;
 //! - [`vuesquery`]: the rows of a `.vues` view, from its query;
+//! - [`fmimport`]: the front matter of the markdown notes read into the meta properties by the indexation;
 //! - [`text`]: `fold`, lower case without accents.
 
+pub mod fmimport;
 pub mod guarded_write;
 pub mod indexignore;
 pub mod indexquery;

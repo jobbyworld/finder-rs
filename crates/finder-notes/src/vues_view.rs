@@ -163,6 +163,7 @@ pub fn from_base_edit(e: BaseEdit, kinds: &[(String, String)]) -> VuesEdit {
         BaseEdit::AddView { kind, name } => VuesEdit::AddView { kind: if kinds.iter().any(|(k, _)| *k == kind) { kind } else { "table".into() }, name },
         BaseEdit::DuplicateView { view, name } => VuesEdit::DuplicateView { view, name },
         BaseEdit::DeleteView { view } => VuesEdit::DeleteView { view },
+        BaseEdit::MoveView { view, to } => VuesEdit::MoveView { view, to },
         BaseEdit::SetViewType { view, kind } => VuesEdit::SetViewType { view, kind },
         BaseEdit::SetDisplayName { id, name } => VuesEdit::SetDisplayName { id, name },
         BaseEdit::SetFormula { name, expr } => VuesEdit::SetFormula { name, expr },
@@ -432,6 +433,10 @@ pub(crate) fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: u
             if ui.checkbox(&mut empty, &t.show_empty).changed() {
                 out.push(VuesEdit::SetShowEmpty { view, show: empty });
             }
+            let mut hide = k.hide_empty_columns;
+            if ui.checkbox(&mut hide, &t.hide_empty_columns).changed() {
+                out.push(VuesEdit::SetHideEmptyColumns { view, hide });
+            }
             let mut cover = k.card.cover.is_some();
             if ui.checkbox(&mut cover, &t.cover).changed() {
                 out.push(VuesEdit::SetCardCover { view, cover: cover.then(|| "thumbnail".to_owned()) });
@@ -520,7 +525,7 @@ pub fn vues_view(ui: &mut Ui, state: &mut VuesViewState, input: &VuesViewInput) 
     let view = state.view;
     let titles: Vec<String> = model.views.iter().map(|v| v.name.clone()).collect();
     let configurable = editable && input.mode == VuesMode::Edit;
-    let opts = TabViewOptions { add_button: configurable, margin: PANE_MARGIN, given: TabSet { title_spacing: Some(14.0), bar_height: Some(30.0), ..Default::default() }, ..Default::default() };
+    let opts = TabViewOptions { add_button: configurable, reorderable: configurable && count > 1, margin: PANE_MARGIN, given: TabSet { title_spacing: Some(14.0), bar_height: Some(30.0), ..Default::default() }, ..Default::default() };
     let mut config: Vec<VuesEdit> = vec![];
     let mut content_out = VuesViewOutput::default();
     ui.push_id(("finder-vues-view", input.id), |ui| {
@@ -533,6 +538,20 @@ pub fn vues_view(ui: &mut Ui, state: &mut VuesViewState, input: &VuesViewInput) 
                 out.view_changed = true;
                 ui.ctx().request_repaint();
             }
+        }
+        // a tab dragged to another place: the views change places in the file, and the tab that was shown stays shown
+        if let Some((from, to)) = events.moved.filter(|_| configurable) {
+            config.push(VuesEdit::MoveView { view: from, to });
+            state.view = if state.view == from {
+                to
+            } else if from < state.view && state.view <= to {
+                state.view - 1
+            } else if to <= state.view && state.view < from {
+                state.view + 1
+            } else {
+                state.view
+            };
+            out.view_changed = true;
         }
         if events.added && configurable {
             config.push(VuesEdit::AddView { kind: "table".into(), name: format!("{} {}", t.toolbar.new_view_name, model.views.len() + 1) });

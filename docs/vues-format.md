@@ -2,7 +2,8 @@
 
 A `.vues` file describes **views over the Finder database** (`tags.db`, see [finder-database.md](finder-database.md)):
 a **target** (which files and folders) and a list of **views** (table, calendar, kanban). Opening it in the Finder
-(`finder-rs`) shows one tab per view, with the configuration of the active tab above it.
+(`finder-rs`) shows one tab per view, with the configuration of the active tab above it. The tabs are dragged to change the order of
+the views (the `views` of the file are reordered, comments included).
 
 It follows the idea of the Bases of Obsidian (`.base`, which the Finder no longer opens: the `.vues` replace them; the shared model is `crates/finder-notes/src/base.rs`) and keeps their key names and their
 expression language, so that the parser, the line-by-line edit and the toolbar can be shared. The differences:
@@ -251,6 +252,7 @@ color of its option) or a field or formula that gives `#rrggbb`. An `end` before
 | `column` | **required** | what makes the columns: a `choice` field (one column per option), or `tags.children("Parent")` (one column per child tag of `Parent`; a path with two of them is in the first) |
 | `columns` | all the options, in their order | the columns shown and their order, by label. An option left out is hidden (its cards too) |
 | `showEmpty` | `true` | a column *Sans valeur* for the rows with no value |
+| `hideEmptyColumns` | `false` | the columns without a card are not drawn (in a view with `groupBy`, a column is hidden when it is empty in every lane). While a card is dragged all the columns show, so that it can be dropped on an empty one |
 | `card.title` | `file.basename` | |
 | `card.fields` | `[]` | fields shown on the card |
 | `card.cover` | none | `thumbnail`: the image of an image file (the first page of a PDF is not drawn yet) |
@@ -300,7 +302,7 @@ expression. The model and the translation are in `crates/finder-notes/src/vues_r
 |---|---|---|
 | `property` | **required** | a field id (§ 4.1) |
 | `op` | **required** | see below |
-| `value` | `""` | the value as typed: a text, a number (`2,5` is read), a date, a tag path, the label of an option |
+| `value` | `""` | the value as typed: a text, a number (`2,5` is read), a date, a tag path, the label of an option; a list (`["Fini", "En cours"]`) for `isAnyOf` and `isNoneOf` |
 | `pinned` | `false` | a quick filter shown as a chip under the bar |
 | `active` | `true` | `false`: the quick filter is kept but does not filter |
 | `color` | | the `#rrggbb` of a color rule |
@@ -311,8 +313,8 @@ expression. The model and the translation are in `crates/finder-notes/src/vues_r
 | number | `is`, `isNot`, `gt`, `gte`, `lt`, `lte`, `isEmpty`, `isNotEmpty` |
 | date | `is` (the day), `lt` (before), `gt` (after), `lte`, `gte`, `isEmpty`, `isNotEmpty`; the value is `2025-01-31`, `31/01/2025`, `today` / `aujourd'hui`, `demain`, `hier`, `+7`, `-30` (days from today) |
 | bool | `isTrue`, `isFalse` |
-| choice | `is`, `isNot` (the label; a `multiple` choice: holds the label), `isEmpty`, `isNotEmpty` |
-| `file.tags`, `file.ownTags` | `hasTag`, `notHasTag` (with the children, like `file.hasTag`), `isEmpty`, `isNotEmpty` |
+| choice | `is`, `isNot` (the label; a `multiple` choice: holds the label), `isAnyOf`, `isNoneOf` (a list of labels: *est l’un de*, *n’est aucun de*; a `multiple` choice: holds one of them, holds none of them), `isEmpty`, `isNotEmpty` |
+| `file.tags`, `file.ownTags` | `hasTag`, `notHasTag` (with the children, like `file.hasTag`), `isAnyOf`, `isNoneOf` (a list of tags: has one of them, has none of them), `isEmpty`, `isNotEmpty` |
 
 Each rule is an expression (`file.name contains "rapport"` is `!file.name.isEmpty() && (file.name.lower().contains("rapport"))`):
 a comparison is false on an empty field. The **active quick filters** of the target and of the view are added (`and`)
@@ -343,8 +345,11 @@ left, a bar from the day of `date` to the day of `end` (one day without it; the 
 time line shows the months, the days or the weeks, the weekends (day scale) and today. ◀ / ▶ move a page, *Aujourd’hui*
 comes back, a horizontal wheel or shift + wheel moves by days. A bar is dragged to other days (`date` and `end` move
 together) and its right end changes `end`, when they are `meta.*` dates, written like the calendar (§ 6.2). A click
-selects, a double click opens; the tooltip gives the days and the `fields`. With a `groupBy` a header line starts
-each group and the bars take the color of their group. The rows without a date are counted under it. The drawing is
+selects, a double click opens; the tooltip gives the days and the `fields`. The right edge of the column of the names
+is dragged to give it more or less room (a double click gives back the width it starts with; kept while the file is
+open, not written in it). With a `groupBy` a header line starts each group, with a chevron: a click folds the group (its
+bars are hidden, the header stays; kept in the state like the groups of a table) and the bars take the color of their
+group. The rows without a date are counted under it. The drawing is
 `crates/finder-notes/src/vues_gantt.rs`.
 
 ## 7. Grouping
@@ -366,7 +371,7 @@ of a group keep the order of the view (its `sort`). The `Grouper` menu of the to
 | `table` | a header row with a chevron, the label and the count (`Dupont (3)`): a click folds the group (kept in the state of the window, not in the file) |
 | `kanban` | a lane: the board of the columns repeated under a header that folds; a card moves between the columns of its lane, never to another lane (the group is the value of another field, which a move does not write); a lane is as high as its fullest column, at most 300 points |
 | `calendar` | a color per group (the palette of the tags) unless the view has a `color`, and above the calendar a legend with a box per group and its count: unticking one hides its events (kept in the state, not in the file) |
-| `gantt` | a header line per group, the bars in the color of their group unless the view has a `color` |
+| `gantt` | a header line per group with a chevron: a click folds the group (kept in the state, not in the file); the bars in the color of their group unless the view has a `color` |
 
 The summaries of a table (`summaries`) stay over all the rows. The sort of a column (a click on a title) orders the rows
 inside the groups.
@@ -437,7 +442,7 @@ the view.
 
 The settings of the type of the view (*Lignes / Cartes / Événements / Barres*): a table: its `summaries`; a calendar:
 `date`, `end`, `title`, `color`, `mode`, `weekStart`, `fields`; a kanban: `column` (a single choice or the children of
-a tag), the columns shown, `showEmpty`, `card.cover`, `card.title`, `card.fields`, `wipLimit`; a gantt: `date`, `end`,
+a tag), the columns shown, `showEmpty`, `hideEmptyColumns`, `card.cover`, `card.title`, `card.fields`, `wipLimit`; a gantt: `date`, `end`,
 `title`, `color`, `scale`, `fields`.
 
 The *Grouper* menu changes `groupBy` (§ 7). A file of a newer version is drawn read only. Every change is

@@ -282,6 +282,9 @@ fn value_ui(ui: &mut Ui, state: &mut BarState, list: List, n: usize, r: &Rule, i
         Kind::Tags => Some(i.tags.iter().filter_map(|t| crate::vues_kanban::tag_path(i.tags, t.id)).collect()),
         _ => None,
     };
+    if let (Some(options), true) = (&options, r.op.is_list()) {
+        return multi_ui(ui, list, n, r, options);
+    }
     if let Some(options) = options {
         let mut picked = None;
         let shown = if r.value.is_empty() { "Choisir…".to_owned() } else { r.value.clone() };
@@ -309,6 +312,31 @@ fn value_ui(ui: &mut Ui, state: &mut BarState, list: List, n: usize, r: &Rule, i
         *buf = r.value.clone();
     }
     None
+}
+
+/// The value of *est l’un de* / *n’est aucun de*: a menu of the options with a box each, that stays open while they are
+/// ticked; the value is the labels ticked, one to a line, in the order of the options
+fn multi_ui(ui: &mut Ui, list: List, n: usize, r: &Rule, options: &[String]) -> Option<String> {
+    let current = r.items();
+    let shown = if current.is_empty() { "Choisir…".to_owned() } else { current.join(", ") };
+    let shown = if shown.chars().count() > 26 { format!("{}…", shown.chars().take(25).collect::<String>()) } else { shown };
+    let mut picked = None;
+    let config = finder_style::style::menu_config().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    SubMenuButton::from_button(egui::Button::new(shown)).config(config).ui(ui, |ui| {
+        let q = base_config::search_box(ui, ("vues-bar-multi-search", list.key(), n), "Chercher…");
+        ScrollArea::vertical().id_salt(("vues-bar-multi-list", list.key(), n)).max_height(base_config::list_height(ui)).auto_shrink([false, true]).show(ui, |ui| {
+            for o in options.iter().filter(|o| base_config::matches_search(&q, o, o)) {
+                let mut on = current.contains(o);
+                if ui.checkbox(&mut on, o).changed() {
+                    // what was ticked and is no longer an option stays: only this box changes
+                    let mut next: Vec<&String> = options.iter().filter(|x| if *x == o { on } else { current.contains(*x) }).collect();
+                    next.extend(current.iter().filter(|c| !options.contains(c)));
+                    picked = Some(next.into_iter().cloned().collect::<Vec<_>>().join("\n"));
+                }
+            }
+        });
+    });
+    picked
 }
 
 /// What a row of the rules asked
@@ -344,7 +372,9 @@ fn rule_row(ui: &mut Ui, state: &mut BarState, list: List, n: usize, r: &Rule, i
         MenuCombo::new(("vues-bar-op", list.key(), n)).selected_text(r.op.label(kind)).width(110.0).show_ui(ui, |ui| {
             for op in kind.ops() {
                 if ui.selectable_label(r.op == *op, op.label(kind)).clicked() && r.op != *op {
-                    action = Some(RowAction::Changed(Rule { op: *op, ..r.clone() }));
+                    // a list becomes its first item for an operator of one value
+                    let value = if r.op.is_list() && !op.is_list() { r.items().into_iter().next().unwrap_or_default() } else { r.value.clone() };
+                    action = Some(RowAction::Changed(Rule { op: *op, value, ..r.clone() }));
                 }
             }
         });

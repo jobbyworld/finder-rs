@@ -167,6 +167,9 @@ pub struct TabEvents {
     pub closed: Option<usize>,
     /// the "+" button was clicked
     pub added: bool,
+    /// a tab was dragged to another place and dropped (`TabViewOptions::reorderable`): its index, and the index it has
+    /// once moved (the other tabs shift)
+    pub moved: Option<(usize, usize)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -174,6 +177,8 @@ pub struct TabViewOptions {
     pub closable: bool,
     /// show a "+" after the last tab
     pub add_button: bool,
+    /// the tabs can be dragged to another place (told in `TabEvents::moved`, the caller reorders its titles)
+    pub reorderable: bool,
     /// the options of the call, that win over the tokens
     pub given: TabSet,
     /// space inside the pane around the content
@@ -207,6 +212,8 @@ pub fn tab_view(ui: &mut Ui, titles: &[String], active: usize, opts: &TabViewOpt
     let cross = 14.0;
     let mut x = bar.left();
     let mut active_rect = None;
+    let mut rects: Vec<Rect> = Vec::with_capacity(titles.len());
+    let drag_id = ui.auto_id_with("tab-drag");
     for (i, title) in titles.iter().enumerate() {
         let is_active = i == active;
         let style = |hovered: bool| if is_active { &selected } else if hovered { &hover } else { &idle };
@@ -215,7 +222,11 @@ pub fn tab_view(ui: &mut Ui, titles: &[String], active: usize, opts: &TabViewOpt
         let w = galley.size().x + 2.0 * x_margin + if opts.closable { 4.0 + cross } else { 0.0 };
         let tab = Rect::from_min_size(egui::pos2(x, bar.top()), Vec2::new(w, bar.height()));
         x += w + idle.spacing;
-        let response = ui.interact(tab, ui.auto_id_with(("tab", i)), Sense::click());
+        rects.push(tab);
+        let response = ui.interact(tab, ui.auto_id_with(("tab", i)), if opts.reorderable { Sense::click_and_drag() } else { Sense::click() });
+        if opts.reorderable && response.drag_started() {
+            ui.data_mut(|d| d.insert_temp(drag_id, i));
+        }
         let hovered = response.hovered();
         let (fill, stroke) = (style(hovered).fill, style(hovered).stroke);
         if pill {
@@ -251,6 +262,29 @@ pub fn tab_view(ui: &mut Ui, titles: &[String], active: usize, opts: &TabViewOpt
         }
         if response.clicked() && !is_active {
             events.selected = Some(i);
+        }
+    }
+    // a tab dragged: a mark where it would go, and the move when the button is let go
+    if opts.reorderable {
+        if let Some(from) = ui.data(|d| d.get_temp::<usize>(drag_id)) {
+            let pointer = ui.input(|i| i.pointer.interact_pos());
+            if let (Some(p), true) = (pointer, !rects.is_empty()) {
+                let slot = rects.iter().filter(|r| r.center().x < p.x).count();
+                if ui.input(|i| i.pointer.any_down()) {
+                    let at = if slot == 0 { rects[0].left() } else { rects[slot - 1].right() + idle.spacing / 2.0 };
+                    painter.line_segment([egui::pos2(at, bar.top() + 3.0), egui::pos2(at, bar.bottom() - 3.0)], Stroke::new(2.0, ui.visuals().selection.stroke.color));
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                    ui.ctx().request_repaint();
+                } else {
+                    ui.data_mut(|d| d.remove::<usize>(drag_id));
+                    let to = if slot > from { slot - 1 } else { slot };
+                    if to != from {
+                        events.moved = Some((from, to));
+                    }
+                }
+            } else {
+                ui.data_mut(|d| d.remove::<usize>(drag_id));
+            }
         }
     }
     if opts.add_button {
@@ -296,6 +330,46 @@ mod tests {
 
     /// the tokens are global: the tests that change them run one after the other
     use finder_style::TOKENS_TEST_LOCK as ONE_AT_A_TIME;
+
+    fn run(ctx: &egui::Context, opts: &TabViewOptions, time: f64, events: Vec<egui::Event>) -> TabEvents {
+        let mut out = TabEvents::default();
+        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(600.0, 300.0))), events, time: Some(time), ..Default::default() };
+        let titles: Vec<String> = ["Un", "Deux", "Trois"].iter().map(|s| s.to_string()).collect();
+        let mut o = ctx.run_ui(raw, |ui| out = tab_view(ui, &titles, 0, opts, |_| {}));
+        o.textures_delta.clear();
+        out
+    }
+
+    fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }
+    }
+
+    #[test]
+    fn a_tab_dragged_to_another_place_is_told_once_and_only_when_asked() {
+        let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        reset_tokens();
+        for reorderable in [true, false] {
+            let opts = TabViewOptions { reorderable, ..Default::default() };
+            let ctx = egui::Context::default();
+            // the bar is at the top: the first tab near the left, the last one near the middle of the width
+            let (first, far) = (egui::pos2(20.0, 12.0), egui::pos2(300.0, 12.0));
+            let mut t = 0.0;
+            let mut step = |events: Vec<egui::Event>| {
+                t += 0.05;
+                run(&ctx, &opts, t, events)
+            };
+            step(vec![]);
+            step(vec![egui::Event::PointerMoved(first), button(first, true)]);
+            let mut moved = None;
+            for k in 1..=10 {
+                moved = moved.or(step(vec![egui::Event::PointerMoved(first + (far - first) * (k as f32 / 10.0))]).moved);
+            }
+            assert!(moved.is_none(), "nothing is moved before the button is let go");
+            let out = step(vec![button(far, false)]);
+            assert_eq!(out.moved, reorderable.then_some((0, 2)), "reorderable: {reorderable}");
+            assert!(step(vec![]).moved.is_none(), "told once");
+        }
+    }
 
     #[test]
     fn tokens_are_per_theme_and_style() {

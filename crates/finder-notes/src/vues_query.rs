@@ -1100,7 +1100,14 @@ impl Evaluator {
 
     /// The value of a field (`meta.Statut`, `file.size`, `formula.x`...) or of an expression for a row
     pub fn value(&self, note: &Arc<NoteData>, id: &str) -> Result<V, String> {
-        let e = self.parse(id)?;
+        let e = match self.parse(id) {
+            Ok(e) => e,
+            // the id of a property with spaces (`A informer`) is a name, not an expression: it is read as `meta["A informer"]`
+            Err(message) => match crate::vues::field(id) {
+                crate::vues::Field::Meta(name) if name.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '_' | '-' | ':' | '\u{a0}')) => self.parse(&format!("meta[\"{name}\"]")).map_err(|_| message)?,
+                _ => return Err(message),
+            },
+        };
         self.ctx(note.clone()).eval(&e)
     }
 
@@ -1514,6 +1521,11 @@ mod tests {
         assert_eq!(ev.value(&n, "meta.Statut").unwrap().show(), "En cours");
         assert_eq!(ev.value(&n, "file.folder").unwrap().show(), "/r/a");
         assert_eq!(ev.value(&n, "file.ext").unwrap().show(), "pdf");
+        // a property whose name has spaces is read by its name, and `meta.` or `meta[""]` say the same
+        assert_eq!(ev.value(&n, "meta[\"Statut\"]").unwrap().show(), "En cours");
+        assert!(ev.value(&n, "Un nom avec espaces").is_ok_and(|v| matches!(v, V::Null)), "an unknown name is empty, not an error");
+        assert!(ev.value(&n, "meta.Un autre nom").is_ok());
+        assert!(ev.value(&n, "1 +").is_err(), "an expression that is wrong stays an error");
         assert_eq!(ev.value(&n, "file.tags").unwrap().show(), V::List(vec![V::Str("Client/Actif".into()), V::Str("Client".into())]).show());
         let v = Vues::parse("version: 1\ntarget:\n  kind: files\n  limit: 2\n").unwrap();
         assert_eq!(run(&db, &v, &c).1.rows.len(), 2);

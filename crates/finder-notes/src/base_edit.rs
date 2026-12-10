@@ -33,6 +33,8 @@ pub enum BaseEdit {
     /// a copy right after the view, with a new name
     DuplicateView { view: usize, name: String },
     DeleteView { view: usize },
+    /// the view goes to the place `to` (its index once moved)
+    MoveView { view: usize, to: usize },
     /// `table`, `cards`, `list` (or the type of a plugin)
     SetViewType { view: usize, kind: String },
     /// the title of a column (`properties.<id>.displayName`); None forgets it
@@ -115,6 +117,12 @@ impl Base {
                 let mut v = self.views[*view].clone();
                 v.name = name.clone();
                 self.views.insert(*view + 1, v);
+            }
+            BaseEdit::MoveView { view, to } => {
+                check(self, *view)?;
+                check(self, *to)?;
+                let moved = self.views.remove(*view);
+                self.views.insert(*to, moved);
             }
             BaseEdit::DeleteView { view } => {
                 check(self, *view)?;
@@ -860,6 +868,24 @@ pub(crate) fn apply_one(doc: &mut Doc, edit: &BaseEdit) -> Result<(), EditError>
             }
             copy = tmp.lines.into_iter().map(|l| l.0).collect();
             doc.splice(item.end, item.end, copy);
+            Ok(())
+        }
+        BaseEdit::MoveView { view, to } => {
+            let (_, items) = view_items(doc)?.ok_or(EditError::NoView(*view))?;
+            let item = *items.get(*view).ok_or(EditError::NoView(*view))?;
+            let target = *items.get(*to).ok_or(EditError::NoView(*to))?;
+            if view == to {
+                return Ok(());
+            }
+            // the lines of the view, its comments included; the blank lines between the views stay where they are
+            let block: Vec<String> = (item.start..item.end).map(|i| doc.t(i).to_owned()).collect();
+            if to > view {
+                doc.splice(target.end, target.end, block);
+                doc.splice(item.start, item.end, vec![]);
+            } else {
+                doc.splice(item.start, item.end, vec![]);
+                doc.splice(target.start, target.start, block);
+            }
             Ok(())
         }
         BaseEdit::DeleteView { view } => {

@@ -150,6 +150,11 @@ pub fn columns_of(board: &Board, layout: &KanbanLayout, defs: &[MetaDef], texts:
     out
 }
 
+/// The columns that hold a card, in their order
+pub fn non_empty(columns: Vec<KanbanColumn>, cards: &[KanbanCard]) -> Vec<KanbanColumn> {
+    columns.into_iter().filter(|c| cards.iter().any(|k| k.column == c.key)).collect()
+}
+
 /// The column of a row
 pub fn column_of(board: &Board, row: &RowData, defs: &[MetaDef]) -> String {
     match board {
@@ -272,6 +277,11 @@ pub fn kanban_view(ui: &mut Ui, state: &mut KanbanViewState, input: &KanbanInput
             None => c.clone(),
         })
         .collect();
+    // the columns without a card (in the whole view, lanes included) are left out, but not while a card is dragged:
+    // it could not be dropped on them
+    if layout.hide_empty_columns && !kanban::dragging(ui.ctx(), &format!("{}-{}", input.id, input.view)) {
+        columns = non_empty(columns, &cards);
+    }
     let lane_options = |lane: Option<usize>, height: Option<f32>| KanbanOptions {
         id: match lane {
             Some(g) => format!("{}-{}-{g}", input.id, input.view),
@@ -397,6 +407,17 @@ mod tests {
         // inherited only: nothing to remove
         let inherited = row(vec![], vec!["Étape/Devis", "Étape"], vec![]);
         assert_eq!(move_of(&b, &inherited, "3", &d), Err(TagMove { path: "/r/x.pdf".into(), remove: vec![], add: Some(3) }));
+
+        // `hideEmptyColumns`: only the columns that hold a card
+        let l = layout("    column: Statut
+    hideEmptyColumns: true
+");
+        assert!(l.hide_empty_columns);
+        let b = board_of(&l, &d, &t, &texts).unwrap();
+        let cols = columns_of(&b, &l, &d, &texts);
+        let card = |column: &str| KanbanCard { id: column.into(), column: column.into(), ..Default::default() };
+        assert_eq!(cols.len(), 4, "Sans valeur and the three options");
+        assert_eq!(non_empty(cols, &[card("2"), card("2"), card(EMPTY)]).iter().map(|c| c.key.as_str()).collect::<Vec<_>>(), [EMPTY, "2"]);
     }
 
     #[test]

@@ -175,6 +175,11 @@ fn draw_card(ui: &mut Ui, card: &KanbanCard, selected: bool, faded: bool, o: &Ka
     rect
 }
 
+/// A card of the board `id` (the `KanbanOptions::id`, or the start of the ids of the lanes of a view) is being dragged
+pub fn dragging(ctx: &egui::Context, id: &str) -> bool {
+    egui::DragAndDrop::payload::<Dragged>(ctx).is_some_and(|d| d.board.starts_with(id))
+}
+
 /// Draws the board. See the module
 pub fn kanban(ui: &mut Ui, state: &mut KanbanState, columns: &[KanbanColumn], cards: &[KanbanCard], o: &KanbanOptions) -> KanbanOutput {
     let mut out = KanbanOutput::default();

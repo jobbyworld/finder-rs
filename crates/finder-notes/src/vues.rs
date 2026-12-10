@@ -228,6 +228,8 @@ pub struct KanbanLayout {
     /// the columns shown and their order, by label; None: all the options in their order
     pub columns: Option<Vec<String>>,
     pub show_empty: bool,
+    /// the columns without a card are not drawn (all of them show while a card is dragged, so that it can be dropped on one)
+    pub hide_empty_columns: bool,
     pub card: Card,
     /// column label to the most cards before the header turns to the error color
     pub wip_limit: Vec<(String, u32)>,
@@ -235,7 +237,7 @@ pub struct KanbanLayout {
 
 impl Default for KanbanLayout {
     fn default() -> Self {
-        KanbanLayout { column: None, columns: None, show_empty: true, card: Card::default(), wip_limit: vec![] }
+        KanbanLayout { column: None, columns: None, show_empty: true, hide_empty_columns: false, card: Card::default(), wip_limit: vec![] }
     }
 }
 
@@ -405,6 +407,9 @@ fn parse_kanban(h: &yaml_rust2::yaml::Hash, name: &str, warnings: &mut Vec<Strin
     }
     if let Some(b) = bool_of(get(h, "showEmpty")) {
         k.show_empty = b;
+    }
+    if let Some(b) = bool_of(get(h, "hideEmptyColumns")) {
+        k.hide_empty_columns = b;
     }
     if let Some(Yaml::Hash(c)) = get(h, "card") {
         if let Some(t) = get(c, "title").and_then(text_of) {
@@ -680,6 +685,8 @@ pub enum VuesEdit {
     AddView { kind: String, name: String },
     DuplicateView { view: usize, name: String },
     DeleteView { view: usize },
+    /// the view goes to the place `to` (its index once moved): the tabs are dragged
+    MoveView { view: usize, to: usize },
     SetViewType { view: usize, kind: String },
     SetDisplayName { id: String, name: Option<String> },
     /// adds or changes a formula; None deletes it
@@ -703,6 +710,8 @@ pub enum VuesEdit {
     /// the columns shown, by label (None: all the options)
     SetColumns { view: usize, columns: Option<Vec<String>> },
     SetShowEmpty { view: usize, show: bool },
+    /// `hideEmptyColumns` (the key leaves the file when it is off)
+    SetHideEmptyColumns { view: usize, hide: bool },
     SetCardTitle { view: usize, title: Option<String> },
     SetCardFields { view: usize, fields: Vec<String> },
     SetCardCover { view: usize, cover: Option<String> },
@@ -844,6 +853,7 @@ fn apply_one(doc: &mut Doc, edit: &VuesEdit) -> Result<(), EditError> {
         }
         E::DuplicateView { view, name } => base_edit::apply_one(doc, &BaseEdit::DuplicateView { view: *view, name: name.clone() }),
         E::DeleteView { view } => base_edit::apply_one(doc, &BaseEdit::DeleteView { view: *view }),
+        E::MoveView { view, to } => base_edit::apply_one(doc, &BaseEdit::MoveView { view: *view, to: *to }),
         E::SetViewType { view, kind } => base_edit::apply_one(doc, &BaseEdit::SetViewType { view: *view, kind: kind.clone() }),
         E::SetDisplayName { id, name } => base_edit::set_display_name(doc, id, name.as_deref()),
         E::SetFormula { name, expr } => base_edit::apply_one(doc, &BaseEdit::SetFormula { name: name.clone(), expr: expr.clone() }),
@@ -890,6 +900,7 @@ fn apply_one(doc: &mut Doc, edit: &VuesEdit) -> Result<(), EditError> {
             set_item_key(doc, *view, "columns", columns.as_ref().map(|c| gen_list(&ind, "columns", c)))
         }
         E::SetShowEmpty { view, show } => set_view_line(doc, *view, "showEmpty", Some(show.to_string())),
+        E::SetHideEmptyColumns { view, hide } => set_view_line(doc, *view, "hideEmptyColumns", hide.then(|| "true".to_owned())),
         E::SetCardTitle { view, title } => match title {
             Some(t) => set_view_child(doc, *view, "card", "title", Some(&one_line("title", Some(q(t))))),
             None => set_view_child(doc, *view, "card", "title", None),
@@ -1271,6 +1282,14 @@ mod tests {
         let (o, m) = edit(&text, VuesEdit::SetShowEmpty { view: 2, show: false });
         check(&o);
         assert!(!kanban(&m.views[2]).show_empty);
+        assert!(!kanban(&m.views[2]).hide_empty_columns, "off by default");
+        let (o, m) = edit(&text, VuesEdit::SetHideEmptyColumns { view: 2, hide: true });
+        check(&o);
+        assert!(kanban(&m.views[2]).hide_empty_columns);
+        assert!(o.contains("hideEmptyColumns: true"));
+        let (o2, m2) = edit(&o, VuesEdit::SetHideEmptyColumns { view: 2, hide: false });
+        check(&o2);
+        assert!(!kanban(&m2.views[2]).hide_empty_columns && !o2.contains("hideEmptyColumns"), "off: the key goes away");
         let (o, m) = edit(&text, VuesEdit::SetCardTitle { view: 2, title: Some("file.name".into()) });
         check(&o);
         assert_eq!(diff(&text, &o), (vec!["      title: file.basename".to_owned()], vec!["      title: file.name".to_owned()]));
@@ -1350,6 +1369,18 @@ mod tests {
         assert_eq!(m.views.len(), 4);
         assert_eq!(m.views[3].layout, m.views[2].layout);
         assert_eq!(m.views[3].name, "Suivi 2");
+        // the tabs dragged: the views change places, whole, in the file as in the model
+        let names = |m: &Vues| m.views.iter().map(|v| v.name.clone()).collect::<Vec<_>>();
+        let before = names(&Vues::parse(PROJETS).unwrap());
+        assert!(before.len() >= 3, "{before:?}");
+        let (o, m) = edit(PROJETS, VuesEdit::MoveView { view: 0, to: 2 });
+        assert_eq!(names(&m), [before[1].clone(), before[2].clone(), before[0].clone()].into_iter().chain(before[3..].iter().cloned()).collect::<Vec<_>>());
+        assert!(Vues::parse(&o).unwrap().warnings.is_empty());
+        let (_, back) = edit(&o, VuesEdit::MoveView { view: 2, to: 0 });
+        assert_eq!(names(&back), before, "moved back");
+        let (o, m) = edit(PROJETS, VuesEdit::MoveView { view: before.len() - 1, to: 0 });
+        assert_eq!(m.views[0].name, before[before.len() - 1], "{o}");
+        assert_eq!(o.lines().count(), PROJETS.lines().count(), "no line is lost or added");
         let (_, m) = edit(PROJETS, VuesEdit::DeleteView { view: 1 });
         assert_eq!(m.views.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(), ["Tous", "Suivi"]);
         let (_, m) = edit(PROJETS, VuesEdit::RenameView { view: 0, name: "Tout : actif".into() });

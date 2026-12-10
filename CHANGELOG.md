@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **`.vues`: the tabs of the views are dragged to reorder them.** Drag a tab to another place (a mark shows where it goes): the views change places in the file (`VuesEdit::MoveView`, the lines of each view and its comments move whole) and the view that was shown stays shown. The widget has the option `TabViewOptions::reorderable` and tells the move in `TabEvents::moved`; only the `.vues` uses it for now.
+
+- **`.vues` gantt: the column of the names is resized and the groups fold.** Drag the right edge of the names (a double click gives back the width of 220 points; kept while the file is open, not written in it). With a `groupBy` each group header has a chevron and a click folds the group. The groups of a table and the lanes of a kanban already folded; the calendar hides a group from its legend.
+
+- **`.vues` filters: *est l’un de* and *n’est aucun de*.** A choice (single or with several answers) and the tags have the operators `isAnyOf` and `isNoneOf`, with a list as value (`value: ["Fini", "En cours"]`); the bar shows a menu of the options with a box each, that stays open while they are ticked. Quick filters, pinned chips and color rules all use them. As the other comparisons, an empty choice matches neither. Going back to an operator of one value keeps the first item.
+
+- **`.vues` kanban: *Masquer les colonnes vides*.** The key `hideEmptyColumns: true` (a checkbox in the settings of the view, under *Colonne « Sans valeur »*) leaves out the columns that hold no card; they all show again while a card is dragged, so that it can be dropped on an empty one. The key leaves the file when it is turned off.
+
+- **`.vues`: a property whose name has spaces shows its value.** A field such as `A informer` was read as an expression and a card, a cell or a group showed `⚠ unexpected informer`; a name that does not parse is now read as `meta["A informer"]` (an expression that is wrong stays an error).
+
+- **`xtask` compiles on Windows.** The symbolic links of `bundle-macos --link` are in a function that only exists on Unix, so `cargo test --workspace` runs again there.
+
+- **Indexation: the front matter of the markdown notes becomes properties.** When a folder is indexed, each `.md` note that is new or changed is read (`finder_store::fmimport`, table `fm_info`) and each key of its front matter is put on it as the property of the same name, made when it does not exist with the type of the value (a list: an open choice with several answers, a boolean, a number, a date, else a text; a quoted `'2027-02-15'` is a date). The values have the source `fm`: they follow the note when it changes and a value typed by the person or written by a rule is never replaced. `is_date` and `is_datetime` no longer panic on a value with an accent (`Évaluation`).
+
 - **The list and the tree sort by the tags, the last opening and the properties.** A click on the header of *Étiquettes*, *Dernière ouverture* or of a property sorted for one frame and went back to the name: the sort key of the app knew only the four columns of the view. It keeps the key of any column now (`SortKey::Column`), with the tabs and the saved state; a column that is gone sorts by name. The tags sort in the order of their tree (the pane *Étiquettes*): by the first tag of a row in the tree, then the next ones; the filter of the column still reads their names (`Extra::sort`, a key of the sort apart from the value). The properties sort by their type (number, date, text). The items without a value come first in the ascending order.
 
 - **The `fast` profile and `--profile` of `cargo xtask bundle-macos` and `cargo xtask debug`.** `fast` is `release` with thin LTO in 16 parallel units: the build of `dist` took about 8 minutes and was done again whole after any change; `fast` builds in about half of it, rebuilds a change much sooner, and is about 8 MiB bigger for the same speed of the app. `dist` stays the profile of the bundle and of the CI. `--profile P` builds and takes `target/P/finder` (`dev` is `target/debug`).

@@ -36,10 +36,14 @@ pub enum Op {
     NotHasTag,
     IsTrue,
     IsFalse,
+    /// *est l’un de*: the value is a list (`isAnyOf`)
+    IsAnyOf,
+    /// *n’est aucun de* (`isNoneOf`)
+    IsNoneOf,
 }
 
 impl Op {
-    pub const ALL: [Op; 17] = [Op::Is, Op::IsNot, Op::Contains, Op::NotContains, Op::StartsWith, Op::NotStartsWith, Op::EndsWith, Op::IsEmpty, Op::IsNotEmpty, Op::Gt, Op::Gte, Op::Lt, Op::Lte, Op::HasTag, Op::NotHasTag, Op::IsTrue, Op::IsFalse];
+    pub const ALL: [Op; 19] = [Op::Is, Op::IsNot, Op::Contains, Op::NotContains, Op::StartsWith, Op::NotStartsWith, Op::EndsWith, Op::IsEmpty, Op::IsNotEmpty, Op::Gt, Op::Gte, Op::Lt, Op::Lte, Op::HasTag, Op::NotHasTag, Op::IsTrue, Op::IsFalse, Op::IsAnyOf, Op::IsNoneOf];
 
     /// The name in the file
     pub fn name(self) -> &'static str {
@@ -61,6 +65,8 @@ impl Op {
             Op::NotHasTag => "notHasTag",
             Op::IsTrue => "isTrue",
             Op::IsFalse => "isFalse",
+            Op::IsAnyOf => "isAnyOf",
+            Op::IsNoneOf => "isNoneOf",
         }
     }
 
@@ -75,6 +81,11 @@ impl Op {
             "<=" => Some(Op::Lte),
             _ => None,
         })
+    }
+
+    /// The value is a list of several (`isAnyOf`, `isNoneOf`)
+    pub fn is_list(self) -> bool {
+        matches!(self, Op::IsAnyOf | Op::IsNoneOf)
     }
 
     /// The operator needs a value
@@ -107,6 +118,10 @@ impl Op {
             Op::NotHasTag => "n’a pas l’étiquette",
             Op::IsTrue => "est coché",
             Op::IsFalse => "n’est pas coché",
+            Op::IsAnyOf if kind == Kind::Tags => "a l’une des étiquettes",
+            Op::IsNoneOf if kind == Kind::Tags => "n’a aucune des étiquettes",
+            Op::IsAnyOf => "est l’un de",
+            Op::IsNoneOf => "n’est aucun de",
         }
     }
 }
@@ -132,8 +147,8 @@ impl Kind {
             Kind::Number => &[Op::Is, Op::IsNot, Op::Gt, Op::Gte, Op::Lt, Op::Lte, Op::IsEmpty, Op::IsNotEmpty],
             Kind::Date => &[Op::Is, Op::Lt, Op::Gt, Op::Lte, Op::Gte, Op::IsEmpty, Op::IsNotEmpty],
             Kind::Bool => &[Op::IsTrue, Op::IsFalse],
-            Kind::Choice { .. } => &[Op::Is, Op::IsNot, Op::IsEmpty, Op::IsNotEmpty],
-            Kind::Tags => &[Op::HasTag, Op::NotHasTag, Op::IsEmpty, Op::IsNotEmpty],
+            Kind::Choice { .. } => &[Op::Is, Op::IsNot, Op::IsAnyOf, Op::IsNoneOf, Op::IsEmpty, Op::IsNotEmpty],
+            Kind::Tags => &[Op::HasTag, Op::NotHasTag, Op::IsAnyOf, Op::IsNoneOf, Op::IsEmpty, Op::IsNotEmpty],
         }
     }
 
@@ -194,11 +209,23 @@ impl Rule {
         Rule { property: property.to_owned(), op: kind_of(property, defs).ops()[0], value: String::new(), pinned: false, active: true, color: None }
     }
 
+    /// The items of the value: the labels of *est l’un de*, one for the other operators (the value as typed)
+    pub fn items(&self) -> Vec<String> {
+        if self.op.is_list() {
+            self.value.split('\n').map(|i| i.trim().to_owned()).filter(|i| !i.is_empty()).collect()
+        } else if self.value.trim().is_empty() {
+            vec![]
+        } else {
+            vec![self.value.trim().to_owned()]
+        }
+    }
+
     /// The rule in words: `Nom contient « test »`
     pub fn describe(&self, title: &str, defs: &[MetaDef]) -> String {
         let op = self.op.label(kind_of(&self.property, defs));
         if self.op.needs_value() {
-            format!("{title} {op} {}", if self.value.trim().is_empty() { "…".to_owned() } else { self.value.trim().to_owned() })
+            let value = self.items().join(", ");
+            format!("{title} {op} {}", if value.is_empty() { "…".to_owned() } else { value })
         } else {
             format!("{title} {op}")
         }
@@ -210,8 +237,11 @@ impl Rule {
         let kind = kind_of(&self.property, defs);
         let f = field_expr(&self.property);
         let v = self.value.trim();
-        if self.op.needs_value() && v.is_empty() {
+        if self.op.needs_value() && self.items().is_empty() {
             return Ok(None);
+        }
+        if self.op.is_list() {
+            return self.list_expr(kind, &f);
         }
         let s = lit(v);
         let low = lit(&v.to_lowercase());
@@ -267,6 +297,23 @@ impl Rule {
             _ => format!("!{f}.isEmpty() && ({e})"),
         };
         Ok(Some(e))
+    }
+}
+
+impl Rule {
+    /// *est l’un de* / *n’est aucun de*: the field is one of the items (a list: holds one of them); an empty field
+    /// matches neither, like the other comparisons (a tag has no empty case)
+    fn list_expr(&self, kind: Kind, f: &str) -> Result<Option<String>, String> {
+        let items = self.items();
+        let any = |one: &dyn Fn(&str) -> String| items.iter().map(|i| one(i)).collect::<Vec<_>>().join(" || ");
+        let any = match kind {
+            Kind::Tags => any(&|i| tag_expr(&self.property, &lit(i))),
+            Kind::Choice { multiple: true } => any(&|i| format!("{f}.contains({})", lit(i))),
+            Kind::Choice { multiple: false } | Kind::Text => any(&|i| format!("{f}.lower() == {}", lit(&i.to_lowercase()))),
+            _ => return Err(format!("« {} » ne s’applique pas à ce champ ({kind:?})", self.op.name())),
+        };
+        let e = if self.op == Op::IsNoneOf { format!("!({any})") } else { format!("({any})") };
+        Ok(Some(if kind == Kind::Tags { e } else { format!("!{f}.isEmpty() && {e}") }))
     }
 }
 
@@ -361,7 +408,11 @@ pub fn parse_rules(y: Option<&Yaml>, key: &str, warnings: &mut Vec<String>) -> V
         out.push(Rule {
             property,
             op,
-            value: get(h, "value").and_then(text_of).unwrap_or_default(),
+            value: match get(h, "value") {
+                // a list (`value: [a, b]`) is kept one item to a line
+                Some(Yaml::Array(items)) => items.iter().filter_map(text_of).collect::<Vec<_>>().join("\n"),
+                other => other.and_then(text_of).unwrap_or_default(),
+            },
             pinned: bool_of(get(h, "pinned")).unwrap_or(false),
             active: bool_of(get(h, "active")).unwrap_or(true),
             color: get(h, "color").and_then(text_of),
@@ -377,7 +428,11 @@ pub fn gen_rules(ind: &str, key: &str, rules: &[Rule], q: &dyn Fn(&str) -> Strin
     for r in rules {
         v.push(format!("{ind}  - property: {}", q(&r.property)));
         v.push(format!("{ind}    op: {}", r.op.name()));
-        if r.op.needs_value() {
+        if r.op.is_list() {
+            // `value: ["a", "b"]`: double quoted, so that a comma or a bracket in a label is safe
+            let items: Vec<String> = r.items().iter().map(|i| serde_json::to_string(i).unwrap_or_default()).collect();
+            v.push(format!("{ind}    value: [{}]", items.join(", ")));
+        } else if r.op.needs_value() {
             v.push(format!("{ind}    value: {}", q(&r.value)));
         }
         if r.pinned {
@@ -441,6 +496,33 @@ mod tests {
         assert_eq!(date_expr("+7").unwrap(), "(today() + \"7 days\")");
         assert_eq!(date_expr("31/01/2025").unwrap(), "date(\"2025-01-31\")");
         assert_eq!(r("meta.Priorité", Op::Gte, "2,5").unwrap().unwrap(), "!meta.Priorité.isEmpty() && (meta.Priorité >= 2.5)");
+    }
+
+    #[test]
+    fn any_of_and_none_of_read_a_list() {
+        let d = defs();
+        let r = |id: &str, op, v: &str| Rule { op, value: v.into(), ..Rule::new(id, &d) }.to_expr(&d);
+        assert_eq!(r("meta.Statut", Op::IsAnyOf, "Fini\nEn cours").unwrap().unwrap(), "!meta.Statut.isEmpty() && (meta.Statut.lower() == \"fini\" || meta.Statut.lower() == \"en cours\")");
+        assert_eq!(r("meta.Statut", Op::IsNoneOf, "Fini").unwrap().unwrap(), "!meta.Statut.isEmpty() && !(meta.Statut.lower() == \"fini\")");
+        assert_eq!(r("file.tags", Op::IsAnyOf, "A\nB/C").unwrap().unwrap(), "(file.hasTag(\"A\") || file.hasTag(\"B/C\"))");
+        assert_eq!(r("file.ownTags", Op::IsNoneOf, "A\nB").unwrap().unwrap(), "!(file.ownTags.contains(\"A\") || file.ownTags.contains(\"B\"))");
+        assert_eq!(r("meta.Statut", Op::IsAnyOf, " \n ").unwrap(), None, "no item filters nothing");
+        let mut multiple = d.clone();
+        multiple[0].config.multiple = true;
+        let m = Rule { op: Op::IsAnyOf, value: "a\nb".into(), ..Rule::new("meta.Statut", &multiple) };
+        assert_eq!(m.to_expr(&multiple).unwrap().unwrap(), "!meta.Statut.isEmpty() && (meta.Statut.contains(\"a\") || meta.Statut.contains(\"b\"))");
+        assert!(base_expr::parse(&m.to_expr(&multiple).unwrap().unwrap()).is_ok());
+        assert!(r("meta.Priorité", Op::IsAnyOf, "1").is_err(), "a number has no list");
+        let rule = Rule { op: Op::IsAnyOf, value: "Fini\nEn cours".into(), ..Rule::new("meta.Statut", &d) };
+        assert_eq!(rule.describe("Statut", &d), "Statut est l’un de Fini, En cours");
+        // written as a list and read back, with a comma and a quote in a label
+        let rules = vec![Rule { value: "a, b\nc \"d\"".into(), ..rule }];
+        let text = gen_rules("", "quickFilters", &rules, &|s| crate::base_edit::q(s)).join("\n");
+        let y = yaml_rust2::YamlLoader::load_from_str(&text).unwrap();
+        let Yaml::Hash(h) = &y[0] else { panic!() };
+        let mut w = vec![];
+        assert_eq!(parse_rules(get(h, "quickFilters"), "quickFilters", &mut w), rules, "{text}");
+        assert!(w.is_empty());
     }
 
     #[test]
