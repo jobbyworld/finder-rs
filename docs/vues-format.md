@@ -158,7 +158,7 @@ properties:
 | Key | Meaning |
 |---|---|
 | `displayName` | title of the column, field or card line |
-| `format` | `size` (human sizes), `date`, `datetime`, `relative` (`il y a 3 jours`), `raw`; by default the type decides |
+| `format` | `size` (human sizes), `date` (`15/12/2025`), `datetime` (`15/12/2025 09:10`), `relative` (`il y a 3 jours`), `raw`; by default the type decides: a date is said the way people say it (`Aujourd'hui`, `Hier`, `lundi dernier`, `12 mars`, `12 mars 2025`; with a time `il y a 5 min`, `Hier à 09:10`) |
 
 ## 6. Views
 

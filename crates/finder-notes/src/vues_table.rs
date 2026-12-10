@@ -389,8 +389,9 @@ pub fn cell_text(v: &V, format: Option<&str>, now: NaiveDateTime, texts: &VuesTe
         (V::Date(d, _), Some("relative")) => finder_widgets::human_date::human_ago(*d, now),
         (V::Date(d, _), Some("date")) => d.format("%d/%m/%Y").to_string(),
         (V::Date(d, _), Some("datetime")) => d.format("%d/%m/%Y %H:%M").to_string(),
-        (V::Date(d, true), _) => d.format("%d/%m/%Y %H:%M").to_string(),
-        (V::Date(d, false), _) => d.format("%d/%m/%Y").to_string(),
+        // by default as people say it: "Aujourd'hui", "lundi dernier", "12 mars", "il y a 5 min", "Hier à 09:10"
+        (V::Date(d, true), _) => finder_widgets::human_date::human_datetime(*d, now),
+        (V::Date(d, false), _) => finder_widgets::human_date::human_day(d.date(), now.date()),
         // a range of dates
         (V::List(items), _) if items.len() == 2 && items.iter().all(|i| matches!(i, V::Date(..))) => items.iter().map(|i| cell_text(i, format, now, texts)).collect::<Vec<_>>().join(" → "),
         (V::List(items), _) => items.iter().map(|i| cell_text(i, format, now, texts)).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", "),
@@ -1077,7 +1078,13 @@ mod tests {
         assert_eq!(cell_text(&V::Num(3.0), None, now(), &t), "3");
         assert_eq!(cell_text(&V::Bool(true), None, now(), &t), "Oui");
         let day = NaiveDate::from_ymd_opt(2025, 12, 15).unwrap().and_hms_opt(0, 0, 0).unwrap();
-        assert_eq!(cell_text(&V::Date(day, false), None, now(), &t), "15/12/2025");
+        assert_eq!(cell_text(&V::Date(day, false), None, now(), &t), "15 décembre");
+        assert_eq!(cell_text(&V::Date(day, false), Some("date"), now(), &t), "15/12/2025");
+        let yesterday = NaiveDate::from_ymd_opt(2025, 11, 30).unwrap();
+        assert_eq!(cell_text(&V::Date(yesterday.and_hms_opt(0, 0, 0).unwrap(), false), None, now(), &t), "Hier");
+        assert_eq!(cell_text(&V::Date(yesterday.and_hms_opt(9, 10, 0).unwrap(), true), None, now(), &t), "Hier à 09:10");
+        let old = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
+        assert_eq!(cell_text(&V::List(vec![V::Date(old, false), V::Date(yesterday.and_hms_opt(0, 0, 0).unwrap(), false)]), None, now(), &t), "1er mars 2024 → Hier");
         assert_eq!(cell_text(&V::List(vec![V::Str("a".into()), V::Null, V::Str("b".into())]), None, now(), &t), "a, b");
         let mut num = d[1].clone();
         assert_eq!(stored_from_text(&mut num, "12,5", now().date(), &t), Ok(Some("12.5".into())));
@@ -1107,7 +1114,7 @@ mod tests {
         assert_eq!(summary("range", &vals, None, now(), &t).unwrap(), "10 – 30");
         assert_eq!(summary("sum", &[V::Num(1500.0), V::Num(500.0)], Some("size"), now(), &t).unwrap(), "2.0 KB");
         let d = |y, m, dd| V::Date(NaiveDate::from_ymd_opt(y, m, dd).unwrap().and_hms_opt(0, 0, 0).unwrap(), false);
-        assert_eq!(summary("min", &[d(2025, 3, 1), d(2024, 1, 2)], None, now(), &t).unwrap(), "02/01/2024");
+        assert_eq!(summary("min", &[d(2025, 3, 1), d(2024, 1, 2)], None, now(), &t).unwrap(), "2 janvier 2024");
         assert_eq!(summary("nope", &vals, None, now(), &t), None);
     }
 

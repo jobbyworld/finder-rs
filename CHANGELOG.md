@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`.vues`: the dates are said the way people say them.** In the tables, the kanban cards, the calendar events and the group headers, a date with no `format` shows as « Aujourd’hui », « Hier », « lundi dernier », « 12 mars », « 12 mars 2025 », and a date with a time as « il y a 5 min », « Hier à 09:10 », « 12 mars à 09:10 » (`finder_dates::human_date`). `format: date` and `format: datetime` still give `15/12/2025` and `15/12/2025 09:10`.
+
 - **`.vues`: a double click on a tab renames the view in place.** The title becomes a field in the tab, selected whole: Enter or a click elsewhere keeps the name (`VuesEdit::RenameView`, written like the other changes of the file), Escape gives it up; an empty name or the same one changes nothing. The widget has the option `TabViewOptions::renamable` and tells the new title in `TabEvents::renamed`; only the `.vues` opened by itself uses it (not a block in a note).
 
 - **Kanban: keyboard navigation.** With the pointer over the board and no field in focus, ↓ ↑ move to the next and the previous card of the column, → ← to the same line of the next and of the previous column that has cards, Home and End to the first and the last card of the column; the card is scrolled into view and selected like a click (`KanbanOutput::clicked`). With nothing selected a key selects the first card.
