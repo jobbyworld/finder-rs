@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use chrono::DateTime;
 use eframe::egui::{self, Color32, RichText};
 use finder_widgets::columns::Value;
-use finder_notes::meta::{resolve_with, rule_value, RuleSet, eval_formula, file_var, decode_ids, encode_ids, resolved_column_value, resolved_text, ListMode, MetaDef, MetaType, Resolved};
+use finder_notes::meta::{NumberFormat, resolve_scoped, rule_value, RuleSet, eval_formula, file_var, decode_ids, encode_ids, apply_choice_delta, common_ids, resolved_column_value, resolved_text, ListMode, MetaDef, MetaType, Resolved};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -51,6 +51,15 @@ pub struct Manager {
     /// the option being moved by its grip
     drag_option: Option<i64>,
     confirm_property: bool,
+    /// the name a list property is shared under
+    share_name: String,
+}
+
+/// What the panel of a list property asks of its shared list
+enum ListAct {
+    Share(String),
+    Use(i64),
+    Leave,
 }
 
 /// The properties of the store, the own values of those that are shown, and what each row resolves to
@@ -107,7 +116,7 @@ impl FinderApp {
         let key = finder_store::tagstore::key(path);
         let (rules, today) = (cache.rules.clone(), chrono::Local::now().date_naive());
         let virt = |folder: &str, is_self: bool| if is_self && !path.is_dir() { None } else { rule_value(&rules, def, folder, std::path::MAIN_SEPARATOR, today) };
-        let resolved = Rc::new(resolve_with(&values, &key, std::path::MAIN_SEPARATOR, || path.is_dir(), &virt));
+        let resolved = Rc::new(resolve_scoped(&values, &key, std::path::MAIN_SEPARATOR, || path.is_dir(), &virt, def.config.scope()));
         cache.resolved.insert((def.id, path.to_path_buf()), resolved.clone());
         resolved
     }
@@ -129,23 +138,42 @@ impl FinderApp {
                 return found.clone();
             }
         }
-        let defs = self.meta_defs();
-        let text = eval_formula(&def.config.formula, &|name| {
-            if let Some(v) = file_var(path, name) {
-                return Some(v);
-            }
-            let other = defs.iter().find(|d| d.id != def.id && d.name.to_lowercase() == name.to_lowercase())?;
-            Some(if other.ty == MetaType::Formula {
-                (*self.formula_at(other, path, depth + 1)).clone()
-            } else {
-                resolved_text(other, &self.meta_resolved(other, path), &date_text_of(other))
-            })
-        });
+        let text = eval_formula(&def.config.formula, &|name| self.formula_var(def, path, name, depth));
         let text = Rc::new(text);
         if depth == 0 {
             self.meta_refresh().computed.insert((def.id, path.to_path_buf()), text.clone());
         }
         text
+    }
+}
+
+impl FinderApp {
+    /// A name of a formula for a path: a variable of the file (`filename`, `modified`...), another property, or
+    /// `parent.X` (`X` of the folder that holds the item, `parent.parent.X` higher)
+    fn formula_var(&self, def: &MetaDef, path: &std::path::Path, name: &str, depth: u8) -> Option<String> {
+        self.formula_var_at(def, path, name, depth, true)
+    }
+
+    fn formula_var_at(&self, def: &MetaDef, path: &std::path::Path, name: &str, depth: u8, path_is_item: bool) -> Option<String> {
+        if let Some((head, rest)) = name.split_once('.') {
+            if head.trim().eq_ignore_ascii_case("parent") {
+                return self.formula_var_at(def, path.parent()?, rest.trim(), depth, false);
+            }
+        }
+        if let Some(v) = file_var(path, name) {
+            return Some(v);
+        }
+        let defs = self.meta_defs();
+        let other = defs.iter().find(|d| d.name.to_lowercase() == name.to_lowercase())?;
+        Some(if other.ty == MetaType::Formula {
+            // a formula that names itself on the same item gives nothing; on its folder (`parent.X`) it goes up
+            if other.id == def.id && path_is_item {
+                return None;
+            }
+            (*self.formula_at(other, path, depth + 1)).clone()
+        } else {
+            resolved_text(other, &self.meta_resolved(other, path), &date_text_of(other))
+        })
     }
 }
 
@@ -252,6 +280,41 @@ fn edit_cell(ui: &mut egui::Ui, app: &FinderApp, def: &MetaDef, path: &std::path
     let resolved = app.meta_resolved(def, path);
     match def.ty {
         MetaType::Choice => choice_cell(ui, app, def, path, &resolved),
+        MetaType::Number if def.config.number_format == NumberFormat::Rating => {
+            let (value, own) = match &*resolved {
+                Resolved::Own(v) => (v.trim().parse::<f64>().unwrap_or(0.0), true),
+                Resolved::Inherited { value: v, .. } => (v.trim().parse::<f64>().unwrap_or(0.0), false),
+                _ => (0.0, false),
+            };
+            let max = def.config.max_stars();
+            let n = value.round().clamp(0.0, max as f64) as u8;
+            ui.scope(|ui| {
+                if !own {
+                    ui.multiply_opacity(0.5);
+                }
+                if let Some(n) = finder_notes::property_set::stars(ui, n, max, true) {
+                    app.meta_edits.borrow_mut().push(MetaEdit::Set { path: path.to_path_buf(), def: def.id, value: (n > 0).then(|| n.to_string()) });
+                }
+            });
+        }
+        MetaType::Text if def.config.color => {
+            let stored = match &*resolved {
+                Resolved::Own(v) | Resolved::Inherited { value: v, .. } => v.clone(),
+                _ => String::new(),
+            };
+            let mut color = finder_notes::property_set::parse_hex(&stored).unwrap_or(Color32::TRANSPARENT);
+            ui.horizontal(|ui| {
+                if egui::color_picker::color_edit_button_srgba(ui, &mut color, egui::color_picker::Alpha::Opaque).changed() {
+                    app.meta_edits.borrow_mut().push(MetaEdit::Set { path: path.to_path_buf(), def: def.id, value: Some(to_hex(color)) });
+                }
+                if !stored.is_empty() {
+                    ui.add(egui::Label::new(RichText::new(&stored).small().weak()).selectable(false));
+                    if matches!(&*resolved, Resolved::Own(_)) && ui.small_button("×").on_hover_text("Effacer la couleur").clicked() {
+                        app.meta_edits.borrow_mut().push(MetaEdit::Set { path: path.to_path_buf(), def: def.id, value: None });
+                    }
+                }
+            });
+        }
         MetaType::Bool => {
             let on = matches!(&*resolved, Resolved::Own(v) | Resolved::Inherited { value: v, .. } if v.trim() == "1");
             let mut now = on;
@@ -378,6 +441,9 @@ fn choice_cell(ui: &mut egui::Ui, app: &FinderApp, def: &MetaDef, path: &std::pa
 fn editable(def: &MetaDef, stored: &str) -> String {
     match def.ty {
         MetaType::Date => finder_notes::meta::date_label(def, stored),
+        MetaType::Number if def.config.number_format == NumberFormat::Duration => {
+            stored.trim().parse::<f64>().map(finder_notes::meta::duration_text).unwrap_or_else(|_| stored.to_owned())
+        }
         _ => stored.to_owned(),
     }
 }
@@ -395,9 +461,10 @@ fn parse_typed(def: &MetaDef, text: &str) -> Typed {
         return Typed::Empty;
     }
     match def.ty {
-        MetaType::Number => match t.replace(',', ".").parse::<f64>() {
-            Ok(n) if n.is_finite() => Typed::Value(n.to_string()),
-            _ => Typed::Invalid,
+        // a number, a duration (`1h30`) or a note, by the format of the property
+        MetaType::Number => match finder_notes::meta::parse_input(&mut def.clone(), t, chrono::Local::now().date_naive()) {
+            Some(stored) => Typed::Value(stored),
+            None => Typed::Invalid,
         },
         MetaType::Date => match finder_notes::meta::parse_input(&mut def.clone(), t, chrono::Local::now().date_naive()) {
             Some(stored) => Typed::Value(stored),
@@ -409,6 +476,8 @@ fn parse_typed(def: &MetaDef, text: &str) -> Typed {
 
 enum Act {
     Set(i64, Option<String>),
+    /// a list: the options the editor showed as chosen, and those it ends with
+    Choose(i64, Vec<i64>, Vec<i64>),
     /// a new option of an open list, which is then put on the item
     AddAndPick(i64, String),
 }
@@ -426,6 +495,8 @@ fn target(app: &FinderApp) -> (PathBuf, bool) {
 /// The row of the property set for a property: its editor, its value, and what the item has without a value of its own
 fn property_of(app: &FinderApp, def: &MetaDef, resolved: &Resolved, stored: Option<&str>, path: &std::path::Path) -> Property {
     let kind = match def.ty {
+        MetaType::Text if def.config.color => Kind::Color { alpha: false },
+        MetaType::Number if def.config.number_format == NumberFormat::Rating => Kind::Rating { max: def.config.max_stars() },
         MetaType::Text => Kind::Text,
         MetaType::LongText => Kind::LongText,
         MetaType::Number => Kind::Number,
@@ -445,10 +516,11 @@ fn property_of(app: &FinderApp, def: &MetaDef, resolved: &Resolved, stored: Opti
     p.date = finder_widgets::date_pick::DatePickOptions { range: def.config.range, time: def.config.time };
     p.hint = match def.ty {
         MetaType::Date => "jj/mm/aaaa, demain, 12 mars…".into(),
+        MetaType::Number if def.config.number_format == NumberFormat::Duration => "1h30, 90 min, 1:30…".into(),
         MetaType::Number => "nombre".into(),
         _ => String::new(),
     };
-    if def.ty == MetaType::Number {
+    if def.ty == MetaType::Number && def.config.number_format == NumberFormat::Plain {
         p.unit = def.config.unit.clone();
     }
     match (def.ty, stored) {
@@ -476,13 +548,18 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
         ui.weak("Base indisponible");
         return;
     }
-    let many = match app.vues_selection().len() {
-        0 => app.selected_paths().len() > 1,
-        n => n > 1,
-    };
+    let chosen = app.vues_selection();
+    let selection = if chosen.is_empty() { app.selected_paths() } else { chosen };
     let (path, selected) = target(app);
+    // several items: one editor per property for all of them (their common value, or « mixte »)
+    let paths: Vec<PathBuf> = if selection.len() > 1 { selection } else { vec![path.clone()] };
+    let many = paths.len() > 1;
     let defs = app.tags.as_ref().map(|s| s.meta_defs()).unwrap_or_default();
     ui.horizontal(|ui| {
+        if many {
+            ui.label(RichText::new(format!("{} éléments", paths.len())).strong());
+            return;
+        }
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string_lossy().into_owned());
         ui.label(RichText::new(name).strong());
         if !selected {
@@ -498,10 +575,6 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
         }
     });
     ui.separator();
-    if many {
-        ui.weak("Plusieurs éléments sélectionnés : choisis-en un seul pour éditer ses propriétés.");
-        return;
-    }
     if defs.is_empty() {
         ui.weak("Aucune propriété : crée-en une avec « Gérer les propriétés… ».");
         return;
@@ -509,11 +582,16 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
     if app.meta.path.as_ref() != Some(&path) {
         app.meta.path = Some(path.clone());
     }
-    let values = app.tags.as_ref().map(|s| s.meta_values_of(&path)).unwrap_or_default();
-    let resolved: Vec<Rc<Resolved>> = defs.iter().map(|d| if d.ty == MetaType::Formula { Rc::new(Resolved::None) } else { app.meta_resolved(d, &path) }).collect();
-    let rows: Vec<Property> = defs.iter().zip(&resolved).map(|(def, resolved)| property_of(app, def, resolved, values.get(&def.id).map(String::as_str), &path)).collect();
+    let rows: Vec<Property> = if many {
+        rows_of_many(app, &defs, &paths)
+    } else {
+        let values = app.tags.as_ref().map(|s| s.meta_values_of(&path)).unwrap_or_default();
+        let resolved: Vec<Rc<Resolved>> = defs.iter().map(|d| if d.ty == MetaType::Formula { Rc::new(Resolved::None) } else { app.meta_resolved(d, &path) }).collect();
+        defs.iter().zip(&resolved).map(|(def, resolved)| property_of(app, def, resolved, values.get(&def.id).map(String::as_str), &path)).collect()
+    };
     let mut options = PropertySetOptions::new(egui::Id::unique("meta-set"));
-    options.key = path.to_string_lossy().into_owned();
+    // the state of the editors is the one of these items: another selection starts afresh
+    options.key = if many { format!("{} éléments: {}", paths.len(), paths.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("|")) } else { path.to_string_lossy().into_owned() };
     options.default_group = "Divers".into();
     options.grouped_label = "Par groupe".into();
     options.alphabetical_label = "A–Z".into();
@@ -546,8 +624,8 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
             Change::Choose { id, ids } => {
                 let Some(def) = def_of(&id) else { continue };
                 let ids: Vec<i64> = ids.iter().filter_map(|i| i.parse().ok()).collect();
-                let text = encode_ids(&ids, def.config.multiple);
-                acts.push(Act::Set(def.id, (!text.is_empty()).then_some(text)));
+                let shown: Vec<i64> = rows.iter().find(|r| r.id == id).map(|r| r.selected.iter().filter_map(|i| i.parse().ok()).collect()).unwrap_or_default();
+                acts.push(Act::Choose(def.id, shown, ids));
             }
             Change::AddOption { id, label } => {
                 if let Some(def) = def_of(&id) {
@@ -562,18 +640,69 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
     let Some(store) = app.tags.as_mut() else { return };
     for act in acts {
         match act {
-            Act::Set(def, value) => store.set_meta_value(&path, def, value.as_deref()),
+            Act::Set(def, value) => {
+                for path in &paths {
+                    store.set_meta_value(path, def, value.as_deref());
+                }
+            }
+            Act::Choose(def, shown, chosen) => {
+                let multiple = store.meta_def(def).is_some_and(|d| d.config.multiple);
+                for path in &paths {
+                    let own = store.meta_value(path, def).map(|v| decode_ids(&v)).unwrap_or_default();
+                    let ids = apply_choice_delta(&own, &shown, &chosen, multiple);
+                    if ids != own {
+                        let text = encode_ids(&ids, multiple);
+                        store.set_meta_value(path, def, (!text.is_empty()).then_some(text.as_str()));
+                    }
+                }
+            }
             Act::AddAndPick(def, label) => {
                 let Some(option) = store.add_choice_option(def, &label) else { continue };
                 let multiple = store.meta_def(def).is_some_and(|d| d.config.multiple);
-                let mut ids = if multiple { store.meta_value(&path, def).map(|v| decode_ids(&v)).unwrap_or_default() } else { vec![] };
-                if !ids.contains(&option) {
-                    ids.push(option);
+                for path in &paths {
+                    let mut ids = if multiple { store.meta_value(path, def).map(|v| decode_ids(&v)).unwrap_or_default() } else { vec![] };
+                    if !ids.contains(&option) {
+                        ids.push(option);
+                    }
+                    store.set_meta_value(path, def, Some(&encode_ids(&ids, multiple)));
                 }
-                store.set_meta_value(&path, def, Some(&encode_ids(&ids, multiple)));
             }
         }
     }
+}
+
+/// The rows of the pane for several items: a value they all have is shown and edited as for one; values that differ
+/// show « mixte » (a list ticks the options they all have), and what is set goes to all of them
+fn rows_of_many(app: &FinderApp, defs: &[MetaDef], paths: &[PathBuf]) -> Vec<Property> {
+    let Some(store) = app.tags.as_ref() else { return vec![] };
+    let values: Vec<HashMap<i64, String>> = paths.iter().map(|p| store.meta_values_of(p)).collect();
+    defs.iter()
+        .map(|def| {
+            if def.ty == MetaType::Formula {
+                let texts: Vec<Rc<String>> = paths.iter().map(|p| app.meta_formula(def, p)).collect();
+                let mut p = property_of(app, def, &Resolved::None, None, &paths[0]);
+                if texts.windows(2).any(|w| w[0] != w[1]) {
+                    p.value = String::new();
+                    p.note = "mixte".into();
+                }
+                return p;
+            }
+            let own: Vec<Option<&str>> = values.iter().map(|m| m.get(&def.id).map(String::as_str)).collect();
+            if own.windows(2).all(|w| w[0] == w[1]) {
+                return property_of(app, def, &Resolved::None, own[0], &paths[0]);
+            }
+            let mut p = property_of(app, def, &Resolved::None, None, &paths[0]);
+            let mut distinct: Vec<Option<&str>> = own.clone();
+            distinct.sort();
+            distinct.dedup();
+            p.note = format!("mixte · {} valeurs", distinct.len());
+            if def.ty == MetaType::Choice {
+                let lists: Vec<Vec<i64>> = own.iter().map(|v| v.map(decode_ids).unwrap_or_default()).collect();
+                p.selected = common_ids(&lists).iter().map(|i| i.to_string()).collect();
+            }
+            p
+        })
+        .collect()
 }
 
 /// The window that manages the definitions
@@ -628,6 +757,8 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
             return;
         };
         let usage = store.meta_usage(draft.id);
+        let lists = if draft.ty == MetaType::Choice { store.meta_lists() } else { vec![] };
+        let mut list_act: Option<ListAct> = None;
         let field_w = (ui.available_width() - 110.0).max(180.0);
         egui::Grid::new("meta-fields").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
             ui.label("Nom");
@@ -650,9 +781,58 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
                 save = true;
             }
             ui.end_row();
+            if draft.ty != MetaType::Formula {
+                // what a value does around its item: passed on to what the folder holds, summed up on a folder
+                ui.label("Portée");
+                ui.vertical(|ui| {
+                    let mut inherit = !draft.config.no_inherit;
+                    if ui.checkbox(&mut inherit, "Transmise aux éléments du dossier").on_hover_text("La valeur d'un dossier vaut pour ce qu'il contient (en italique, « hérité de … »), sauf une valeur propre").changed() {
+                        draft.config.no_inherit = !inherit;
+                        save = true;
+                    }
+                    let mut summary = !draft.config.no_summary;
+                    if ui.checkbox(&mut summary, "Résumée sur le dossier").on_hover_text("Un dossier sans valeur montre le résumé des valeurs de son contenu (« ≈ … »)").changed() {
+                        draft.config.no_summary = !summary;
+                        save = true;
+                    }
+                });
+                ui.end_row();
+            }
             if draft.ty == MetaType::Number {
-                ui.label("Unité");
-                if ui.add(egui::TextEdit::singleline(&mut draft.config.unit).desired_width(80.0)).lost_focus() {
+                ui.label("Affichage");
+                ui.horizontal(|ui| {
+                    for format in NumberFormat::ALL {
+                        if ui.radio_value(&mut draft.config.number_format, format, format.label()).changed() {
+                            save = true;
+                        }
+                    }
+                })
+                .response
+                .on_hover_text("Une note se donne en cliquant sur les étoiles ; une durée se tape 1h30, 90 min ou 1:30 (un nombre seul compte en minutes)");
+                ui.end_row();
+                match draft.config.number_format {
+                    NumberFormat::Plain => {
+                        ui.label("Unité");
+                        if ui.add(egui::TextEdit::singleline(&mut draft.config.unit).desired_width(80.0)).lost_focus() {
+                            save = true;
+                        }
+                        ui.end_row();
+                    }
+                    NumberFormat::Rating => {
+                        ui.label("Étoiles");
+                        let mut max = draft.config.max_stars();
+                        if ui.add(egui::DragValue::new(&mut max).range(2..=10)).changed() {
+                            draft.config.stars = max;
+                            save = true;
+                        }
+                        ui.end_row();
+                    }
+                    NumberFormat::Duration => {}
+                }
+            }
+            if draft.ty == MetaType::Text {
+                ui.label("Couleur");
+                if ui.checkbox(&mut draft.config.color, "La valeur est une couleur (#rrggbb), choisie dans une palette").changed() {
                     save = true;
                 }
                 ui.end_row();
@@ -704,6 +884,33 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
                     }
                     if ui.checkbox(&mut draft.config.multiple, "Plusieurs valeurs à la fois").changed() {
                         save = true;
+                    }
+                });
+                ui.end_row();
+                // one list of options for several properties (the people for « Responsable » and « Validé par »)
+                ui.label("Partage");
+                ui.vertical(|ui| match draft.config.list.and_then(|l| lists.iter().find(|x| x.0 == l)) {
+                    Some((_, name, users)) => {
+                        ui.label(format!("Liste partagée « {name} » : {}", users.join(", ")));
+                        ui.weak("Ses options, leur ordre, leurs couleurs et le mode ouvert ou fermé sont communs.");
+                        if ui.button("Ne plus partager (garder une copie des options)").clicked() {
+                            list_act = Some(ListAct::Leave);
+                        }
+                    }
+                    None => {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::TextEdit::singleline(&mut manager.share_name).hint_text("Nom de la liste").desired_width(160.0));
+                            let ok = !manager.share_name.trim().is_empty() && !lists.iter().any(|l| l.1.to_lowercase() == manager.share_name.trim().to_lowercase());
+                            if ui.add_enabled(ok, egui::Button::new("Partager ces options")).clicked() {
+                                list_act = Some(ListAct::Share(manager.share_name.trim().to_owned()));
+                            }
+                        });
+                        for (id, name, users) in &lists {
+                            let tip = format!("Les options de « {name} » remplacent celles-ci ; les valeurs gardent leurs libellés. Utilisée par : {}", users.join(", "));
+                            if ui.button(format!("Utiliser la liste « {name} »")).on_hover_text(tip).clicked() {
+                                list_act = Some(ListAct::Use(*id));
+                            }
+                        }
                     }
                 });
                 ui.end_row();
@@ -823,6 +1030,20 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
             } else if let Some((from, into)) = merge {
                 store.update_meta(draft);
                 store.merge_choice_option(draft.id, from, into);
+                manager.draft = None;
+            } else if let Some(act) = list_act {
+                store.update_meta(draft);
+                match act {
+                    ListAct::Share(name) => {
+                        if store.share_list(draft.id, &name).is_some() {
+                            manager.share_name.clear();
+                        }
+                    }
+                    ListAct::Use(list) => {
+                        store.use_list(draft.id, list);
+                    }
+                    ListAct::Leave => store.leave_list(draft.id),
+                }
                 manager.draft = None;
             }
         }
@@ -962,6 +1183,54 @@ pub struct RulesUi {
     adding: bool,
     confirm_delete: bool,
     win: SettingsState,
+    /// what the rule shown would write, for its folder, its pattern and the version of the base
+    preview: Option<((String, String, u64), Preview)>,
+}
+
+type Preview = (usize, Vec<(String, Vec<(String, String, bool)>)>);
+
+impl RulesUi {
+    /// The preview of a rule, read again when its folder, its pattern or the base changes
+    fn preview(&mut self, db: &rusqlite::Connection, version: u64, root: &str, pattern: &str) -> &Preview {
+        let wanted = (root.trim().to_owned(), pattern.trim().to_owned(), version);
+        if self.preview.as_ref().is_none_or(|(k, _)| *k != wanted) {
+            let found = finder_store::metastore::preview_rule(db, root, pattern, 12);
+            self.preview = Some((wanted, found));
+        }
+        &self.preview.as_ref().expect("just set").1
+    }
+}
+
+/// What a rule would write: the number of folders, and a few of them with their values (red: refused)
+fn rule_preview(ui: &mut egui::Ui, preview: &Preview) {
+    let (count, shown) = preview;
+    ui.add_space(4.0);
+    if *count == 0 {
+        ui.weak("Aperçu : aucun dossier connu de l'index ne reçoit de valeur (indexe le dossier, ou visite-le).");
+        return;
+    }
+    ui.label(RichText::new(format!("Aperçu : {count} dossier(s) reçoivent des valeurs")).small().strong());
+    egui::ScrollArea::vertical().id_salt("rule-preview").max_height(150.0).show(ui, |ui| {
+        egui::Grid::new("rule-preview-grid").num_columns(2).spacing([12.0, 2.0]).striped(true).show(ui, |ui| {
+            for (folder, values) in shown {
+                ui.add(egui::Label::new(RichText::new(folder).small()).truncate());
+                ui.horizontal(|ui| {
+                    for (name, text, ok) in values {
+                        let line = RichText::new(format!("{name} = {text}")).small();
+                        if *ok {
+                            ui.label(line);
+                        } else {
+                            ui.label(line.color(crate::app::ERROR_COLOR)).on_hover_text("Refusée : propriété inconnue, ou valeur qui n'est pas de son type");
+                        }
+                    }
+                });
+                ui.end_row();
+            }
+        });
+    });
+    if *count > shown.len() {
+        ui.weak(format!("… et {} autre(s)", count - shown.len()));
+    }
 }
 
 impl RulesUi {
@@ -970,7 +1239,7 @@ impl RulesUi {
     }
 }
 
-const RULES_HELP: &str = "Sous un dossier, chaque niveau de sous-dossiers remplit une propriété : {project}/{entreprise}/{chapter}. Les valeurs se mettent sur les dossiers (leur contenu en hérite) à la fin d'une indexation ou avec « Appliquer ». Une valeur tapée à la main n'est jamais remplacée. * ignore un niveau ; un nom de dossier fixe (00 - DOE Livrés) ne s'applique qu'à ce dossier ; {nom!a|b} refuse les dossiers a et b ; [Statut=Terminé] après un niveau donne cette valeur à son dossier.";
+const RULES_HELP: &str = "Sous un dossier, chaque niveau de sous-dossiers remplit une propriété : {project}/{entreprise}/{chapter}. Les valeurs se mettent sur les dossiers (leur contenu en hérite) quand un dossier est affiché, à la fin d'une indexation ou avec « Appliquer ». Une valeur tapée à la main n'est jamais remplacée. * ignore un niveau ; un nom de dossier fixe (00 - DOE Livrés) ne s'applique qu'à ce dossier ; P-{num} ne prend que les dossiers de cette forme et donne ce qui est entre ; un même nom sur plusieurs niveaux donne à chaque dossier le sien ; {nom!a|b} refuse les dossiers a et b ; [Statut=Terminé] après un niveau donne cette valeur à son dossier.";
 
 fn rule_check(ui: &mut egui::Ui, pattern: &str, names: &[String]) {
     match finder_notes::meta::Pattern::parse(pattern) {
@@ -993,6 +1262,8 @@ pub fn rules_modal(app: &mut FinderApp, ctx: &egui::Context) {
     let Some(store) = app.tags.as_mut() else { return };
     let rules = store.meta_rules();
     let names: Vec<String> = store.meta_defs().iter().map(|d| d.name.to_lowercase()).collect();
+    let version = store.version;
+    let db = &store.db;
     if ui_state.selected.is_some_and(|id| !rules.iter().any(|r| r.id == id)) {
         ui_state.selected = None;
     }
@@ -1055,6 +1326,8 @@ pub fn rules_modal(app: &mut FinderApp, ctx: &egui::Context) {
                 });
                 if !ui_state.pattern.trim().is_empty() {
                     rule_check(ui, &ui_state.pattern, &names);
+                    let (root, pattern) = (ui_state.root.clone(), ui_state.pattern.clone());
+                    rule_preview(ui, ui_state.preview(db, version, &root, &pattern));
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
@@ -1083,6 +1356,7 @@ pub fn rules_modal(app: &mut FinderApp, ctx: &egui::Context) {
                     ui.end_row();
                 });
                 rule_check(ui, &r.pattern, &names);
+                rule_preview(ui, ui_state.preview(db, version, &r.root, &r.pattern));
                 if r != *rule {
                     change = Some(r);
                 }

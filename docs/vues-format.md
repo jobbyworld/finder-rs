@@ -191,7 +191,7 @@ Every view has:
 | `order` | `[file.name]` | the columns, by field id |
 | `columnSize` | | field id to a width in points |
 | `pinned` | `0` | number of columns pinned on the left |
-| `summaries` | | field id to `count`, `sum`, `average`, `min`, `max`, `range`, `empty`, `filled`, shown at the bottom |
+| `summaries` | | field id to `count`, `sum`, `average`, `min`, `max`, `range`, `empty`, `filled`, shown in the line under the rows, where a click on a column chooses its summary (or « Aucun ») |
 
 A cell of a `meta.*` field is edited in place with the editor of its type: a text or a number typed in the cell
 (an empty text removes the own value, a text that is not a number or not an option is refused with the reason), a
@@ -442,10 +442,10 @@ Under it the pinned quick filters are chips (*Nom contient rapport ▾*): the sw
 (`active`), a click on its text opens it (field, operator, value, unpin, remove), *+ Filtre* adds a pinned filter to
 the view.
 
-The settings of the type of the view (*Lignes / Cartes / Événements / Barres*): a table: its `summaries`; a calendar:
-`date`, `end`, `title`, `color`, `mode`, `weekStart`, `fields`; a kanban: `column` (a single choice or the children of
-a tag), the columns shown, `showEmpty`, `hideEmptyColumns`, `card.cover`, `card.title`, `card.fields`, `wipLimit`; a gantt: `date`, `end`,
-`title`, `color`, `scale`, `fields`.
+The settings of the type of the view (*Lignes / Cartes / Événements / Barres*): a table: nothing (its summaries are chosen in the line under it); a calendar:
+`date`, `end`, `color`, `mode`, `weekStart`; a kanban: `column` (a single choice or the children of
+a tag), the columns shown, `showEmpty`, `hideEmptyColumns`, `card.cover`, `wipLimit`; a gantt: `date`, `end`,
+`color`, `scale`. The title and the fields shown are set in *Champs* only, the same menu for every view.
 
 The *Grouper* menu changes `groupBy` (§ 7). A file of a newer version is drawn read only. Every change is
 returned as a `VuesEdit` for `vues::apply` and shows at once; a change of view tells the app to build the query again.

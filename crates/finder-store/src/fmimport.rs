@@ -34,11 +34,7 @@ pub fn is_markdown(name: &str) -> bool {
 }
 
 fn defs(db: &Connection) -> Vec<MetaDef> {
-    let Ok(mut statement) = db.prepare("SELECT id, name, type, description, config FROM meta_defs ORDER BY position, id") else { return vec![] };
-    statement
-        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?)))
-        .map(|rows| rows.flatten().filter_map(|(id, name, ty, description, config)| Some(MetaDef { id, name, ty: MetaType::parse(&ty)?, description, config: Config::parse(&config) })).collect())
-        .unwrap_or_default()
+    crate::metastore::defs_in(db)
 }
 
 /// Reads the front matter of the notes among `rows` (path, name, is a folder, size, date) that are new or changed since
@@ -105,6 +101,10 @@ pub fn import_note(db: &mut Connection, path: &Path, force: bool) -> usize {
 pub fn front_matter_value(def: &MetaDef, stored: &str) -> Option<Value> {
     Some(match def.ty {
         MetaType::Text | MetaType::LongText => Value::Text(stored.to_owned()),
+        // a duration is written as it is read (`1h30`), so a note says it the way a person types it
+        MetaType::Number if def.config.number_format == finder_notes::meta::NumberFormat::Duration => {
+            Value::Text(finder_notes::meta::duration_text(stored.trim().parse::<f64>().ok().filter(|n| n.is_finite())?).replace(' ', ""))
+        }
         MetaType::Number => Value::Number(stored.trim().parse::<f64>().ok().filter(|n| n.is_finite())?),
         MetaType::Bool => Value::Bool(stored.trim() == "1"),
         MetaType::Date => {
@@ -255,8 +255,11 @@ fn import_text(tx: &Connection, defs: &mut Vec<MetaDef>, path: &str, text: &str,
             }
         }
         if def.config != before {
-            let _ = tx.execute("UPDATE meta_defs SET config = ? WHERE id = ?", params![def.config.to_json(), def.id]);
+            crate::metastore::save_config(&tx, def.id, &def.config);
+            let id = def.id;
+            crate::metastore::share_options(defs, id);
         }
+        let def = &defs[at];
         let value = if def.ty == MetaType::Choice { Some(encode_ids(&ids, def.config.multiple)).filter(|v| !v.is_empty()) } else { single };
         let Some(value) = value else { continue };
         // the front matter wins over a value typed in the app or written by a rule

@@ -63,6 +63,11 @@ CREATE TABLE IF NOT EXISTS meta_defs (
     config TEXT NOT NULL DEFAULT '{}',
     position INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS meta_lists (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    config TEXT NOT NULL DEFAULT '{}'
+);
 CREATE TABLE IF NOT EXISTS meta_values (
     path TEXT NOT NULL,
     def_id INTEGER NOT NULL REFERENCES meta_defs(id) ON DELETE CASCADE,
@@ -71,6 +76,14 @@ CREATE TABLE IF NOT EXISTS meta_values (
     PRIMARY KEY (path, def_id)
 );
 CREATE INDEX IF NOT EXISTS meta_values_def ON meta_values(def_id);
+CREATE TABLE IF NOT EXISTS gone (
+    path TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    is_dir INTEGER NOT NULL,
+    size INTEGER,
+    modified REAL,
+    gone_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS meta_rules (
     id INTEGER PRIMARY KEY,
     root TEXT NOT NULL,
@@ -223,11 +236,18 @@ fn secs(time: std::io::Result<SystemTime>) -> f64 {
 }
 
 /// Records a folder and its direct entries (no walk below) in the table `files`, what navigation does
-/// when a folder is shown; the entries that vanished from it are dropped. It opens its own connection,
+/// when a folder is shown; the entries that vanished from it are dropped, and the rules of the properties give the
+/// folder and its sub-folders their values. It opens its own connection,
 /// so it is meant for a thread. `None` when the folder cannot be read or the base is busy: the next visit tries again.
 pub fn index_children(db_path: Option<&Path>, folder: &Path) -> Option<usize> {
     let mut db = open_index(db_path)?;
-    record_folder(&mut db, folder, None).map(|(n, _)| n)
+    let (n, subfolders) = record_folder(&mut db, folder, None)?;
+    // the rules of the properties give their values to the folder and its sub-folders at once, not only after an
+    // indexation
+    let mut folders = vec![key(folder)];
+    folders.extend(subfolders.iter().map(|f| key(f)));
+    crate::metastore::apply_rules_to(&db, &folders);
+    Some(n)
 }
 
 /// Reads the metadata (page count first) of the PDF among `rows` that are new or changed since they were
@@ -369,6 +389,13 @@ fn record_folder(db: &mut Connection, folder: &Path, ignore: Option<&crate::inde
         let all = statement.query_map(params![parent, parent], |r| Ok((r.get::<_, String>(0)?, (r.get::<_, i64>(1)?, r.get::<_, f64>(2)?)))).ok()?;
         Some(all.flatten().collect())
     }).flatten();
+    // the entries known before this visit: one that is new may be a file noted as gone (moved outside the app)
+    let known_before: HashSet<String> = {
+        let mut statement = tx.prepare("SELECT path FROM files WHERE parent = ? AND path != ?").ok()?;
+        let all = statement.query_map(params![parent, parent], |r| r.get::<_, String>(0)).ok()?;
+        all.flatten().collect()
+    };
+    let watch_gone = crate::orphans::any_gone(&tx);
     let folder_modified = secs(std::fs::metadata(folder).and_then(|m| m.modified()));
     let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| folder.to_string_lossy().into_owned());
     let up = folder.parent().map(key).unwrap_or_else(|| parent.clone());
@@ -387,6 +414,10 @@ fn record_folder(db: &mut Connection, folder: &Path, ignore: Option<&crate::inde
             params![path, name, parent, is_dir, size, modified, if *is_dir { None } else { Some(started) }],
         )
         .ok()?;
+        if watch_gone && !known_before.contains(path) {
+            let identity = crate::orphans::Identity { name: name.clone(), is_dir: *is_dir, size: *size, modified: *modified };
+            crate::orphans::appeared(&tx, path, &identity);
+        }
     }
     let found: HashSet<&String> = rows.iter().map(|r| &r.0).collect();
     let known: Vec<(String, bool)> = {
@@ -425,6 +456,8 @@ fn record_folder(db: &mut Connection, folder: &Path, ignore: Option<&crate::inde
         }
         removed += 1;
         finder_style::dlog!("sqlite", "files: - {} {path} is gone", if is_dir { "folder" } else { "file" });
+        // its tags and values follow the same file found elsewhere, or the path is noted as gone
+        crate::orphans::vanished(&tx, &path, is_dir);
         let _ = tx.execute("DELETE FROM files WHERE path = ?", params![path]);
         if !is_dir {
             // what its front matter gave goes with it (the table may not exist yet)
@@ -539,6 +572,28 @@ impl TagStore {
 
     pub fn changed(&mut self) {
         self.version += 1;
+    }
+
+    // the paths that moved or vanished (see `orphans`)
+
+    /// The app moved or renamed `from` to `to`: its tags, values and index rows follow
+    pub fn path_moved(&mut self, from: &Path, to: &Path) {
+        if crate::orphans::move_path(&self.db, &key(from), &key(to)) > 0 {
+            self.changed();
+        }
+    }
+
+    /// The dedicated check of the base: the tags and values of the missing paths follow their file, or are listed
+    pub fn check_paths(&mut self) -> crate::orphans::Check {
+        let found = crate::orphans::check(&self.db);
+        self.changed();
+        found
+    }
+
+    /// Drops the tags and values of paths that are gone
+    pub fn forget_paths(&mut self, paths: &[String]) {
+        crate::orphans::forget(&self.db, paths);
+        self.changed();
     }
 
     fn next_position(&self, parent: Option<i64>) -> i64 {
@@ -761,7 +816,7 @@ impl TagStore {
     pub fn tagged_with(&self, tag: i64) -> Vec<String> {
         let ids: Vec<i64> = self.subtree(tag).into_iter().collect();
         let marks = vec!["?"; ids.len()].join(",");
-        let Ok(mut statement) = self.db.prepare(&format!("SELECT DISTINCT path FROM items WHERE tag_id IN ({marks}) ORDER BY path")) else { return vec![] };
+        let Ok(mut statement) = self.db.prepare(&format!("SELECT DISTINCT path FROM items WHERE tag_id IN ({marks}) AND path NOT IN (SELECT path FROM gone) ORDER BY path")) else { return vec![] };
         statement.query_map(rusqlite::params_from_iter(ids.iter()), |r| r.get(0)).map(|rows| rows.flatten().collect()).unwrap_or_default()
     }
 

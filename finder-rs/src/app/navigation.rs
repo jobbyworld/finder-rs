@@ -44,6 +44,35 @@ impl FinderApp {
         self.viewer.as_ref().map(|v| v.path.clone()).filter(|p| is_md(p))
     }
 
+    /// A property of kind « Fichier » asked to open its value (`finder-file:` in the output of the frame, before eframe
+    /// gives it to the browser): a path, or the name of a note found like a link, from the file shown or the folder
+    pub(crate) fn open_file_links(&mut self, ctx: &egui::Context) {
+        let scheme = finder_notes::meta::FILE_SCHEME;
+        let Some(name) = ctx.output_mut(|o| {
+            let at = o.commands.iter().position(|c| matches!(c, egui::OutputCommand::OpenUrl(u) if u.url.starts_with(scheme)))?;
+            match o.commands.remove(at) {
+                egui::OutputCommand::OpenUrl(u) => Some(u.url[scheme.len()..].to_owned()),
+                _ => None,
+            }
+        }) else {
+            return;
+        };
+        let from = self.viewer_path().map(Path::to_path_buf).unwrap_or_else(|| self.folder().join("_"));
+        let direct = Path::new(&name);
+        let found = if direct.is_absolute() {
+            direct.exists().then(|| direct.to_path_buf())
+        } else if from.with_file_name(&name).exists() {
+            Some(from.with_file_name(&name))
+        } else {
+            let dark = self.shown_dark(ctx);
+            crate::notelinks::with_index(&from, &self.core, dark, |index| finder_notes::embed::LinkIndex::resolve(index, &name, Some(&from)))
+        };
+        match found {
+            Some(path) => self.open(&path),
+            None => self.notice = Some(format!("Fichier introuvable : {name}")),
+        }
+    }
+
     /// Opens a folder here, a file with the application of the system
     pub fn open(&mut self, path: &Path) {
         if let Some(store) = self.tags.as_mut() {

@@ -8,6 +8,7 @@
 //! - [`indexquery`]: the criteria of the Index pane and the SQL query they make;
 //! - [`notelinks`]: the links `[[...]]` of a note answered by the table `files`, and the creation of a missing note;
 //! - [`vuesquery`]: the rows of a `.vues` view, from its query;
+//! - [`orphans`]: the tags and values of a file moved or renamed outside the app follow it; the paths gone are noted;
 //! - [`fmimport`]: the front matter of the markdown notes read into the meta properties by the indexation;
 //! - [`text`]: `fold`, lower case without accents.
 
@@ -17,6 +18,7 @@ pub mod indexignore;
 pub mod indexquery;
 pub mod metastore;
 pub mod notelinks;
+pub mod orphans;
 pub mod tagstore;
 pub mod text;
 pub mod vuesquery;

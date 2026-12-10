@@ -36,12 +36,50 @@ impl FinderApp {
                     self.notice = Some("Nom invalide".into());
                 } else if target != path {
                     match std::fs::rename(&path, &target) {
-                        Ok(()) => self.select_after = vec![target],
+                        Ok(()) => {
+                            self.paths_moved(&[(path.clone(), target.clone())]);
+                            self.select_after = vec![target];
+                        }
                         Err(e) => self.notice = Some(format!("Impossible de renommer: {e}")),
                     }
                 }
             } else if keep {
                 self.rename = Some((path, name));
+            }
+        }
+        if let Some(paths) = self.confirm_forget.take() {
+            let mut keep = true;
+            let mut yes = false;
+            crate::glyphs::modal(ctx, "forget-gone").show(ctx, |ui| {
+                ui.set_width(460.0);
+                if glyphs::modal_title(ui, "Éléments disparus") {
+                    keep = false;
+                }
+                ui.label(format!(
+                    "{} élément(s) n'existent plus et n'ont été retrouvés nulle part dans l'index. Leurs étiquettes et leurs propriétés sont gardées tant que tu ne les oublies pas (un fichier qui revient les retrouve).",
+                    paths.len()
+                ));
+                egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                    for path in &paths {
+                        ui.add(egui::Label::new(RichText::new(path).small().weak()).truncate()).on_hover_text(path);
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if ui.button("Garder").clicked() {
+                        keep = false;
+                    }
+                    let forget = ui.button(RichText::new("Oublier leurs étiquettes et propriétés").color(crate::sheets::color("danger", ui.visuals().dark_mode).unwrap_or(Color32::RED)));
+                    if forget.clicked() {
+                        yes = true;
+                    }
+                });
+            });
+            if yes {
+                if let Some(store) = self.tags.as_mut() {
+                    store.forget_paths(&paths);
+                }
+            } else if keep {
+                self.confirm_forget = Some(paths);
             }
         }
         if let Some((id, name)) = self.confirm_tag_delete.take() {

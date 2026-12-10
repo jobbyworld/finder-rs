@@ -106,10 +106,129 @@ pub enum LinkKind {
     Email,
     Url,
     Tel,
+    /// a file: a path, or the name of a note (`[[Réunion]]`, `Réunion`) found like a link of a note; the app opens it
+    /// in its viewer (the address is [`FILE_SCHEME`] and the text)
+    File,
 }
 
+/// How a number is shown and typed
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NumberFormat {
+    #[default]
+    Plain,
+    /// a note out of 5 (`Config::stars` when another), shown as stars
+    Rating,
+    /// a duration, stored in seconds; typed `1h30`, `90 min`, `1:30`, `2 j`, a number alone is minutes
+    Duration,
+}
+
+impl NumberFormat {
+    pub const ALL: [NumberFormat; 3] = [NumberFormat::Plain, NumberFormat::Rating, NumberFormat::Duration];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            NumberFormat::Plain => "Nombre",
+            NumberFormat::Rating => "Note (étoiles)",
+            NumberFormat::Duration => "Durée",
+        }
+    }
+}
+
+/// A duration as the person reads it: `45 min`, `1 h 30`, `2 j 3 h`, `20 s`
+pub fn duration_text(seconds: f64) -> String {
+    let total = seconds.round() as i64;
+    let (sign, total) = if total < 0 { ("-", -total) } else { ("", total) };
+    let (d, h, m, s) = (total / 86_400, total % 86_400 / 3600, total % 3600 / 60, total % 60);
+    let body = match (d, h, m) {
+        (0, 0, 0) => format!("{s} s"),
+        (0, 0, m) if s == 0 => format!("{m} min"),
+        (0, 0, m) => format!("{m} min {s} s"),
+        (0, h, 0) => format!("{h} h"),
+        (0, h, m) => format!("{h} h {m:02}"),
+        (d, 0, _) => format!("{d} j"),
+        (d, h, _) => format!("{d} j {h} h"),
+    };
+    format!("{sign}{body}")
+}
+
+/// The seconds of a typed duration: `1h30`, `1 h 30 min`, `90 min`, `1:30` (hours and minutes), `1:30:15`, `2j`,
+/// `1,5 h`, `45s`; a number alone is minutes. None when it does not read.
+pub fn parse_duration(text: &str) -> Option<f64> {
+    let t = text.trim().to_lowercase().replace(',', ".");
+    if t.is_empty() {
+        return None;
+    }
+    if let Ok(minutes) = t.parse::<f64>() {
+        return minutes.is_finite().then_some(minutes * 60.0);
+    }
+    if t.contains(':') {
+        let parts: Vec<f64> = t.split(':').map(|p| p.trim().parse::<f64>().ok()).collect::<Option<_>>()?;
+        return match parts.as_slice() {
+            [h, m] => Some(h * 3600.0 + m * 60.0),
+            [h, m, s] => Some(h * 3600.0 + m * 60.0 + s),
+            _ => None,
+        };
+    }
+    // numbers each followed by a unit; a number after `h` with no unit is minutes (`1h30`)
+    let mut total = 0.0;
+    let mut number = String::new();
+    let mut unit = String::new();
+    let mut last_unit = "";
+    let mut any = false;
+    let flush = |number: &mut String, unit: &mut String, last: &mut &str, total: &mut f64| -> Option<()> {
+        if number.is_empty() {
+            return if unit.is_empty() { Some(()) } else { None };
+        }
+        let n: f64 = number.parse().ok()?;
+        let u = unit.trim();
+        let factor = match u {
+            "j" | "d" | "jour" | "jours" | "day" | "days" => 86_400.0,
+            "h" | "hr" | "heure" | "heures" | "hour" | "hours" => 3600.0,
+            "m" | "mn" | "min" | "mins" | "minute" | "minutes" => 60.0,
+            "s" | "sec" | "seconde" | "secondes" | "second" | "seconds" => 1.0,
+            "" if *last == "h" => 60.0,
+            "" if *last == "m" => 1.0,
+            _ => return None,
+        };
+        *last = match factor as i64 {
+            3600 => "h",
+            60 => "m",
+            _ => "",
+        };
+        *total += n * factor;
+        number.clear();
+        unit.clear();
+        Some(())
+    };
+    for c in t.chars() {
+        if c.is_ascii_digit() || c == '.' {
+            if !unit.is_empty() {
+                flush(&mut number, &mut unit, &mut last_unit, &mut total)?;
+            }
+            number.push(c);
+            any = true;
+        } else if c.is_alphabetic() {
+            unit.push(c);
+        } else if !c.is_whitespace() {
+            return None;
+        }
+    }
+    flush(&mut number, &mut unit, &mut last_unit, &mut total)?;
+    (any && total.is_finite()).then_some(total)
+}
+
+/// The stars of a note: `★★★☆☆`
+pub fn stars_text(value: f64, max: u8) -> String {
+    let n = value.round().clamp(0.0, max as f64) as usize;
+    format!("{}{}", "★".repeat(n), "☆".repeat(max as usize - n))
+}
+
+/// The scheme of the address of a [`LinkKind::File`]: the app takes it from the output of the frame (`open_url`)
+pub const FILE_SCHEME: &str = "finder-file:";
+
 impl LinkKind {
-    pub const ALL: [LinkKind; 4] = [LinkKind::None, LinkKind::Email, LinkKind::Url, LinkKind::Tel];
+    pub const ALL: [LinkKind; 5] = [LinkKind::None, LinkKind::Email, LinkKind::Url, LinkKind::Tel, LinkKind::File];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -117,6 +236,7 @@ impl LinkKind {
             LinkKind::Email => "E-mail",
             LinkKind::Url => "URL",
             LinkKind::Tel => "Téléphone",
+            LinkKind::File => "Fichier",
         }
     }
 
@@ -128,6 +248,7 @@ impl LinkKind {
             LinkKind::Email => Some(Glyph::Mail),
             LinkKind::Url => Some(Glyph::External),
             LinkKind::Tel => Some(Glyph::Phone),
+            LinkKind::File => Some(Glyph::Document),
         }
     }
 
@@ -156,6 +277,12 @@ impl LinkKind {
                 }
                 let host = text.split(['/', '?', '#']).next().unwrap_or("");
                 (host.contains('.') && !host.starts_with('.') && !host.ends_with('.') && !text.contains("://") && !text.contains('@')).then(|| format!("https://{text}"))
+            }
+            LinkKind::File => {
+                let name = text.strip_prefix("[[").and_then(|t| t.strip_suffix("]]")).unwrap_or(text);
+                // `[[note|alias]]` and `[[note#heading]]` name the note
+                let name = name.split(['|', '#']).next().unwrap_or(name).trim();
+                (!name.is_empty()).then(|| format!("{FILE_SCHEME}{name}"))
             }
             LinkKind::Tel => {
                 let number = text.strip_prefix("tel:").unwrap_or(text);
@@ -187,9 +314,23 @@ pub struct Config {
     pub link: LinkKind,
     /// the id the next option gets (ids are never reused)
     pub next_id: i64,
+    /// choice: the shared list (`meta_lists.id`) whose options, mode and next id this property uses instead of its
+    /// own; the store fills them in when it reads the definition and writes them to the list
+    pub list: Option<i64>,
     // number
     pub unit: String,
     pub decimals: Option<u8>,
+    /// shown as a number, a note in stars or a duration
+    pub number_format: NumberFormat,
+    /// the highest note (5 when 0)
+    pub stars: u8,
+    /// text: the value is a color `#rrggbb`, edited with a picker
+    pub color: bool,
+    // the scope (« Portée »): what the person turns off of what a value does around its item
+    /// a value of a folder is not passed on to the items of the folder (« Transmise aux éléments du dossier » off)
+    pub no_inherit: bool,
+    /// a folder with no value does not sum up the values below it (« Résumée sur le dossier » off)
+    pub no_summary: bool,
     // formula
     pub formula: String,
     // date: a time of day with the day, and a start and an end (stored as `start..end`, in seconds)
@@ -204,6 +345,11 @@ impl Config {
 
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).unwrap_or_else(|_| "{}".into())
+    }
+
+    /// The highest note of a rating
+    pub fn max_stars(&self) -> u8 {
+        if self.stars == 0 { 5 } else { self.stars.min(10) }
     }
 
     pub fn option(&self, id: i64) -> Option<&ChoiceOption> {
@@ -300,6 +446,28 @@ pub fn encode_ids(ids: &[i64], multiple: bool) -> String {
     }
 }
 
+/// The options a list of several items shows as chosen: those that every item has, in the order of the first
+pub fn common_ids(lists: &[Vec<i64>]) -> Vec<i64> {
+    let Some((first, rest)) = lists.split_first() else { return vec![] };
+    first.iter().copied().filter(|id| rest.iter().all(|l| l.contains(id))).collect()
+}
+
+/// What an item keeps of a list when the editor showed `shown` and ends with `chosen`: for one choice, `chosen`;
+/// for several, its own options without those unticked and with those ticked (so the options of an item that the
+/// others do not have stay)
+pub fn apply_choice_delta(own: &[i64], shown: &[i64], chosen: &[i64], multiple: bool) -> Vec<i64> {
+    if !multiple {
+        return chosen.iter().copied().take(1).collect();
+    }
+    let mut out: Vec<i64> = own.iter().copied().filter(|id| !shown.contains(id) || chosen.contains(id)).collect();
+    for id in chosen {
+        if !out.contains(id) {
+            out.push(*id);
+        }
+    }
+    out
+}
+
 /// Whether a text is a value the type accepts
 pub fn is_valid(def: &MetaDef, text: &str) -> bool {
     let t = text.trim();
@@ -324,6 +492,8 @@ pub fn display(def: &MetaDef, text: &str) -> String {
     match def.ty {
         MetaType::Text | MetaType::LongText | MetaType::Formula => text.to_owned(),
         MetaType::Number => match text.trim().parse::<f64>() {
+            Ok(n) if def.config.number_format == NumberFormat::Rating => stars_text(n, def.config.max_stars()),
+            Ok(n) if def.config.number_format == NumberFormat::Duration => duration_text(n),
             Ok(n) => {
                 let digits = def.config.decimals.map(usize::from).unwrap_or(if n.fract() == 0.0 { 0 } else { 2 });
                 let body = format!("{n:.digits$}");
@@ -428,17 +598,45 @@ pub fn resolve(values: &BTreeMap<String, String>, path: &str, sep: char, is_dir:
 /// (`rule_value`), so that a folder the index does not know yet is read like the others. `virt(path, is_self)`
 /// is asked for the path itself (`is_self`) and for each folder above it, after the stored values of that level.
 pub fn resolve_with(values: &BTreeMap<String, String>, path: &str, sep: char, is_dir: impl FnOnce() -> bool, virt: &dyn Fn(&str, bool) -> Option<String>) -> Resolved {
+    resolve_scoped(values, path, sep, is_dir, virt, Scope::default())
+}
+
+/// What a value does around its item (the « Portée » of a property)
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Scope {
+    /// the items of a folder get its value
+    pub inherit: bool,
+    /// a folder with no value shows the summary of the values below it
+    pub summary: bool,
+}
+
+impl Default for Scope {
+    fn default() -> Self {
+        Scope { inherit: true, summary: true }
+    }
+}
+
+impl Config {
+    /// The scope the person chose (both on by default)
+    pub fn scope(&self) -> Scope {
+        Scope { inherit: !self.no_inherit, summary: !self.no_summary }
+    }
+}
+
+/// `resolve_with` within a scope: without `inherit` the folders above give nothing, without `summary` a folder gives
+/// no summary
+pub fn resolve_scoped(values: &BTreeMap<String, String>, path: &str, sep: char, is_dir: impl FnOnce() -> bool, virt: &dyn Fn(&str, bool) -> Option<String>, scope: Scope) -> Resolved {
     if let Some(v) = values.get(path).cloned().or_else(|| virt(path, true)) {
         return Resolved::Own(v);
     }
     let mut at = path;
-    while let Some(parent) = parent_of(at, sep) {
+    while let Some(parent) = parent_of(at, sep).filter(|_| scope.inherit) {
         if let Some(v) = values.get(parent).cloned().or_else(|| virt(parent, false)) {
             return Resolved::Inherited { value: v, from: parent.to_owned() };
         }
         at = parent;
     }
-    if !is_dir() {
+    if !scope.summary || !is_dir() {
         return Resolved::None;
     }
     let from = format!("{}{sep}", path.trim_end_matches(sep));
@@ -467,9 +665,14 @@ pub fn summary_text(def: &MetaDef, summary: &Summary, date: &dyn Fn(f64) -> Stri
             if lo == hi { a } else { format!("{a} – {b}") }
         }
         MetaType::Date => {
-            let n = numbers();
-            let (lo, hi) = (n.iter().cloned().fold(f64::INFINITY, f64::min), n.iter().cloned().fold(f64::NEG_INFINITY, f64::max));
-            if lo == hi { date(lo) } else { format!("{} – {}", date(lo), date(hi)) }
+            // the envelope: the first start and the last end (a range counts by both)
+            let bounds: Vec<(f64, f64)> = summary.values.iter().filter_map(|(v, _)| match date_parts(v) {
+                (Some(s), e) => Some((s, e.unwrap_or(s))),
+                _ => None,
+            }).collect();
+            let lo = bounds.iter().map(|b| b.0).fold(f64::INFINITY, f64::min);
+            let hi = bounds.iter().map(|b| b.1).fold(f64::NEG_INFINITY, f64::max);
+            if bounds.is_empty() { String::new() } else if lo == hi { date(lo) } else { format!("{} – {}", date(lo), date(hi)) }
         }
         MetaType::Bool => {
             let yes: usize = summary.values.iter().filter(|(v, _)| v.trim() == "1").map(|(_, n)| n).sum();
@@ -513,7 +716,8 @@ pub fn resolved_column_value(def: &MetaDef, resolved: &Resolved) -> Value {
     match resolved {
         Resolved::Own(v) | Resolved::Inherited { value: v, .. } => column_value(def, Some(v)),
         Resolved::Summary(s) if matches!(def.ty, MetaType::Number | MetaType::Date) => {
-            s.values.iter().filter_map(|(v, _)| v.trim().parse::<f64>().ok()).fold(None, |lo: Option<f64>, n| Some(lo.map_or(n, |l| l.min(n)))).map_or(Value::None, Value::Num)
+            // a range sorts by its start
+            s.values.iter().filter_map(|(v, _)| if def.ty == MetaType::Date { date_seconds(v) } else { v.trim().parse::<f64>().ok() }).fold(None, |lo: Option<f64>, n| Some(lo.map_or(n, |l| l.min(n)))).map_or(Value::None, Value::Num)
         }
         Resolved::Summary(s) => Value::Text(summary_text(def, s, &|d| d.to_string())),
         Resolved::None => Value::None,
@@ -524,7 +728,11 @@ pub fn resolved_column_value(def: &MetaDef, resolved: &Resolved) -> Value {
 
 /// The text of a template where `{name}` is replaced by the value of `name`, like an f-string:
 /// `{filename} {Statut}`. `{name:spec}` formats it: `upper`, `lower`, `title`, `trim`, `.2f` (decimals),
-/// `03d` (zeros in front). `{{` and `}}` are a brace. A name that has no value gives nothing.
+/// `03d` (zeros in front), and for a date a format of `strftime` (`{modified:%Y}`, `{Échéance:%d/%m}`).
+/// `{a if b else c}` is `a` when `b` has a value (not empty, not `0`, `non`, `false`), else `c`; `b` may compare
+/// two terms with `==`, `!=`, `<`, `<=`, `>`, `>=` (as numbers when both are, else as texts, case ignored); a term
+/// is a name, a number or a text in quotes (`{"urgent" if Priorité >= 3 else ""}`). `{{` and `}}` are a brace. A name that
+/// has no value gives nothing; what the app puts in names (`parent.Client`) is up to `var`.
 pub fn eval_formula(template: &str, var: &dyn Fn(&str) -> Option<String>) -> String {
     let mut out = String::new();
     let mut chars = template.chars().peekable();
@@ -553,8 +761,8 @@ pub fn eval_formula(template: &str, var: &dyn Fn(&str) -> Option<String>) -> Str
                     out.push_str(&expr);
                     break;
                 }
-                let (name, spec) = expr.split_once(':').unwrap_or((&expr, ""));
-                out.push_str(&apply_spec(var(name.trim()).unwrap_or_default(), spec.trim()));
+                let (body, spec) = split_spec(&expr);
+                out.push_str(&apply_spec(eval_expr(body, var), spec.trim()));
             }
             c => out.push(c),
         }
@@ -562,7 +770,111 @@ pub fn eval_formula(template: &str, var: &dyn Fn(&str) -> Option<String>) -> Str
     out
 }
 
+/// The expression and the format of what is between braces: the first `:` that is not in quotes
+fn split_spec(expr: &str) -> (&str, &str) {
+    let mut quote = None;
+    for (i, c) in expr.char_indices() {
+        match (quote, c) {
+            (None, '"' | '\'') => quote = Some(c),
+            (Some(q), c) if c == q => quote = None,
+            (None, ':') => return (&expr[..i], &expr[i + 1..]),
+            _ => {}
+        }
+    }
+    (expr, "")
+}
+
+/// Splits `text` at the first ` word ` that is not in quotes
+fn split_word<'a>(text: &'a str, word: &str) -> Option<(&'a str, &'a str)> {
+    let needle = format!(" {word} ");
+    let mut quote = None;
+    for (i, c) in text.char_indices() {
+        match (quote, c) {
+            (None, '"' | '\'') => quote = Some(c),
+            (Some(q), c) if c == q => quote = None,
+            (None, ' ') if text[i..].starts_with(&needle) => return Some((&text[..i], &text[i + needle.len()..])),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// A term: a text in quotes, the value of a name, or a number
+fn eval_term(term: &str, var: &dyn Fn(&str) -> Option<String>) -> String {
+    let t = term.trim();
+    for q in ['"', '\''] {
+        if t.len() >= 2 && t.starts_with(q) && t.ends_with(q) {
+            return t[1..t.len() - 1].to_owned();
+        }
+    }
+    // a number is itself (unless a property has that name)
+    var(t).or_else(|| t.replace(',', ".").parse::<f64>().is_ok().then(|| t.to_owned())).unwrap_or_default()
+}
+
+/// Whether a value counts as true in a condition
+fn truthy(value: &str) -> bool {
+    let v = value.trim().to_lowercase();
+    !(v.is_empty() || v == "0" || v == "non" || v == "false" || v == "faux" || v == "no")
+}
+
+fn eval_condition(cond: &str, var: &dyn Fn(&str) -> Option<String>) -> bool {
+    for op in ["==", "!=", "<=", ">=", "<", ">"] {
+        if let Some((a, b)) = split_word(cond, op) {
+            let (a, b) = (eval_term(a, var), eval_term(b, var));
+            let number = |t: &str| t.trim().replace(',', ".").parse::<f64>().ok();
+            let order = match (number(&a), number(&b)) {
+                (Some(x), Some(y)) => x.partial_cmp(&y),
+                _ => Some(crate::embed::fold(&a).cmp(&crate::embed::fold(&b))),
+            };
+            let Some(order) = order else { return false };
+            use std::cmp::Ordering::*;
+            return match op {
+                "==" => order == Equal,
+                "!=" => order != Equal,
+                "<=" => order != Greater,
+                ">=" => order != Less,
+                "<" => order == Less,
+                _ => order == Greater,
+            };
+        }
+    }
+    truthy(&eval_term(cond, var))
+}
+
+/// What is between braces, without its format: a term, or `a if b else c`
+fn eval_expr(expr: &str, var: &dyn Fn(&str) -> Option<String>) -> String {
+    if let Some((then, rest)) = split_word(expr, "if") {
+        let (cond, other) = split_word(rest, "else").unwrap_or((rest, "\"\""));
+        return if eval_condition(cond, var) { eval_expr(then, var) } else { eval_expr(other, var) };
+    }
+    eval_term(expr, var)
+}
+
+/// A date in one of the texts the app gives (`31/12/2025`, `31/12/2025 09:10`, `2025-12-31`, a time stamp)
+fn date_of_text(text: &str) -> Option<chrono::NaiveDateTime> {
+    use chrono::{NaiveDate, NaiveDateTime};
+    let t = text.trim();
+    for f in ["%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S"] {
+        if let Ok(d) = NaiveDateTime::parse_from_str(t, f) {
+            return Some(d);
+        }
+    }
+    for f in ["%d/%m/%Y", "%Y-%m-%d"] {
+        if let Ok(d) = NaiveDate::parse_from_str(t, f) {
+            return d.and_hms_opt(0, 0, 0);
+        }
+    }
+    t.parse::<f64>().ok().and_then(|n| chrono::DateTime::from_timestamp(n as i64, 0)).map(|d| d.naive_local())
+}
+
 fn apply_spec(value: String, spec: &str) -> String {
+    if spec.contains('%') {
+        // a format of a date: an invalid format or a value that is not a date leaves the value
+        let Some(date) = date_of_text(&value) else { return value };
+        use std::fmt::Write;
+        let mut out = String::new();
+        return if write!(out, "{}", date.format(spec)).is_ok() { out } else { value };
+    }
     match spec {
         "" => value,
         "upper" => value.to_uppercase(),
@@ -639,6 +951,32 @@ enum Kind {
     Any,
     Fixed(String),
     Name(String),
+    /// a name with a text before or after it, `P-{num}` or `{année} - archives`: only a folder of that shape, the
+    /// name gets what is between
+    Framed { prefix: String, name: String, suffix: String },
+}
+
+/// `text` without `prefix`, case ignored
+fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let n = prefix.chars().count();
+    let at = text.char_indices().nth(n).map(|(i, _)| i).unwrap_or(text.len());
+    (text.chars().count() >= n && text[..at].to_lowercase() == prefix.to_lowercase()).then(|| &text[at..])
+}
+
+/// `text` without `suffix`, case ignored
+fn strip_suffix_ci<'a>(text: &'a str, suffix: &str) -> Option<&'a str> {
+    let total = text.chars().count();
+    let n = suffix.chars().count();
+    let keep = total.checked_sub(n)?;
+    let at = text.char_indices().nth(keep).map(|(i, _)| i).unwrap_or(text.len());
+    (text[at..].to_lowercase() == suffix.to_lowercase()).then(|| &text[..at])
+}
+
+impl Kind {
+    /// What a folder name gives a framed level: the text between its prefix and its suffix (not empty)
+    fn framed_value<'a>(prefix: &str, suffix: &str, part: &'a str) -> Option<&'a str> {
+        strip_suffix_ci(strip_prefix_ci(part, prefix)?, suffix).filter(|v| !v.trim().is_empty())
+    }
 }
 
 impl Pattern {
@@ -661,6 +999,20 @@ impl Pattern {
                     }
                     None => (part, Vec::new()),
                 };
+                // a name in a text: `P-{num}`
+                if !(head.starts_with('{') && head.ends_with('}')) {
+                    if let (Some(open), Some(close)) = (head.find('{'), head.rfind('}')) {
+                        let inner = head[open + 1..close].trim();
+                        let (name, except) = match inner.split_once('!') {
+                            Some((name, list)) => (name.trim(), list.split('|').map(|x| x.trim().to_lowercase()).filter(|x| !x.is_empty()).collect()),
+                            None => (inner, Vec::new()),
+                        };
+                        if open < close && !name.is_empty() && !name.contains(['{', '}']) {
+                            let kind = Kind::Framed { prefix: head[..open].to_owned(), name: name.to_owned(), suffix: head[close + 1..].to_owned() };
+                            return Level { kind, sets, except };
+                        }
+                    }
+                }
                 let inside = head.strip_prefix('{').and_then(|p| p.strip_suffix('}')).map(|n| n.trim());
                 let (inside, except) = match inside.and_then(|n| n.split_once('!')) {
                     Some((name, list)) => (Some(name.trim()), list.split('|').map(|x| x.trim().to_lowercase()).filter(|x| !x.is_empty()).collect()),
@@ -675,15 +1027,16 @@ impl Pattern {
                 Level { kind, sets, except }
             })
             .collect();
-        levels.iter().any(|l| matches!(l.kind, Kind::Name(_)) || !l.sets.is_empty()).then_some(Pattern { levels })
+        levels.iter().any(|l| matches!(l.kind, Kind::Name(_) | Kind::Framed { .. }) || !l.sets.is_empty()).then_some(Pattern { levels })
     }
 
     /// The names of the properties the pattern fills or sets, in order of level
     pub fn names(&self) -> Vec<&str> {
         let mut out = Vec::new();
         for l in &self.levels {
-            if let Kind::Name(n) = &l.kind {
-                out.push(n.as_str());
+            match &l.kind {
+                Kind::Name(n) | Kind::Framed { name: n, .. } => out.push(n.as_str()),
+                _ => {}
             }
             out.extend(l.sets.iter().map(|(n, _)| n.as_str()));
         }
@@ -697,7 +1050,7 @@ impl Pattern {
 
     /// How many levels name a folder: of two rules that give the same folder a value, the more precise wins
     pub fn specificity(&self) -> usize {
-        self.levels.iter().filter(|l| matches!(l.kind, Kind::Fixed(_))).count()
+        self.levels.iter().filter(|l| matches!(l.kind, Kind::Fixed(_) | Kind::Framed { .. })).count()
     }
 
     /// What a folder gives: the (property, text) pairs, if it is under `root` and the folders above it have the
@@ -710,18 +1063,24 @@ impl Pattern {
         let Some(at) = parts.len().checked_sub(1) else { return vec![] };
         let Some(level) = self.levels.get(at) else { return vec![] };
         for (l, part) in self.levels.iter().zip(&parts) {
-            if let Kind::Fixed(text) = &l.kind {
-                if text.to_lowercase() != part.to_lowercase() {
-                    return vec![];
-                }
+            match &l.kind {
+                Kind::Fixed(text) if text.to_lowercase() != part.to_lowercase() => return vec![],
+                Kind::Framed { prefix, suffix, .. } if Kind::framed_value(prefix, suffix, part).is_none() => return vec![],
+                _ => {}
             }
             if l.except.contains(&part.to_lowercase()) {
                 return vec![];
             }
         }
         let mut out = Vec::new();
-        if let Kind::Name(name) = &level.kind {
-            out.push((name.clone(), parts[at].to_string()));
+        match &level.kind {
+            Kind::Name(name) => out.push((name.clone(), parts[at].to_string())),
+            Kind::Framed { prefix, name, suffix } => {
+                if let Some(value) = Kind::framed_value(prefix, suffix, parts[at]) {
+                    out.push((name.clone(), value.trim().to_owned()));
+                }
+            }
+            _ => {}
         }
         out.extend(level.sets.iter().cloned());
         out
@@ -758,7 +1117,16 @@ pub fn parse_input(def: &mut MetaDef, text: &str, today: chrono::NaiveDate) -> O
     }
     match def.ty {
         MetaType::Text | MetaType::LongText => Some(text.to_owned()),
-        MetaType::Number => t.replace(',', ".").parse::<f64>().ok().filter(|n| n.is_finite()).map(|n| n.to_string()),
+        MetaType::Number => match def.config.number_format {
+            NumberFormat::Duration => parse_duration(t).map(|s| s.round().to_string()),
+            // a note: a number, or as many stars as typed
+            NumberFormat::Rating => {
+                let stars = t.chars().filter(|c| *c == '★' || *c == '*').count();
+                let n = if stars > 0 && t.chars().all(|c| "★☆* ".contains(c)) { Some(stars as f64) } else { t.replace(',', ".").parse::<f64>().ok() };
+                n.filter(|n| n.is_finite()).map(|n| n.round().clamp(0.0, def.config.max_stars() as f64).to_string())
+            }
+            NumberFormat::Plain => t.replace(',', ".").parse::<f64>().ok().filter(|n| n.is_finite()).map(|n| n.to_string()),
+        },
         MetaType::Date => {
             let at = |d: chrono::NaiveDate| d.and_time(chrono::NaiveTime::MIN).and_utc().timestamp();
             if def.config.range && def.config.time {
@@ -796,9 +1164,24 @@ pub fn parse_input(def: &mut MetaDef, text: &str, today: chrono::NaiveDate) -> O
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_list_of_several_items_shows_what_they_share_and_changes_only_what_was_clicked() {
+        assert_eq!(common_ids(&[vec![1, 2, 3], vec![3, 1], vec![1, 3, 4]]), vec![1, 3]);
+        assert_eq!(common_ids(&[]), Vec::<i64>::new());
+        // 2 ticked, 3 unticked: the 5 of this item stays
+        assert_eq!(apply_choice_delta(&[1, 3, 5], &[1, 3], &[1, 2], true), vec![1, 5, 2]);
+        assert_eq!(apply_choice_delta(&[], &[], &[4], true), vec![4]);
+        assert_eq!(apply_choice_delta(&[7], &[], &[4, 9], false), vec![4]);
+        assert_eq!(apply_choice_delta(&[7], &[7], &[], false), Vec::<i64>::new());
+    }
+
     #[test]
     fn a_link_kind_gives_the_address_to_open_or_nothing() {
-        use super::LinkKind::{Email, Tel, Url};
+        use super::LinkKind::{Email, File, Tel, Url};
+        assert_eq!(File.href("[[Réunion|la réunion]]"), Some(format!("{FILE_SCHEME}Réunion")));
+        assert_eq!(File.href("docs/plan.pdf"), Some(format!("{FILE_SCHEME}docs/plan.pdf")));
+        assert_eq!(File.href("[[]]"), None);
         assert_eq!(Email.href(" a.b@ex.fr "), Some("mailto:a.b@ex.fr".into()));
         assert_eq!(Email.href("mailto:a@ex.fr"), Some("mailto:a@ex.fr".into()));
         assert_eq!(Email.href("a@ex"), None);
@@ -1011,6 +1394,21 @@ mod tests {
         assert_eq!(s.values, vec![("5".to_owned(), 2), ("9".to_owned(), 1)]);
         assert_eq!(resolve(&v, "/p", '/', || false), Resolved::None, "a file has no summary");
         assert_eq!(resolve(&v, "/empty", '/', || true), Resolved::None);
+        // the scope: not passed on, not summed up
+        let down_only = Scope { inherit: true, summary: false };
+        let up_only = Scope { inherit: false, summary: true };
+        let none = |_: &str, _: bool| None;
+        assert_eq!(resolve_scoped(&v, "/p", '/', || true, &none, down_only), Resolved::None, "no summary");
+        assert!(matches!(resolve_scoped(&v, "/p", '/', || true, &none, up_only), Resolved::Summary(_)));
+        let w = map(&[("/q", "1"), ("/q/a/f.txt", "3")]);
+        assert_eq!(resolve_scoped(&w, "/q/b/g.txt", '/', || false, &none, up_only), Resolved::None, "not inherited");
+        assert_eq!(resolve_scoped(&w, "/q/a/f.txt", '/', || false, &none, up_only), Resolved::Own("3".into()), "its own value stays");
+        assert!(matches!(resolve_scoped(&w, "/q/a", '/', || true, &none, up_only), Resolved::Summary(_)), "summed up instead of inherited");
+        assert!(matches!(resolve_scoped(&w, "/q/b/g.txt", '/', || false, &none, down_only), Resolved::Inherited { .. }));
+        let mut c = Config::default();
+        assert_eq!(c.scope(), Scope::default());
+        c.no_inherit = true;
+        assert_eq!(Config::parse(&c.to_json()).scope(), up_only);
     }
 
     #[test]
@@ -1058,6 +1456,69 @@ mod tests {
         assert_eq!(eval_formula("[{unknown}]", &var), "[]");
         assert_eq!(eval_formula("open {Statut", &var), "open {Statut", "an unclosed brace stays as it is");
         assert_eq!(eval_formula("{prix:wat}", &var), "3.14159", "a spec that is not known leaves the value");
+    }
+
+    #[test]
+    fn a_folder_sums_up_its_ranges_of_dates_as_their_envelope() {
+        let def = MetaDef { id: 1, name: "Période".into(), ty: MetaType::Date, description: String::new(), config: Config { range: true, ..Default::default() } };
+        let summary = Summary { values: vec![("100..500".into(), 1), ("300".into(), 1), ("50..200".into(), 1)], items: 3 };
+        assert_eq!(summary_text(&def, &summary, &|d| d.to_string()), "50 – 500");
+        assert_eq!(resolved_column_value(&def, &Resolved::Summary(summary)), Value::Num(50.0), "sorted by the first start");
+    }
+
+    #[test]
+    fn a_duration_is_typed_and_read_the_way_people_say_it() {
+        for (typed, seconds) in [("1h30", 5400.0), ("1 h 30 min", 5400.0), ("90 min", 5400.0), ("90", 5400.0), ("1:30", 5400.0), ("1:30:15", 5415.0), ("2j", 172_800.0), ("1,5 h", 5400.0), ("45s", 45.0), ("2 jours 3 heures", 183_600.0), ("1m30", 90.0)] {
+            assert_eq!(parse_duration(typed), Some(seconds), "{typed}");
+        }
+        for bad in ["", "abc", "1x", "h", "1:2:3:4", "1 h ?"] {
+            assert_eq!(parse_duration(bad), None, "{bad}");
+        }
+        assert_eq!(duration_text(5400.0), "1 h 30");
+        assert_eq!(duration_text(3600.0), "1 h");
+        assert_eq!(duration_text(2700.0), "45 min");
+        assert_eq!(duration_text(183_600.0), "2 j 3 h");
+        assert_eq!(duration_text(20.0), "20 s");
+        for s in [5400.0, 3600.0, 2700.0, 183_600.0, 20.0, 65.0] {
+            assert_eq!(parse_duration(&duration_text(s).replace(' ', "")), Some(s), "what is written reads back");
+        }
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        let mut d = MetaDef { id: 1, name: "Durée".into(), ty: MetaType::Number, description: String::new(), config: Config { number_format: NumberFormat::Duration, ..Default::default() } };
+        assert_eq!(parse_input(&mut d, "1h30", today).as_deref(), Some("5400"));
+        assert_eq!(display(&d, "5400"), "1 h 30");
+        let mut r = MetaDef { config: Config { number_format: NumberFormat::Rating, ..Default::default() }, ..d.clone() };
+        assert_eq!(parse_input(&mut r, "★★★", today).as_deref(), Some("3"));
+        assert_eq!(parse_input(&mut r, "9", today).as_deref(), Some("5"), "at most the highest note");
+        assert_eq!(display(&r, "3"), "★★★☆☆");
+        r.config.stars = 3;
+        assert_eq!(display(&r, "2"), "★★☆");
+        let json = Config { number_format: NumberFormat::Rating, color: true, ..Default::default() }.to_json();
+        assert_eq!(Config::parse(&json).number_format, NumberFormat::Rating);
+        assert_eq!(Config::parse("{}").number_format, NumberFormat::Plain, "old configs");
+    }
+
+    #[test]
+    fn a_formula_has_conditions_dates_and_names_with_a_dot() {
+        let var = |name: &str| match name {
+            "Statut" => Some("en cours".to_owned()),
+            "prix" => Some("12".to_owned()),
+            "vide" => Some(String::new()),
+            "modified" => Some("31/12/2025".to_owned()),
+            "Échéance" => Some("2026-03-12 09:10".to_owned()),
+            "parent.Client" => Some("ACME".to_owned()),
+            _ => None,
+        };
+        assert_eq!(eval_formula("{Statut if prix else \"-\"}", &var), "en cours");
+        assert_eq!(eval_formula("{Statut if vide else \"-\"}", &var), "-");
+        assert_eq!(eval_formula("{\"cher\" if prix > 10 else \"bon marché\"}", &var), "cher");
+        assert_eq!(eval_formula("{\"cher\" if prix > 100 else \"bon marché\"}", &var), "bon marché");
+        assert_eq!(eval_formula("{\"oui\" if Statut == \"En Cours\" else \"non\"}", &var), "oui", "a text compares with no case");
+        assert_eq!(eval_formula("[{\"x\" if inconnu}]", &var), "[]", "no else gives nothing");
+        assert_eq!(eval_formula("{Statut if prix else \"-\":upper}", &var), "EN COURS");
+        assert_eq!(eval_formula("{modified:%Y}", &var), "2025");
+        assert_eq!(eval_formula("{Échéance:%d/%m à %H:%M}", &var), "12/03 à 09:10");
+        assert_eq!(eval_formula("{Statut:%Y}", &var), "en cours", "not a date: the value stays");
+        assert_eq!(eval_formula("{parent.Client}", &var), "ACME");
     }
 
     #[test]
@@ -1111,6 +1572,20 @@ mod tests {
         assert!(not.assign("/d", "/d/Acme/00 - doe livrés", '/').is_empty(), "refused name");
         assert!(not.assign("/d", "/d/Acme/archives/01 - x", '/').is_empty(), "and what is below it");
         assert_eq!(not.assign("/d", "/d/Acme/Tour/01 - x", '/'), vec![("Étape".into(), "01 - x".into())]);
+        let framed = Pattern::parse("{client}/P-{num}/Lot {lot} (ancien)").unwrap();
+        assert_eq!(framed.names(), vec!["client", "num", "lot"]);
+        assert_eq!(framed.specificity(), 2);
+        assert_eq!(framed.assign("/d", "/d/Acme/P-042", '/'), vec![("num".into(), "042".into())]);
+        assert_eq!(framed.assign("/d", "/d/Acme/p-042", '/'), vec![("num".into(), "042".into())], "case ignored");
+        assert!(framed.assign("/d", "/d/Acme/Q-042", '/').is_empty(), "another shape");
+        assert!(framed.assign("/d", "/d/Acme/P-", '/').is_empty(), "nothing between");
+        assert!(framed.assign("/d", "/d/Acme/Q-042/Lot 3 (ancien)", '/').is_empty(), "below a folder of another shape");
+        assert_eq!(framed.assign("/d", "/d/Acme/P-042/Lot 3 (ANCIEN)", '/'), vec![("lot".into(), "3".into())]);
+        assert_eq!(Pattern::parse("Été-{x}").unwrap().assign("/d", "/d/été-1", '/'), vec![("x".into(), "1".into())], "accents");
+        // one name on several levels: each folder gets its own, what is below inherits the nearest
+        let twice = Pattern::parse("{Lieu}/{Lieu}").unwrap();
+        assert_eq!(twice.assign("/d", "/d/France", '/'), vec![("Lieu".into(), "France".into())]);
+        assert_eq!(twice.assign("/d", "/d/France/Lyon", '/'), vec![("Lieu".into(), "Lyon".into())]);
         let two = Pattern::parse("{a}[X=1; Y=2]").unwrap();
         assert_eq!(two.assign("/d", "/d/q", '/'), vec![("a".into(), "q".into()), ("X".into(), "1".into()), ("Y".into(), "2".into())]);
     }

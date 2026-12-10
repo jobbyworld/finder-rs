@@ -4,33 +4,33 @@ Done in `finder-rs` (PR #42): definitions and typed values, closed / open / mult
 summaries, columns in the list and tree views, formula properties, rules of the indexation. See
 [finder-database.md](finder-database.md) for the tables.
 
-## To do
+## Done (2026-12-10)
 
-- **Several items selected**: the pane asks for a single item. Show the common value or "mixte" and set a value on all
-  of them (like the tags pane does).
-- **Edit in the cells**: the cells of the property columns are read-only, the values are edited in the pane.
-- **Rules**
-  - run when a folder is only visited (`index_children`), not just after an indexation or with "Appliquer";
-  - a level made of a literal and a name (`P-{num}`), and a name used on several levels;
-  - a preview of what a rule would write before it is applied.
-- **Formulas**: conditions (`{a if b else c}`), a date with a format (`{modified:%Y}`), the properties of the parent
-  folder (`{parent.Client}`).
-- **Types not done**: `multichoice` is `choice` with `multiple`; `url` (and e-mail, phone) is done by the "Lien" flag of
-  `text` and `choice` (`finder_notes::meta::LinkKind`). Still to do `color`, `daterange` (sort by start, filter by
-  overlap, summary as the envelope), `rating`, `duration`, and `link` to another file (a `LinkKind` or a type whose
-  value is a path or a `[[note]]`, resolved by the table `files`, opened in the viewer).
-- **Lists shared** by several properties (a table `meta_lists`): the ids of the options already make it possible
-  without a migration of the values.
-- **Moving or renaming** a file outside the app loses its values (they are attached to the path, like the tags). Check
-  that a move made in the app updates `meta_values` as it does `items`.
-  Today `record_folder` (`tagstore.rs`) drops the rows of `files` that vanished, and the values that came from the
-  front matter, but the tags (`items`) and the values set by hand (`meta_values`) stay on a path that no longer exists.
-  Idea: one tool of the indexation marks those rows `deleted` (a column with the date they were found gone) instead of
-  leaving them orphans or dropping them at once, called from the three places that see a folder:
-  - the indexation at navigation (`index_children`, the entries of the shown folder);
-  - the indexation of a folder (the walk below it);
-  - a dedicated check (an action "Vérifier la base": every path of `items`, `meta_values`, `files`, `fm_info`).
-  A row marked `deleted` is hidden from the queries; when a new file appears with the same name, size and date (or the
-  same file id: inode on macOS and Linux, file index on Windows), its tags and values are moved to the new path,
-  otherwise they are purged after a delay (or by the dedicated check, with a list to confirm).
-- **Right-click on a header** to show or hide the property columns (today: the checkboxes of the pane).
+- **Several items selected**: the pane edits them all: a value they share is shown as for one item, values that differ
+  show « mixte » (a list ticks the options they all have, a click adds or removes that option on each item).
+- **Edit in the cells**: the cells of the property columns have the editor of their type (`metaui::edit_cell`).
+- **Rules**: applied to the folder shown and its sub-folders at each visit (`metastore::apply_rules_to`); a level made of
+  a text and a name (`P-{num}`); a name used on several levels gives each folder its own (tested); a preview of what a
+  rule writes in its window (`metastore::preview_rule`).
+- **Formulas**: `{a if b else c}` (with `==`, `!=`, `<`, `<=`, `>`, `>=`), a date with a format (`{modified:%Y}`), the
+  properties of the folders above (`{parent.Client}`, `{parent.parent.X}`).
+- **Types**: `url`, e-mail and phone by the "Lien" flag; `link` to another file is the "Fichier" kind of that flag (a
+  path or a `[[note]]`, opened in the viewer).
+- **Moving or renaming**: a move or a rename in the app moves the tags and values; outside the app the indexation
+  finds the file again, or notes the path in `gone` (see `finder_store::orphans` and `finder-database.md`); the action
+  « Vérifier la base » lists what is lost and offers to forget it.
+- **Right-click on a header**: hide this column, and a check box per column.
+
+- **Types** (2026-12-10, second pass): a number is shown as a *note* in stars (`config.number_format = rating`,
+  `config.stars`, 5 by default) or a *duration* (`duration`: stored in seconds, typed `1h30`, `90 min`, `1:30`, a number
+  alone is minutes, written `1h30` in a front matter); a text can be a *color* (`config.color`, `#rrggbb` with a picker).
+  A date with `range` sums up a folder as the envelope of its dates, sorts by its start, and the criteria of the Index
+  pane match the days a range overlaps.
+- **Lists shared** by several properties: the table `meta_lists` (see `finder-database.md`).
+
+## Still open
+
+- The criteria of a `.vues` compare the start of a range (`CAST(value AS REAL)`), not the overlap.
+- A duration typed in a criterion of the Index pane is a number of seconds.
+- The file id of the system (inode, file index on Windows) would tell two copies of a moved file apart; today the name,
+  the size and the date do.

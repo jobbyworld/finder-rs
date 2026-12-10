@@ -109,8 +109,9 @@ impl FinderApp {
         let mut failed = Vec::new();
         for path in &paths {
             let Some(name) = path.file_name() else { continue };
-            if let Err(e) = std::fs::rename(path, folder.join(name)) {
-                failed.push(format!("{}: {e}", name.to_string_lossy()));
+            match std::fs::rename(path, folder.join(name)) {
+                Ok(()) => self.paths_moved(&[(path.clone(), folder.join(name))]),
+                Err(e) => failed.push(format!("{}: {e}", name.to_string_lossy())),
             }
         }
         if !failed.is_empty() {
@@ -118,6 +119,28 @@ impl FinderApp {
         }
         self.select_after = vec![folder.clone()];
         self.start_rename(folder);
+    }
+
+    /// Items the app moved or renamed: their tags, properties and index rows follow them
+    pub(crate) fn paths_moved(&mut self, moved: &[(PathBuf, PathBuf)]) {
+        let Some(store) = self.tags.as_mut() else { return };
+        for (from, to) in moved {
+            store.path_moved(from, to);
+        }
+    }
+
+    /// The check of the base: the tags and values of the paths that no longer exist follow their file when the index
+    /// knows where it went; the others are offered to be forgotten
+    pub fn check_base(&mut self) {
+        let Some(store) = self.tags.as_mut() else { return };
+        let found = store.check_paths();
+        self.notice = Some(match (found.moved.len(), found.gone.len()) {
+            (0, 0) => "Base vérifiée : rien à corriger.".to_owned(),
+            (moved, gone) => format!("Base vérifiée : {moved} élément(s) retrouvé(s) ailleurs, {gone} disparu(s)."),
+        });
+        if !found.gone.is_empty() {
+            self.confirm_forget = Some(found.gone);
+        }
     }
 
     pub fn start_rename(&mut self, path: PathBuf) {
@@ -203,6 +226,8 @@ impl FinderApp {
 
     /// The end of the transfers: the new items are selected, the failures shown
     pub(crate) fn poll_transfer(&mut self) {
+        let moved = self.transfer.moved();
+        self.paths_moved(&moved);
         let done = self.transfer.finished();
         if !done.is_empty() {
             if self.pasted_cut && self.transfer.running() == 0 {

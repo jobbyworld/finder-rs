@@ -178,8 +178,11 @@ pub fn show(
     if let Some(row) = options.scroll_to_row {
         scroll_area = scroll_area.vertical_scroll_offset(row as f32 * row_height);
     }
+    // the rows touch: `show_rows` counts the spacing of the ui it is given (the height of the content, the rows in
+    // view), so it is taken away there, not only inside: else the content is taller than the rows by one spacing a row,
+    // a band that is never filled at the bottom
+    let spacing = std::mem::replace(&mut ui.spacing_mut().item_spacing.y, 0.0);
     let output = scroll_area.show_rows(ui, row_height, shown.len(), |ui, range| {
-        ui.spacing_mut().item_spacing.y = 0.0;
         for index in range {
             let row = shown[index];
             let sense = if selectable { Sense::click() } else { Sense::hover() };
@@ -211,6 +214,7 @@ pub fn show(
             }
         }
     });
+    ui.spacing_mut().item_spacing.y = spacing;
     hscroll_bar(ui, id, state, &zones, output.inner_rect);
     TableOutput { shown, clicked }
 }

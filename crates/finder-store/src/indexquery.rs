@@ -360,7 +360,8 @@ pub fn build_query(f: &IndexFilters, scope: Option<&Path>, now: f64) -> (String,
 }
 
 /// The value of a property for the row `f`: its own, or the one of the nearest folder above that has one
-const META_VALUE: &str = "(SELECT m.value FROM meta_values m WHERE m.def_id = ? AND (m.path = f.path OR substr(f.path, 1, length(m.path) + 1) = m.path || ?) ORDER BY length(m.path) DESC LIMIT 1)";
+/// (a property whose scope does not pass its values on, `config.no_inherit`, is read on the row only)
+const META_VALUE: &str = "(SELECT m.value FROM meta_values m WHERE m.def_id = ? AND (m.path = f.path OR (substr(f.path, 1, length(m.path) + 1) = m.path || ? AND COALESCE((SELECT json_extract(d.config, '$.no_inherit') FROM meta_defs d WHERE d.id = m.def_id), 0) = 0)) ORDER BY length(m.path) DESC LIMIT 1)";
 
 /// The conditions of the criteria on the meta properties. A criterion whose typed value is not a number or a day
 /// is left out.
@@ -390,12 +391,23 @@ fn meta_conditions(f: &IndexFilters, now: f64, conditions: &mut Vec<String>, val
                     _ => "=",
                 };
                 match c.ty {
-                    MetaType::Number | MetaType::Date => {
-                        let n = if c.ty == MetaType::Date {
-                            finder_dates::date_input::parse_date(text, today).map(|d| d.and_time(chrono::NaiveTime::MIN).and_utc().timestamp() as f64)
-                        } else {
-                            text.replace(',', ".").parse::<f64>().ok().filter(|n| n.is_finite())
+                    MetaType::Date => {
+                        let Some(day) = finder_dates::date_input::parse_date(text, today).map(|d| d.and_time(chrono::NaiveTime::MIN).and_utc().timestamp() as f64) else { continue };
+                        // a date is a range from its start to its end (`start..end`, or one instant): it matches a day
+                        // it overlaps; « à partir du » keeps what ends that day or later, « jusqu'au » what starts that day
+                        // or before
+                        let (test, wanted): (&str, Vec<f64>) = match c.op {
+                            MetaOp::AtLeast => ("e >= ?", vec![day]),
+                            MetaOp::AtMost => ("s < ?", vec![day + 86_400.0]),
+                            _ => ("s < ? AND e >= ?", vec![day + 86_400.0, day]),
                         };
+                        params.extend(wanted.into_iter().map(Value::Real));
+                        format!(
+                            "EXISTS (SELECT 1 FROM (SELECT CAST(v AS REAL) AS s, CAST(CASE WHEN instr(v, '..') > 0 THEN substr(v, instr(v, '..') + 2) ELSE v END AS REAL) AS e FROM (SELECT {value} AS v) WHERE v IS NOT NULL) WHERE {test})"
+                        )
+                    }
+                    MetaType::Number => {
+                        let n = text.replace(',', ".").parse::<f64>().ok().filter(|n| n.is_finite());
                         let Some(n) = n else { continue };
                         params.push(Value::Real(n));
                         format!("CAST({value} AS REAL) {compare} ?")
@@ -615,5 +627,30 @@ mod tests {
         // two criteria must both hold; an empty value leaves the criterion out
         assert_eq!(names(&db, &with(vec![c(3, MetaType::Choice, MetaOp::Equals, "5"), c(2, MetaType::Number, MetaOp::Has, "")])), ["Rapport.pdf"]);
         assert_eq!(names(&db, &with(vec![c(1, MetaType::Text, MetaOp::Contains, "  ")])).len(), 5);
+        // a property that is not passed on: only the items that have their own value
+        db.execute("UPDATE meta_defs SET config = '{\"no_inherit\":true}' WHERE id = 1", []).unwrap();
+        assert_eq!(names(&db, &with(vec![c(1, MetaType::Text, MetaOp::Contains, "ecole")])), Vec::<String>::new());
+        assert_eq!(names(&db, &with(vec![c(1, MetaType::Text, MetaOp::Equals, "Autre")])), ["notes.txt"]);
+    }
+
+    #[test]
+    fn a_range_of_dates_matches_the_days_it_overlaps() {
+        let db = index();
+        let day = |d: u32| chrono::NaiveDate::from_ymd_opt(2026, 3, d).unwrap().and_time(chrono::NaiveTime::MIN).and_utc().timestamp();
+        db.execute_batch(&native_sql(&format!(
+            "INSERT INTO meta_defs (id, name, type, config) VALUES (5, 'Période', 'date', '{{\"range\":true}}');
+             INSERT INTO meta_values (path, def_id, value) VALUES ('/ab/Rapport.pdf', 5, '{}..{}'), ('/ab/Secret.pdf', 5, '{}');",
+            day(10),
+            day(20),
+            day(15) + 3600
+        )))
+        .unwrap();
+        let c = |op, text: &str| MetaCriterion { def: 5, ty: MetaType::Date, op, text: text.into() };
+        let with = |m: Vec<MetaCriterion>| IndexFilters { meta: m, kind: Kind::Files, ..Default::default() };
+        assert_eq!(names(&db, &with(vec![c(MetaOp::Equals, "12/03/2026")])), ["Rapport.pdf"], "inside the range");
+        assert_eq!(names(&db, &with(vec![c(MetaOp::Equals, "15/03/2026")])), ["Rapport.pdf", "Secret.pdf"], "a date with a time is on its day");
+        assert_eq!(names(&db, &with(vec![c(MetaOp::AtLeast, "18/03/2026")])), ["Rapport.pdf"], "it ends after");
+        assert_eq!(names(&db, &with(vec![c(MetaOp::AtMost, "11/03/2026")])), ["Rapport.pdf"], "it starts before");
+        assert_eq!(names(&db, &with(vec![c(MetaOp::Equals, "21/03/2026")])), Vec::<String>::new());
     }
 }

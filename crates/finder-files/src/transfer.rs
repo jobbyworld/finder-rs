@@ -82,6 +82,8 @@ struct State {
     done: AtomicU64,
     /// (folder, target) of the items done, until read
     finished: Mutex<Vec<(PathBuf, PathBuf)>>,
+    /// (source, target) of the items moved, until read
+    moved: Mutex<Vec<(PathBuf, PathBuf)>>,
     errors: Mutex<Vec<String>>,
 }
 
@@ -187,7 +189,12 @@ impl Transfer {
         std::thread::spawn(move || {
             for source in sources {
                 match transfer_one(&source, &folder, moving, &state) {
-                    Ok(target) => state.finished.lock().unwrap().push((folder.clone(), target)),
+                    Ok(target) => {
+                        if moving {
+                            state.moved.lock().unwrap().push((source.clone(), target.clone()));
+                        }
+                        state.finished.lock().unwrap().push((folder.clone(), target));
+                    }
                     Err(error) => state.errors.lock().unwrap().push(format!("{}: {error}", source.display())),
                 }
                 state.running.fetch_sub(1, Ordering::SeqCst);
@@ -222,6 +229,12 @@ impl Transfer {
     /// The items done since the last call, as (folder, new path) pairs, oldest first
     pub fn finished(&self) -> Vec<(PathBuf, PathBuf)> {
         self.state.finished.lock().unwrap().drain(..).collect()
+    }
+
+    /// The items moved since the last call, as (source, target) pairs, oldest first: what is attached to the
+    /// source (tags, properties) can follow
+    pub fn moved(&self) -> Vec<(PathBuf, PathBuf)> {
+        self.state.moved.lock().unwrap().drain(..).collect()
     }
 
     /// The failures since the last call, as "source: reason" texts

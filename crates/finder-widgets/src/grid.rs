@@ -122,6 +122,9 @@ pub struct GridOptions {
     pub keep_order: bool,
     /// a thin horizontal line under each row
     pub row_lines: bool,
+    /// a line under the rows, in line with the columns, that the caller fills (`GridOutput::footer`): the totals of a
+    /// table. It is kept in the height given, under the last row
+    pub footer: bool,
 }
 
 impl Default for GridOptions {
@@ -140,6 +143,7 @@ impl Default for GridOptions {
             tree_column: None,
             keep_order: false,
             row_lines: true,
+            footer: false,
         }
     }
 }
@@ -163,6 +167,8 @@ pub struct GridOutput {
     pub hovered: Option<String>,
     /// the rectangles of the rows drawn this frame
     pub row_rects: Vec<(String, Rect)>,
+    /// with `GridOptions::footer`: the key of each column drawn and the part of the footer line it shows
+    pub footer: Vec<(String, Rect)>,
 }
 
 /// One line of what is shown
@@ -497,7 +503,8 @@ pub fn show(
     let existing: HashSet<&str> = rows.iter().map(|r| r.id.as_str()).collect();
     state.keep_existing(&existing);
 
-    let body_height = options.max_height.map_or(ui.available_height(), |m| ui.available_height().min(m)).max(row_height);
+    let footer_height = if options.footer { row_height + 1.0 } else { 0.0 };
+    let body_height = (options.max_height.map_or(ui.available_height(), |m| ui.available_height().min(m)) - footer_height).max(row_height);
     let body_top = ui.cursor().min;
     let body_rect = Rect::from_min_size(body_top, vec2(available, body_height));
     // the grid takes the focus on a click and the arrows while it has it
@@ -552,8 +559,11 @@ pub fn show(
     let mut cancel = false;
     let mut clicked: Option<(String, egui::Modifiers)> = None;
     let mut toggled: Option<(String, bool)> = None;
+    // the rows touch: `show_rows` counts the spacing of the ui it is given (the height of the content, the rows in
+    // view), so it is taken away there, not only inside: else the content is taller than the rows by one spacing a row,
+    // a band that is never filled at the bottom
+    let spacing = std::mem::replace(&mut ui.spacing_mut().item_spacing.y, 0.0);
     let output = area.show_rows(ui, row_height, lines.len(), |ui, range| {
-        ui.spacing_mut().item_spacing.y = 0.0;
         for position in range {
             let line = &lines[position];
             let row = &rows[line.index];
@@ -703,8 +713,22 @@ pub fn show(
             response.context_menu(|ui| menu(ui, &concerned));
         }
     });
+    ui.spacing_mut().item_spacing.y = spacing;
     hscroll_bar(ui, id, &mut state.columns, &zones, output.inner_rect);
     state.offset_y = output.state.clamped_offset().y;
+
+    // the footer, right under the rows
+    if options.footer {
+        let (line, _) = ui.allocate_exact_size(vec2(available, footer_height), Sense::hover());
+        let rect = Rect::from_min_max(pos2(line.left(), line.top() + 1.0), line.max);
+        ui.painter().hline(line.x_range(), line.top() + 0.5, ui.visuals().widgets.noninteractive.bg_stroke);
+        for p in &zones.placed {
+            let clip = zones.visible(rect, p, scroll);
+            if clip.width() > 0.0 {
+                out.footer.push((columns[order[p.index]].key.clone(), clip));
+            }
+        }
+    }
 
     // the separators of the columns, in line with the ones of the header
     {
@@ -904,6 +928,41 @@ mod tests {
         assert!(shown[0].has_children && !shown[0].open);
         let open: HashSet<String> = ["dir".to_string()].into();
         assert!(arrange(&leaf, &cols(), &ColumnsState::new("name"), true, &open)[0].open);
+    }
+
+    #[test]
+    fn a_footer_is_a_line_under_the_rows_in_line_with_the_columns() {
+        let ctx = egui::Context::default();
+        let mut state = GridState::new("");
+        let options = GridOptions { footer: true, max_height: Some(300.0), ..Default::default() };
+        let mut out = GridOutput::default();
+        for _ in 0..2 {
+            let mut o = ctx.run_ui(egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(600.0, 400.0))), ..Default::default() }, |ui| {
+                out = show(ui, &mut state, &cols(), &rows(), &options, &mut |_, _, _, _| false, &mut |_, _| {});
+            });
+            o.textures_delta.clear();
+        }
+        let keys: Vec<&str> = out.footer.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, cols().iter().map(|c| c.key.as_str()).collect::<Vec<_>>());
+        let last_row = out.row_rects.iter().map(|(_, r)| r.bottom()).fold(0.0, f32::max);
+        assert!(out.footer.iter().all(|(_, r)| r.top() >= last_row && r.bottom() <= 400.0), "under the last row, in the window");
+        // in a ui with a spacing, scrolled in the middle: the rows drawn fill the room and stop within a row of its
+        // bottom (`show_rows` sized with the spacing of the ui put them off by one spacing a row: a band left empty at
+        // the end of the list)
+        let many: Vec<GridRow> = (0..200).map(|i| GridRow { id: format!("r{i:03}"), cells: vec![format!("r{i:03}"), String::new()], ..Default::default() }).collect();
+        let mut state = GridState::new("");
+        state.scroll_to = Some("r100".into());
+        for _ in 0..3 {
+            let mut o = ctx.run_ui(egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(600.0, 400.0))), ..Default::default() }, |ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                out = show(ui, &mut state, &cols(), &many, &options, &mut |_, _, _, _| false, &mut |_, _| {});
+            });
+            o.textures_delta.clear();
+        }
+        let row = out.row_rects[0].1.height();
+        let bottom = out.row_rects.iter().map(|(_, r)| r.bottom()).fold(f32::MIN, f32::max);
+        let footer_top = out.footer[0].1.top();
+        assert!(bottom >= footer_top - 1.0 && bottom < footer_top + row, "the rows end at {bottom}, the footer starts at {footer_top}");
     }
 
     #[test]

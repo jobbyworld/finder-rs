@@ -425,6 +425,8 @@ pub struct FinderApp {
     confirm_delete: Option<Vec<PathBuf>>,
     /// the tag asked to be deleted (its name, until the answer)
     confirm_tag_delete: Option<(i64, String)>,
+    /// the paths gone with their tags or values that the check of the base asks to forget (until the answer)
+    pub(crate) confirm_forget: Option<Vec<String>>,
     /// the name of the tag being edited in the title of its view (the tag, the text)
     tag_title: Option<(i64, String)>,
     /// the popup of the action palette (None: closed)
@@ -786,6 +788,7 @@ impl FinderApp {
             rename: None,
             confirm_delete: None,
             confirm_tag_delete: None,
+            confirm_forget: None,
             tag_title: None,
             palette: None,
             palette_pane: PaletteState::default(),
@@ -998,6 +1001,7 @@ impl eframe::App for FinderApp {
         }
         self.other_windows(ui.ctx());
         self.settings_window(ui.ctx());
+        self.open_file_links(ui.ctx());
     }
 }
 

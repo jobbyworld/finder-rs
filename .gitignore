@@ -12,3 +12,6 @@ shellext/target
 
 # Obsidian opens the repository as a vault
 .obsidian/
+
+# test files made by samples/_generate.py, never committed
+/samples/

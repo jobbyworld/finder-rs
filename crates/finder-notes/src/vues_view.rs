@@ -222,30 +222,6 @@ pub(crate) fn field_combo(ui: &mut Ui, id: (&str, usize, &str), current: Option<
     picked
 }
 
-/// Boxes for a list of fields; the new list when one is ticked or unticked (the order of the list kept, a new one
-/// at the end)
-pub(crate) fn fields_check(ui: &mut Ui, current: &[String], choices: &[String], v: &Vues, hint: &str) -> Option<Vec<String>> {
-    let mut out = None;
-    let q = base_config::search_box(ui, "vues-fields-search", hint);
-    // the boxes flow over the whole width of the menu; the list takes the room left in the window under it
-    let room = (ui.ctx().content_rect().bottom() - ui.next_widget_position().y - 60.0).clamp(80.0, 600.0);
-    ScrollArea::vertical().id_salt(("vues-fields", current.len())).max_height(room).auto_shrink([false, true]).show(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            for c in choices.iter().filter(|c| base_config::matches_search(&q, &v.title_of(c), c)) {
-                let mut on = current.contains(c);
-                if ui.checkbox(&mut on, v.title_of(c)).changed() {
-                    let mut next: Vec<String> = current.iter().filter(|x| *x != c).cloned().collect();
-                    if on {
-                        next.push(c.clone());
-                    }
-                    out = Some(next);
-                }
-            }
-        });
-    });
-    out
-}
-
 pub(crate) fn target_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, t: &VuesTexts, out: &mut Vec<VuesEdit>) {
     ui.label(RichText::new(&t.roots).strong());
     if v.target.roots.is_empty() {
@@ -314,40 +290,17 @@ fn section(ui: &mut Ui, view: usize, title: &str, open: bool, content: impl FnOn
     egui::CollapsingHeader::new(RichText::new(title).strong()).id_salt(("vues-section", view, title)).default_open(open).show(ui, content);
 }
 
-const SUMMARIES: &[&str] = &["count", "sum", "average", "min", "max", "range", "empty", "filled"];
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: usize, defs: &[MetaDef], tags: &[TagNode], t: &VuesTexts, out: &mut Vec<VuesEdit>) {
     let Some(w) = v.views.get(view) else { return };
     ui.set_min_width(SETTINGS_WIDTH);
-    let all = catalog(v, defs);
     let grid = |ui: &mut Ui, n: u8, f: &mut dyn FnMut(&mut Ui)| {
         egui::Grid::new(("vues-settings", view, n)).num_columns(2).spacing([10.0, 4.0]).show(ui, |ui| f(ui));
     };
     match &w.layout {
-        Layout::Table(tl) => {
-            // folded unless a summary is set: most tables have none
-            section(ui, view, &t.summaries_title, !tl.summaries.is_empty(), |ui| {
-            grid(ui, 1, &mut |ui| {
-                for id in &tl.order {
-                    ui.label(v.title_of(id));
-                    let current = tl.summaries.iter().find(|(k, _)| k == id).map(|(_, s)| s.clone());
-                    let label = |s: &str| t.summaries.iter().find(|(k, _)| k == s).map_or(s.to_owned(), |(_, l)| l.clone());
-                    MenuCombo::new(("vues-summary", view, id.as_str())).selected_text(current.as_deref().map(label).unwrap_or_else(|| t.toolbar.none.clone())).show_ui(ui, |ui| {
-                        if ui.selectable_label(current.is_none(), &t.toolbar.none).clicked() && current.is_some() {
-                            out.push(VuesEdit::SetSummary { view, id: id.clone(), summary: None });
-                        }
-                        for s in SUMMARIES {
-                            if ui.selectable_label(current.as_deref() == Some(*s), label(s)).clicked() && current.as_deref() != Some(*s) {
-                                out.push(VuesEdit::SetSummary { view, id: id.clone(), summary: Some((*s).to_owned()) });
-                            }
-                        }
-                    });
-                    ui.end_row();
-                }
-            });
-            });
-        }
+        // a table has nothing here: its summaries are chosen in the line under it
+        Layout::Table(_) => {}
         Layout::Calendar(c) | Layout::Gantt(c) => {
             let gantt = matches!(w.layout, Layout::Gantt(_));
             let dates = date_fields(v, defs);
@@ -356,7 +309,6 @@ pub(crate) fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: u
                 for (key, label, current, choices, none) in [
                     (CalendarKey::Date, &t.date, c.date.as_deref(), &dates, None),
                     (CalendarKey::End, &t.end, c.end.as_deref(), &dates, Some(t.toolbar.none.as_str())),
-                    (CalendarKey::Title, &t.title, Some(c.title.as_str()), &all, None),
                     (CalendarKey::Color, &t.color, c.color.as_deref(), &colors, Some(t.toolbar.none.as_str())),
                 ] {
                     ui.label(label);
@@ -396,12 +348,7 @@ pub(crate) fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: u
                 });
                 ui.end_row();
             });
-            ui.separator();
-            section(ui, view, &t.fields, false, |ui| {
-                if let Some(fields) = fields_check(ui, &c.fields, &all, v, &t.toolbar.search_property) {
-                    out.push(VuesEdit::SetCalendarFields { view, fields });
-                }
-            });
+            // the title and the fields of an event are in the menu « Champs »
         }
         Layout::Kanban(k) => {
             let mut sources: Vec<(String, String)> = defs.iter().filter(|d| d.ty == MetaType::Choice && !d.is_multiple()).map(|d| (format!("meta.{}", d.name), d.name.clone())).collect();
@@ -422,11 +369,6 @@ pub(crate) fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: u
                         }
                     }
                 });
-                ui.end_row();
-                ui.label(&t.title);
-                if let Some(Some(f)) = field_combo(ui, ("vues-kanban-title", view, "title"), Some(k.card.title.as_str()), &all, v, None, &t.toolbar.search_property) {
-                    out.push(VuesEdit::SetCardTitle { view, title: Some(f) });
-                }
                 ui.end_row();
             });
             let mut empty = k.show_empty;
@@ -477,12 +419,7 @@ pub(crate) fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: u
                 });
                 });
             }
-            ui.separator();
-            section(ui, view, &t.fields, false, |ui| {
-                if let Some(fields) = fields_check(ui, &k.card.fields, &all, v, &t.toolbar.search_property) {
-                    out.push(VuesEdit::SetCardFields { view, fields });
-                }
-            });
+            // the title and the fields of a card are in the menu « Champs »
         }
     }
 }
@@ -661,7 +598,7 @@ fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize
         config.extend(o.edits);
         config.extend(o.base.edits.into_iter().map(|e| from_base_edit(e, &t.kinds)));
         ui.horizontal_wrapped(|ui| {
-            // a table says its count at the bottom
+            // a table says no count: its line of summaries can count
             if !matches!(w.layout, Layout::Table(_)) {
                 ui.weak(fill(&t.count, &[("n", &input.total.to_string())]));
             }
@@ -702,7 +639,7 @@ fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize
     }
     let row_colors = state.colored.as_ref().map(|c| &c.1);
     let rows = shown;
-    // what is left under the toolbar (and under `max_height`); a table keeps a line for its summaries and its count
+    // what is left under the toolbar (and under `max_height`)
     let left = ui.available_height();
     // `max_height` infinite: automatic height, each view takes what its content needs
     // in a note (read mode) the height asked is the height of the view: the note scrolls, what is left of the ui under the
@@ -719,8 +656,9 @@ fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize
                 ui.weak(&t.empty);
             });
         }
-        Layout::Table(tl) => {
-            let footer = (!tl.summaries.is_empty() as u8 + 1) as f32 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.y);
+        Layout::Table(_) => {
+            // the summaries are a line of the grid; only the notice of rows cut at the limit is under it
+            let footer = if input.total > input.rows.len() { ui.spacing().interact_size.y + ui.spacing().item_spacing.y } else { 0.0 };
             let height = height.map(|h| (h - footer).max(100.0));
             let total = if query.is_empty() { input.total } else { rows.len() };
             let ti = TableInput { vues: model, view, rows, total, ev: input.ev, defs: input.defs, tags: input.tags, version, now: input.now, editable, configurable, id: input.id, max_height: height, texts: t, row_colors };

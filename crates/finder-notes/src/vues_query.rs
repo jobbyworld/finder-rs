@@ -127,6 +127,9 @@ FROM files f LEFT JOIN pdf_info p ON p.path = f.path";
 
 /// The value of a property for the row `f`: its own, or the one of the nearest folder above that has one
 const META_VALUE: &str = "(SELECT m.value FROM meta_values m WHERE m.def_id = ? AND (m.path = f.path OR substr(f.path, 1, length(m.path) + 1) = m.path || ?) ORDER BY length(m.path) DESC LIMIT 1)";
+/// The value of a property that is not passed on to the items of a folder: the own value only (the separator is
+/// still a parameter, so both forms take the same ones)
+const META_OWN_VALUE: &str = "(SELECT m.value FROM meta_values m WHERE m.def_id = ? AND m.path = f.path AND ? IS NOT NULL LIMIT 1)";
 
 /// The pdf fields: name in the file, column, type
 const PDF_FIELDS: &[(&str, &str, Ty)] = &[
@@ -291,7 +294,7 @@ impl<'a> Compiler<'a> {
 
     fn meta(&self, name: &str) -> Option<Val> {
         let Some((i, def)) = self.ctx.def(name) else { return Some(Val::Const(V::Null)) };
-        let raw = S::new(META_VALUE, vec![Param::Int(def.id), Param::Text(self.ctx.sep_text())]);
+        let raw = S::new(if def.config.no_inherit { META_OWN_VALUE } else { META_VALUE }, vec![Param::Int(def.id), Param::Text(self.ctx.sep_text())]);
         Some(match def.ty {
             MetaType::Text | MetaType::LongText => Val::Field(raw, Ty::Text),
             MetaType::Number => Val::Field(S::join("CAST({} AS REAL)", &[&raw]), Ty::Num),

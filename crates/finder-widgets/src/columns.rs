@@ -720,9 +720,11 @@ pub fn zoned_header(
     settings_menu(ui, id, rect, state, opts);
 }
 
-/// The menu of a title: pin the column at the left or at the right, or unpin it
+/// The menu of a title: pin the column at the left or at the right, or unpin it; with a catalog of columns, hide
+/// this one and show or hide each of the others (the name always stays)
 fn pin_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, opts: HeaderOptions, hits: &[(String, Rect, bool)]) {
-    if !opts.pinnable {
+    let columns = opts.settings && !state.catalog.is_empty();
+    if !opts.pinnable && !columns {
         return;
     }
     let right_click = ui.input(|i| i.pointer.secondary_clicked());
@@ -746,19 +748,47 @@ fn pin_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, opts: HeaderOpt
                     state.pinned_left.retain(|k| *k != key);
                     state.pinned_right.retain(|k| *k != key);
                 };
-                if ui.button("Épingler à gauche").clicked() {
-                    unpin(state);
-                    state.pinned_left.push(key.clone());
-                    close = true;
+                if opts.pinnable {
+                    if ui.button("Épingler à gauche").clicked() {
+                        unpin(state);
+                        state.pinned_left.push(key.clone());
+                        close = true;
+                    }
+                    if ui.button("Épingler à droite").clicked() {
+                        unpin(state);
+                        state.pinned_right.push(key.clone());
+                        close = true;
+                    }
+                    if ui.add_enabled(pinned, egui::Button::new("Détacher")).clicked() {
+                        unpin(state);
+                        close = true;
+                    }
                 }
-                if ui.button("Épingler à droite").clicked() {
-                    unpin(state);
-                    state.pinned_right.push(key.clone());
-                    close = true;
-                }
-                if ui.add_enabled(pinned, egui::Button::new("Détacher")).clicked() {
-                    unpin(state);
-                    close = true;
+                if columns {
+                    if opts.pinnable {
+                        ui.separator();
+                    }
+                    if ui.add_enabled(key != "name", egui::Button::new("Masquer cette colonne")).clicked() {
+                        if !state.hidden.contains(&key) {
+                            state.hidden.push(key.clone());
+                        }
+                        close = true;
+                    }
+                    ui.separator();
+                    ui.label(egui::RichText::new("Colonnes").small().strong().weak());
+                    let keys: Vec<String> = state.catalog.iter().map(|(k, _)| k.clone()).collect();
+                    for k in state.ordered(&keys) {
+                        let title = state.catalog.iter().find(|(c, _)| *c == k).map(|(_, t)| t.clone()).unwrap_or_else(|| k.clone());
+                        let mut shown = !state.hidden.contains(&k);
+                        let check = ui.add_enabled(k != "name", egui::Checkbox::new(&mut shown, title));
+                        if check.changed() {
+                            if shown {
+                                state.hidden.retain(|h| *h != k);
+                            } else if !state.hidden.contains(&k) {
+                                state.hidden.push(k.clone());
+                            }
+                        }
+                    }
                 }
             });
         });

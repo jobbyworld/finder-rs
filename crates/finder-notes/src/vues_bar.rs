@@ -38,8 +38,6 @@ pub struct BarState {
     pub search: HashMap<usize, String>,
     /// the values being typed in the rules, by (list, place)
     values: HashMap<(String, usize), String>,
-    /// the tab of the menu of the fields of a kanban (0: the card, 1: the columns)
-    fields_tab: u8,
 }
 
 /// What the simple bar gives back
@@ -184,15 +182,18 @@ pub fn bar(ui: &mut Ui, state: &mut BarState, cfg: &mut ConfigState, bufs: &mut 
             });
             let active = i.model.target.quick.iter().chain(&w.quick).filter(|r| r.active).count() + usize::from(w.filters.is_some()) + usize::from(i.model.target.filters.is_some());
             bar_menu(ui, Some((ICON_FILTER, "filter")), "Filtre", active > 0, |ui| filter_menu(ui, state, cfg, i, &mut out));
-            bar_menu(ui, Some((ICON_COLUMNS, "columns")), "Champs", false, |ui| fields_menu(ui, state, i, &mut out));
+            bar_menu(ui, Some((ICON_COLUMNS, "columns")), "Champs", false, |ui| fields_menu(ui, i, &mut out));
             bar_menu(ui, Some((ICON_SLIDERS, "sliders")), settings_title(&w.layout), w.group_by.is_some(), |ui| {
-                // the group first: it is what changes the most
+                // the settings of the type of the view (a table has none: its summaries are chosen under it), then the
+                // group, last
+                if !matches!(w.layout, crate::vues::Layout::Table(_)) {
+                    crate::vues_view::settings_menu(ui, bufs, i.model, view, i.defs, i.tags, i.texts, &mut out.edits);
+                    ui.separator();
+                }
                 ui.horizontal(|ui| {
                     ui.label("Grouper par");
                     base_config::group_menu(ui, i.toolbar, &mut out.base);
                 });
-                ui.separator();
-                crate::vues_view::settings_menu(ui, bufs, i.model, view, i.defs, i.tags, i.texts, &mut out.edits);
             });
             // the search
             let text = state.search.entry(view).or_default();
@@ -563,7 +564,7 @@ fn field_switches(ui: &mut Ui, i: &BarInput, out: &mut BarOutput) {
     }
 }
 
-fn fields_menu(ui: &mut Ui, state: &mut BarState, i: &BarInput, out: &mut BarOutput) {
+fn fields_menu(ui: &mut Ui, i: &BarInput, out: &mut BarOutput) {
     let Some(w) = i.model.views.get(i.view) else { return };
     ui.set_min_width(280.0);
     ui.set_max_width(340.0);
@@ -575,34 +576,15 @@ fn fields_menu(ui: &mut Ui, state: &mut BarState, i: &BarInput, out: &mut BarOut
             }
         });
     };
+    // the same menu for every view: the title of a card or of an event (not for a table), then the fields shown; the
+    // rest of a view (its columns, its dates) is in the menu of its settings
+    let view = i.view;
     match &w.layout {
-        Layout::Table(_) => {
-            field_switches(ui, i, out);
-        }
-        Layout::Kanban(k) => {
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut state.fields_tab, 0, "Cartes");
-                ui.selectable_value(&mut state.fields_tab, 1, "Colonnes");
-            });
-            ui.separator();
-            if state.fields_tab == 0 {
-                let view = i.view;
-                title_combo(ui, &k.card.title, out, &|f| VuesEdit::SetCardTitle { view, title: Some(f) });
-                field_switches(ui, i, out);
-            } else {
-                // the columns: what makes them, and the ones shown
-                let mut edits = vec![];
-                let mut bufs = MenuBufs::default();
-                crate::vues_view::settings_menu(ui, &mut bufs, i.model, i.view, i.defs, i.tags, i.texts, &mut edits);
-                out.edits.extend(edits);
-            }
-        }
-        Layout::Calendar(c) | Layout::Gantt(c) => {
-            let view = i.view;
-            title_combo(ui, &c.title, out, &|f| VuesEdit::SetCalendarField { view, key: crate::vues::CalendarKey::Title, field: Some(f) });
-            field_switches(ui, i, out);
-        }
+        Layout::Table(_) => {}
+        Layout::Kanban(k) => title_combo(ui, &k.card.title, out, &|f| VuesEdit::SetCardTitle { view, title: Some(f) }),
+        Layout::Calendar(c) | Layout::Gantt(c) => title_combo(ui, &c.title, out, &|f| VuesEdit::SetCalendarField { view, key: crate::vues::CalendarKey::Title, field: Some(f) }),
     }
+    field_switches(ui, i, out);
 }
 
 // ---- ⋯

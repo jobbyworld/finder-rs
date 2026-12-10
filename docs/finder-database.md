@@ -117,6 +117,22 @@ The definitions of the meta properties (see `crates/finder-notes/src/meta.rs`).
 | `config` | TEXT NOT NULL DEFAULT `'{}'` | JSON: for a `choice` `mode` (`closed` or `open`), `multiple`, `options` (`id`, `label`, `color`), `next_id`; for a `text` or a `choice` `link` (`none`, `email`, `url` or `tel`: the values are addresses and a button opens them); for a `number` `unit`, `decimals`; for a `formula` `formula`, a template like an f-string (`{filename} {Statut}`) |
 | `position` | INTEGER NOT NULL DEFAULT 0 | order of the properties |
 
+### `meta_lists`
+
+The lists of options shared by several list properties (« Responsable » and « Validé par » take their values in « Personnes »).
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | INTEGER PRIMARY KEY | what `config.list` of a property names |
+| `name` | TEXT NOT NULL UNIQUE | |
+| `config` | TEXT NOT NULL DEFAULT `'{}'` | JSON: `options` (id, label, color), `mode` (closed or open) and `next_id` |
+
+A property with `config.list` takes its options, mode and next id from its list when it is read (`metastore::defs_in`),
+and writes them to it (`metastore::save_config`): an option added, renamed, recolored, moved, removed or merged in one is
+so in all, and a removed option leaves the values of all of them. Joining a list (`TagStore::use_list`) keeps the values
+by their labels (a label the list lacks joins it); leaving it (`leave_list`) keeps a copy of the options; a list that no
+property uses any more is deleted. Whether a property takes one value or several stays its own.
+
 ### `meta_values`
 
 The value of a property on a file or folder. Only own values are stored.
@@ -136,7 +152,7 @@ of the item (`filename`, `stem`, `ext`, `parent`, `path`, `size`, `modified`) an
 
 Two rules are computed when asked (`finder_notes::meta::resolve`), never stored: an item **inherits** the value of its
 nearest folder that has one (the item's own value wins), and a folder with no value, own or inherited, shows a
-**summary** of the values of the items below it (range of numbers or dates, union of the options, `2/3 oui`...). A choice keeps the id of its options, never the label:
+**summary** of the values of the items below it (range of numbers or dates, union of the options, `2/3 oui`...). The **scope** (« Portée ») of a property turns each off: `config.no_inherit` (« Transmise aux éléments du dossier » unticked: an item has its own value only, in the panes, the Index pane and the `.vues`) and `config.no_summary` (« Résumée sur le dossier » unticked). A choice keeps the id of its options, never the label:
 renaming or merging an option does not touch the values.
 
 ### `meta_rules`
@@ -153,10 +169,31 @@ property (`finder_notes::meta::Pattern`).
 | `name` | TEXT NOT NULL DEFAULT `''` | what the list of the rules shows; the pattern when empty (added by `ALTER TABLE` to the bases made before) |
 
 A rule writes its values on the **folders** (the items below inherit them) into `meta_values` with the source
-`auto:<id of the rule>`, at the end of an indexation or when asked (`TagStore::apply_meta_rules`). It first removes the
-values it wrote before, and never replaces a value that is already there (typed by the person: source `user`). The
+`auto:<id of the rule>`, at the end of an indexation or when asked (`TagStore::apply_meta_rules`), and for the folder
+shown and its sub-folders each time a folder is shown (`metastore::apply_rules_to`, called by `index_children`). It first
+removes the values it wrote before, and never replaces a value that is already there (typed by the person: source `user`). The
 folder name is read as a value of the type of the property (a number, a date, an option: a closed list ignores a name
-it does not have, an open one adds it).
+it does not have, an open one adds it). A level may be a name framed by a text, `P-{num}`: only a folder of that shape,
+the name gets what is between. `metastore::preview_rule` says what a rule would write, for the window of the rules.
+
+### `gone`
+
+The paths that vanished while they had tags or values of the person (`finder_store::orphans`). The tags (`items`) and the
+values (`meta_values`) are attached to a path: when the indexation (at navigation or of a folder) finds that a recorded
+entry is no longer on the disk, it looks in `files` for the same file elsewhere: same kind; a folder by its name; a file
+by its size and date, and by its name too when it is empty; the same name first; the one candidate must exist and have
+no tag nor value of its own. Its tags, values and rows of `files`, `fm_info`, `pdf_info` and `favorites` (the path and
+what is below it) then move to the new path. Without one, the path is noted here, its rows are kept, and when an entry
+new to a folder matches it, they move to it. A gone path is left out of the tag views. The action « Vérifier la base »
+(`orphans::check`) does it for every path of `items` and `meta_values`, drops the rows of `fm_info` and `pdf_info` of the
+missing files, and lists what is still gone: the person may forget their tags and values (`orphans::forget`). A move or
+a rename made in the app moves the rows at once (`TagStore::path_moved`).
+
+| Column | Type | Meaning |
+|---|---|---|
+| `path` | TEXT PRIMARY KEY | the path that vanished (stored path) |
+| `name`, `is_dir`, `size`, `modified` | TEXT, INTEGER, INTEGER, REAL | what identified it in `files` |
+| `gone_at` | REAL NOT NULL | when it was found gone (seconds since 1970) |
 
 ### `fm_info`
 

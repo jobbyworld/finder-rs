@@ -698,6 +698,8 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
         keep_order: true,
         id: format!("{}-{}", input.id, input.view),
         max_height: input.max_height,
+        // the line of the summaries: chosen there when the view can be configured, shown when one is set
+        footer: !input.rows.is_empty() && (input.configurable || !layout.summaries.is_empty()),
         ..Default::default()
     };
 
@@ -922,14 +924,57 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
         state.told = Some((input.view, now));
     }
 
-    draw_summaries(ui, state, input, &layout.summaries);
-    // the count, at the bottom of the table
-    ui.weak(if input.total > input.rows.len() {
-        fill(&input.texts.more, &[("count", &input.rows.len().to_string()), ("total", &input.total.to_string())])
-    } else {
-        fill(&input.texts.count, &[("n", &input.rows.len().to_string())])
-    });
+    footer(ui, state, input, &layout.summaries, &grid_out.footer, &mut out);
+    // the rows are cut at the limit: said under the table
+    if input.total > input.rows.len() {
+        ui.weak(fill(&input.texts.more, &[("count", &input.rows.len().to_string()), ("total", &input.total.to_string())]));
+    }
     out
+}
+
+/// The names of the summaries a column can show, in the order of the list
+pub(crate) const SUMMARIES: &[&str] = &["count", "sum", "average", "min", "max", "range", "empty", "filled"];
+
+/// The line of the summaries under the grid: in each column the summary chosen for it, and a click opens the list of
+/// the summaries (with « Aucun ») when the view can be configured
+fn footer(ui: &mut Ui, state: &TableState, input: &TableInput, summaries: &[(String, String)], cells: &[(String, egui::Rect)], out: &mut TableOutput) {
+    let texts = input.texts;
+    let label = |s: &str| texts.summaries.iter().find(|(k, _)| k == s).map_or(s.to_owned(), |(_, l)| l.clone());
+    let font = TextStyle::Small.resolve(ui.style());
+    let body = TextStyle::Body.resolve(ui.style());
+    let (weak, strong) = (ui.visuals().weak_text_color(), ui.visuals().text_color());
+    for (key, rect) in cells {
+        let Some(c) = state.specs.iter().position(|s| s.id == *key) else { continue };
+        let current = summaries.iter().find(|(k, _)| k == key).map(|(_, s)| s.as_str());
+        let id = ui.make_persistent_id(("vues-footer", input.id, input.view, key.as_str()));
+        let response = ui.interact(*rect, id, if input.configurable { Sense::click() } else { Sense::hover() });
+        let painter = ui.painter().with_clip_rect(*rect);
+        let inner = rect.shrink2(egui::vec2(6.0, 0.0));
+        if let Some(name) = current {
+            let values: Vec<V> = (0..input.rows.len()).map(|r| state.shown.get(&(input.rows[r].path.clone(), c)).map(|s| s.0.clone()).unwrap_or_else(|| state.values[r][c].clone().unwrap_or(V::Null))).collect();
+            let text = summary(name, &values, state.specs[c].format.as_deref(), input.now, texts).unwrap_or_default();
+            painter.text(inner.left_center(), Align2::LEFT_CENTER, label(name), font.clone(), weak);
+            painter.text(inner.right_center(), Align2::RIGHT_CENTER, text, body.clone(), strong);
+        } else if input.configurable && response.hovered() {
+            painter.text(inner.left_center(), Align2::LEFT_CENTER, format!("{} ▾", texts.summaries_title), font.clone(), weak);
+        }
+        if input.configurable {
+            if response.hovered() {
+                ui.painter().rect_filled(*rect, 0.0, ui.visuals().widgets.hovered.weak_bg_fill.gamma_multiply(0.4));
+            }
+            egui::Popup::menu(&response).show(|ui| {
+                ui.set_min_width(140.0);
+                if ui.selectable_label(current.is_none(), &texts.toolbar.none).clicked() && current.is_some() {
+                    out.config.push(VuesEdit::SetSummary { view: input.view, id: key.clone(), summary: None });
+                }
+                for s in SUMMARIES {
+                    if ui.selectable_label(current == Some(*s), label(s)).clicked() && current != Some(*s) {
+                        out.config.push(VuesEdit::SetSummary { view: input.view, id: key.clone(), summary: Some((*s).to_owned()) });
+                    }
+                }
+            });
+        }
+    }
 }
 
 /// A new value of a cell: a change if it is not the value shown
@@ -1008,24 +1053,6 @@ fn date_editor(ui: &mut Ui, state: &mut TableState, input: &TableInput, out: &mu
     }
     state.date_editor = (!got.closed).then_some(ed);
 }
-
-fn draw_summaries(ui: &mut Ui, state: &TableState, input: &TableInput, summaries: &[(String, String)]) {
-    if summaries.is_empty() || input.rows.is_empty() {
-        return;
-    }
-    ui.horizontal_wrapped(|ui| {
-        for (id, name) in summaries {
-            let Some(c) = state.specs.iter().position(|s| s.id == *id) else { continue };
-            let values: Vec<V> = (0..input.rows.len()).map(|r| state.shown.get(&(input.rows[r].path.clone(), c)).map(|s| s.0.clone()).unwrap_or_else(|| state.values[r][c].clone().unwrap_or(V::Null))).collect();
-            let Some(text) = summary(name, &values, state.specs[c].format.as_deref(), input.now, input.texts) else { continue };
-            let label = input.texts.summaries.iter().find(|(k, _)| k == name).map_or(name.as_str(), |(_, l)| l.as_str());
-            ui.weak(format!("{} · {label} :", state.specs[c].title));
-            ui.label(text);
-            ui.add_space(12.0);
-        }
-    });
-}
-
 // ---- tests
 
 #[cfg(test)]

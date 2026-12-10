@@ -41,6 +41,30 @@ pub enum Kind {
     Range { min: f64, max: f64, integer: bool },
     /// a button: a click is a `Change::Set` with the value "1"
     Action { label: String },
+    /// a note in stars, from 0 to `max`: a click on a star is a `Change::Set` of its number, on the last one lit
+    /// it is a `Change::Clear`
+    Rating { max: u8 },
+}
+
+/// A row of `max` stars, `value` of them lit, the next ones lit under the pointer. Returns the note clicked: the number
+/// of the star, or 0 for the star that was the last one lit.
+pub fn stars(ui: &mut Ui, value: u8, max: u8, enabled: bool) -> Option<u8> {
+    let size = ui.text_style_height(&TextStyle::Body) + 2.0;
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(size * max as f32, size), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+    let hover = response.hover_pos().filter(|_| enabled).map(|p| (((p.x - rect.left()) / size).floor() as i32 + 1).clamp(1, max as i32) as u8);
+    let lit = hover.unwrap_or(value);
+    let on = ui.visuals().selection.bg_fill;
+    let off = ui.visuals().weak_text_color().gamma_multiply(0.6);
+    for i in 0..max {
+        let center = egui::pos2(rect.left() + size * (i as f32 + 0.5), rect.center().y);
+        let (glyph, color) = if i < lit { ("★", on) } else { ("☆", off) };
+        ui.painter().text(center, egui::Align2::CENTER_CENTER, glyph, egui::FontId::proportional(size * 0.9), color);
+    }
+    if response.clicked() {
+        let n = hover?;
+        return Some(if n == value { 0 } else { n });
+    }
+    None
 }
 
 /// "#rrggbb" or "#rrggbbaa" as a color (not premultiplied)
@@ -598,6 +622,15 @@ fn editor(ui: &mut Ui, state: &mut PropertySetState, p: &Property, o: &PropertyS
             if ui.add_enabled(p.editable(), slider).changed() {
                 let text = if *integer { format!("{}", v.round() as i64) } else { format!("{v}") };
                 changes.push(Change::Set { id: p.id.clone(), value: text });
+            }
+        }
+        Kind::Rating { max } => {
+            let value = p.value.trim().parse::<f64>().map(|v| v.round().clamp(0.0, *max as f64) as u8).unwrap_or(0);
+            if let Some(n) = stars(ui, value, *max, p.editable()) {
+                changes.push(if n == 0 { Change::Clear { id: p.id.clone() } } else { Change::Set { id: p.id.clone(), value: n.to_string() } });
+            }
+            if p.value.is_empty() && !p.note.is_empty() {
+                ui.label(weak_note(ui, &p.note));
             }
         }
         Kind::Action { label } => {

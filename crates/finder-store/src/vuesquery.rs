@@ -157,7 +157,9 @@ fn run(store: &TagStore, q: &vues_query::Query, ctx: &Ctx) -> Result<Vec<RowData
                 row.metas.push((d.name.clone(), finder_notes::base_expr::V::Str(row.name.clone())));
                 continue;
             }
-            let found = above.iter().find_map(|a| values.get(*a).and_then(|v| v.iter().find(|(id, _)| *id == d.id)).map(|(_, t)| t));
+            // a property that is not passed on is read on the row only
+            let reach = if d.config.no_inherit { &above[..1] } else { &above[..] };
+            let found = reach.iter().find_map(|a| values.get(*a).and_then(|v| v.iter().find(|(id, _)| *id == d.id)).map(|(_, t)| t));
             row.metas.push((d.name.clone(), found.map_or(finder_notes::base_expr::V::Null, |t| vues_query::meta_value(d, t))));
         }
         row.own_tags = items.get(&row.path).into_iter().flatten().filter_map(|i| tag_paths.get(i).cloned()).collect();

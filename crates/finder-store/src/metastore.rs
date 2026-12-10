@@ -9,18 +9,159 @@ use rusqlite::{params, OptionalExtension};
 
 use crate::tagstore::{key, TagStore};
 
-impl TagStore {
-    /// The definitions, in their order
-    pub fn meta_defs(&self) -> Vec<MetaDef> {
-        let Ok(mut statement) = self.db.prepare("SELECT id, name, type, description, config FROM meta_defs ORDER BY position, id") else { return vec![] };
+/// The shared lists of a base: their options, mode and next id, in a `Config` (the other fields unused)
+fn lists_in(db: &rusqlite::Connection) -> HashMap<i64, (String, Config)> {
+    let Ok(mut statement) = db.prepare("SELECT id, name, config FROM meta_lists") else { return HashMap::new() };
+    statement
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, (r.get::<_, String>(1)?, Config::parse(&r.get::<_, String>(2)?)))))
+        .map(|rows| rows.flatten().collect())
+        .unwrap_or_default()
+}
+
+/// Writes the configuration of a property: the options, mode and next id of a property on a shared list go to the list
+/// (the property keeps the rest), so every property of the list sees them
+pub fn save_config(db: &rusqlite::Connection, def: i64, config: &Config) {
+    let mut own = config.clone();
+    if let Some(list) = config.list {
+        let shared = Config { mode: config.mode, options: config.options.clone(), next_id: config.next_id, ..Default::default() };
+        let _ = db.execute("UPDATE meta_lists SET config = ? WHERE id = ?", params![shared.to_json(), list]);
+        own.options.clear();
+    }
+    let _ = db.execute("UPDATE meta_defs SET config = ? WHERE id = ?", params![own.to_json(), def]);
+}
+
+/// After `from` changed its options (a label added), the other properties of its shared list in `defs` get them too,
+/// so two of them never give the same id to two labels
+pub fn share_options(defs: &mut [MetaDef], from: i64) {
+    let Some(source) = defs.iter().find(|d| d.id == from).map(|d| d.config.clone()) else { return };
+    let Some(list) = source.list else { return };
+    for d in defs.iter_mut().filter(|d| d.id != from && d.config.list == Some(list)) {
+        d.config.mode = source.mode;
+        d.config.options = source.options.clone();
+        d.config.next_id = source.next_id;
+    }
+}
+
+/// Puts the options of its shared list in the configuration of a property (nothing for a list that is gone)
+fn fill_from_list(config: &mut Config, lists: &HashMap<i64, (String, Config)>) {
+    let Some((_, shared)) = config.list.and_then(|l| lists.get(&l)) else {
+        config.list = None;
+        return;
+    };
+    config.mode = shared.mode;
+    config.options = shared.options.clone();
+    config.next_id = shared.next_id;
+}
+
+/// The definitions of a base, in their order
+pub fn defs_in(db: &rusqlite::Connection) -> Vec<MetaDef> {
+    let lists = lists_in(db);
+    let Ok(mut statement) = db.prepare("SELECT id, name, type, description, config FROM meta_defs ORDER BY position, id") else { return vec![] };
         statement
             .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?)))
             .map(|rows| {
                 rows.flatten()
-                    .filter_map(|(id, name, ty, description, config)| Some(MetaDef { id, name, ty: MetaType::parse(&ty)?, description, config: Config::parse(&config) }))
+                    .filter_map(|(id, name, ty, description, config)| {
+                        let mut config = Config::parse(&config);
+                        fill_from_list(&mut config, &lists);
+                        Some(MetaDef { id, name, ty: MetaType::parse(&ty)?, description, config })
+                    })
                     .collect()
             })
             .unwrap_or_default()
+}
+
+/// The rules of a base, as they are stored
+pub fn rules_in(db: &rusqlite::Connection) -> Vec<Rule> {
+    let Ok(mut statement) = db.prepare("SELECT id, root, pattern, enabled, name FROM meta_rules ORDER BY id") else { return vec![] };
+    statement
+        .query_map([], |r| Ok(Rule { id: r.get(0)?, root: r.get(1)?, pattern: r.get(2)?, enabled: r.get::<_, i64>(3)? != 0, name: r.get(4)? }))
+        .map(|rows| rows.flatten().collect())
+        .unwrap_or_default()
+}
+
+/// Writes what a rule gives one folder, the values already there kept (typed, or from a more precise rule); a new
+/// label of an open list joins it. Returns the values written.
+fn write_rule_values(db: &rusqlite::Connection, rule: &Rule, pattern: &Pattern, folder: &str, defs: &mut [MetaDef], today: chrono::NaiveDate) -> usize {
+    let mut written = 0;
+    for (name, text) in pattern.assign(&rule.root, folder, std::path::MAIN_SEPARATOR) {
+        let Some(def) = defs.iter_mut().find(|d| d.name.to_lowercase() == name.to_lowercase()) else { continue };
+        let before = def.config.clone();
+        let Some(value) = parse_input(def, &text, today) else { continue };
+        let id = def.id;
+        if def.config != before {
+            save_config(db, id, &def.config);
+            share_options(defs, id);
+        }
+        // OR IGNORE: a value that is already there (typed, or from another rule) stays
+        written += db.execute("INSERT OR IGNORE INTO meta_values (path, def_id, value, source) VALUES (?, ?, ?, ?)", params![folder, id, value, format!("auto:{}", rule.id)]).unwrap_or(0);
+    }
+    written
+}
+
+/// The rules applied to some folders only (the folder shown and its sub-folders, at navigation): their values of
+/// the rules are put again, the others stay. Returns the values written.
+pub fn apply_rules_to(db: &rusqlite::Connection, folders: &[String]) -> usize {
+    let rules = rules_in(db);
+    if rules.iter().all(|r| !r.enabled) || folders.is_empty() {
+        return 0;
+    }
+    let mut defs = defs_in(db);
+    let today = chrono::Local::now().date_naive();
+    let ordered: Vec<(&Rule, Pattern)> = TagStore::by_precision(&rules).into_iter().filter(|r| r.enabled).filter_map(|r| Some((r, Pattern::parse(&r.pattern)?))).collect();
+    let _ = db.execute_batch("BEGIN");
+    let mut written = 0;
+    for folder in folders {
+        let _ = db.execute("DELETE FROM meta_values WHERE path = ? AND source LIKE 'auto:%'", [folder]);
+        for (rule, pattern) in &ordered {
+            written += write_rule_values(db, rule, pattern, folder, &mut defs, today);
+        }
+    }
+    let _ = db.execute_batch("COMMIT");
+    written
+}
+
+/// What a rule (its folder and its pattern, saved or being typed) gives the folders the index knows under its
+/// folder: the number of folders that get something, and the first `limit` of them with their (property, text,
+/// accepted) values; a value is not accepted when the property does not exist or the text is not of its type.
+pub fn preview_rule(db: &rusqlite::Connection, root: &str, pattern: &str, limit: usize) -> (usize, Vec<(String, Vec<(String, String, bool)>)>) {
+    let Some(pattern) = Pattern::parse(pattern) else { return (0, vec![]) };
+    let sep = std::path::MAIN_SEPARATOR;
+    let root = key(Path::new(root.trim()));
+    let prefix = format!("{}{sep}", root.trim_end_matches(sep));
+    let folders: Vec<String> = match db.prepare("SELECT path FROM files WHERE is_dir = 1 AND substr(path, 1, ?) = ? ORDER BY path") {
+        Ok(mut st) => st.query_map(params![prefix.chars().count() as i64, prefix], |r| r.get(0)).map(|rows| rows.flatten().collect()).unwrap_or_default(),
+        Err(_) => return (0, vec![]),
+    };
+    let defs = defs_in(db);
+    let today = chrono::Local::now().date_naive();
+    let mut count = 0;
+    let mut shown = Vec::new();
+    for folder in folders {
+        let values = pattern.assign(&root, &folder, sep);
+        if values.is_empty() {
+            continue;
+        }
+        count += 1;
+        if shown.len() < limit {
+            let checked = values
+                .into_iter()
+                .map(|(name, text)| {
+                    let ok = defs.iter().find(|d| d.name.to_lowercase() == name.to_lowercase()).is_some_and(|d| parse_input(&mut d.clone(), &text, today).is_some());
+                    (name, text, ok)
+                })
+                .collect();
+            let relative = folder.strip_prefix(&prefix).unwrap_or(&folder).to_owned();
+            shown.push((relative, checked));
+        }
+    }
+    (count, shown)
+}
+
+impl TagStore {
+    /// The definitions, in their order
+    pub fn meta_defs(&self) -> Vec<MetaDef> {
+        defs_in(&self.db)
     }
 
     pub fn meta_def(&self, id: i64) -> Option<MetaDef> {
@@ -47,14 +188,116 @@ impl TagStore {
         if name.is_empty() || self.meta_defs().iter().any(|d| d.id != def.id && d.name.to_lowercase() == name.to_lowercase()) {
             return false;
         }
-        let done = self.db.execute("UPDATE meta_defs SET name = ?, description = ?, config = ? WHERE id = ?", params![name, def.description, def.config.to_json(), def.id]).is_ok();
+        let done = self.db.execute("UPDATE meta_defs SET name = ?, description = ? WHERE id = ?", params![name, def.description, def.id]).is_ok();
+        save_config(&self.db, def.id, &def.config);
         self.changed();
         done
     }
 
-    /// Deletes a property and, with it, all its values
+    // the shared lists
+
+    /// The shared lists: id, name and the names of the properties that use each
+    pub fn meta_lists(&self) -> Vec<(i64, String, Vec<String>)> {
+        let defs = self.meta_defs();
+        let mut lists: Vec<(i64, String, Vec<String>)> =
+            lists_in(&self.db).into_iter().map(|(id, (name, _))| (id, name.clone(), defs.iter().filter(|d| d.config.list == Some(id)).map(|d| d.name.clone()).collect())).collect();
+        lists.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+        lists
+    }
+
+    /// Makes a shared list named `name` of the options of a list property, which then uses it. None when the name is
+    /// empty or taken, or the property is not a list.
+    pub fn share_list(&mut self, def: i64, name: &str) -> Option<i64> {
+        let mut d = self.meta_def(def).filter(|d| d.ty == MetaType::Choice)?;
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        self.db.execute("INSERT INTO meta_lists (name) VALUES (?)", [name]).ok()?;
+        let list = self.db.last_insert_rowid();
+        d.config.list = Some(list);
+        save_config(&self.db, d.id, &d.config);
+        self.changed();
+        Some(list)
+    }
+
+    /// A list property takes the options of a shared list: its values are kept by their labels (a label the list does
+    /// not have joins it)
+    pub fn use_list(&mut self, def: i64, list: i64) -> bool {
+        let Some(d) = self.meta_def(def).filter(|d| d.ty == MetaType::Choice) else { return false };
+        let Some((_, shared)) = lists_in(&self.db).remove(&list) else { return false };
+        let mut target = d.config.clone();
+        target.list = Some(list);
+        target.mode = shared.mode;
+        target.options = shared.options;
+        target.next_id = shared.next_id;
+        // the ids of the values of the property, by their labels, in the list
+        let mut map: HashMap<i64, i64> = HashMap::new();
+        for option in &d.config.options {
+            if let Some(id) = target.add_option(&option.label) {
+                map.insert(option.id, id);
+                if let Some(o) = target.options.iter_mut().find(|o| o.id == id).filter(|o| o.color.is_empty()) {
+                    o.color = option.color.clone();
+                }
+            }
+        }
+        let multiple = d.config.multiple;
+        let _ = self.db.execute_batch("BEGIN");
+        for (path, ids) in self.choice_rows(def) {
+            let moved: Vec<i64> = ids.iter().filter_map(|i| map.get(i).copied()).collect();
+            let text = encode_ids(&moved, multiple);
+            let _ = self.db.execute("UPDATE meta_values SET value = ? WHERE path = ? AND def_id = ?", params![text, path, def]);
+        }
+        save_config(&self.db, def, &target);
+        let _ = self.db.execute_batch("COMMIT");
+        self.changed();
+        true
+    }
+
+    /// A property leaves its shared list and keeps a copy of its options (the values stay as they are); a list that no
+    /// property uses any more is deleted
+    pub fn leave_list(&mut self, def: i64) {
+        let Some(mut d) = self.meta_def(def) else { return };
+        if let Some(list) = d.config.list.take() {
+            save_config(&self.db, def, &d.config);
+            self.delete_list(list);
+            self.changed();
+        }
+    }
+
+    /// Renames a shared list; false when the name is empty or taken
+    pub fn rename_list(&mut self, list: i64, name: &str) -> bool {
+        let name = name.trim();
+        let done = !name.is_empty() && self.db.execute("UPDATE meta_lists SET name = ? WHERE id = ?", params![name, list]).is_ok_and(|n| n > 0);
+        self.changed();
+        done
+    }
+
+    /// Deletes a shared list that no property uses; false otherwise
+    pub fn delete_list(&mut self, list: i64) -> bool {
+        if self.meta_defs().iter().any(|d| d.config.list == Some(list)) {
+            return false;
+        }
+        let done = self.db.execute("DELETE FROM meta_lists WHERE id = ?", [list]).is_ok_and(|n| n > 0);
+        self.changed();
+        done
+    }
+
+    /// The properties that share the options of `def`: itself, and the others of its list
+    fn list_members(&self, def: i64) -> Vec<MetaDef> {
+        let defs = self.meta_defs();
+        let list = defs.iter().find(|d| d.id == def).and_then(|d| d.config.list);
+        defs.into_iter().filter(|d| d.id == def || (list.is_some() && d.config.list == list)).collect()
+    }
+
+    /// Deletes a property and, with it, all its values (and its shared list when it was the last one to use it)
     pub fn delete_meta(&mut self, id: i64) {
+        let list = self.meta_def(id).and_then(|d| d.config.list);
         let _ = self.db.execute("DELETE FROM meta_defs WHERE id = ?", params![id]);
+        // its shared list goes when no other property uses it
+        if let Some(list) = list {
+            self.delete_list(list);
+        }
         self.changed();
     }
 
@@ -141,9 +384,9 @@ impl TagStore {
         self.update_meta(&d).then_some(id)
     }
 
-    /// The values that hold an option: how many items would lose it
+    /// The values that hold an option: how many items would lose it (in every property of a shared list)
     pub fn choice_usage(&self, def: i64, option: i64) -> usize {
-        self.choice_rows(def).iter().filter(|(_, ids)| ids.contains(&option)).count()
+        self.list_members(def).iter().map(|d| self.choice_rows(d.id).iter().filter(|(_, ids)| ids.contains(&option)).count()).sum()
     }
 
     fn choice_rows(&self, def: i64) -> Vec<(String, Vec<i64>)> {
@@ -165,6 +408,16 @@ impl TagStore {
 
     fn replace_choice_option(&mut self, def: i64, from: i64, into: Option<i64>) {
         let Some(mut d) = self.meta_def(def).filter(|d| d.ty == MetaType::Choice) else { return };
+        // on a shared list the option leaves every property of the list
+        for member in self.list_members(def) {
+            self.replace_in_values(&member, from, into);
+        }
+        d.config.remove_option(from);
+        self.update_meta(&d);
+    }
+
+    fn replace_in_values(&mut self, d: &MetaDef, from: i64, into: Option<i64>) {
+        let def = d.id;
         let multiple = d.config.multiple;
         let mut touched = vec![];
         for (path, mut ids) in self.choice_rows(def) {
@@ -186,8 +439,6 @@ impl TagStore {
                 let _ = self.db.execute("UPDATE meta_values SET value = ? WHERE path = ? AND def_id = ?", params![text, path, def]);
             }
         }
-        d.config.remove_option(from);
-        self.update_meta(&d);
         // the notes say the labels that are left
         for path in touched {
             self.write_front_matter(Path::new(&path), def);
@@ -216,7 +467,7 @@ impl Rule {
 
 impl TagStore {
     /// The rules, the most precise first: more fixed names in the pattern, then a deeper root, then the older
-    fn by_precision(rules: &[Rule]) -> Vec<&Rule> {
+    pub(crate) fn by_precision(rules: &[Rule]) -> Vec<&Rule> {
         let mut order: Vec<&Rule> = rules.iter().collect();
         order.sort_by_key(|r| (std::cmp::Reverse(Pattern::parse(&r.pattern).map_or(0, |p| p.specificity())), std::cmp::Reverse(r.root.len()), r.id));
         order
@@ -229,11 +480,7 @@ impl TagStore {
     }
 
     pub fn meta_rules(&self) -> Vec<Rule> {
-        let Ok(mut statement) = self.db.prepare("SELECT id, root, pattern, enabled, name FROM meta_rules ORDER BY id") else { return vec![] };
-        statement
-            .query_map([], |r| Ok(Rule { id: r.get(0)?, root: r.get(1)?, pattern: r.get(2)?, enabled: r.get::<_, i64>(3)? != 0, name: r.get(4)? }))
-            .map(|rows| rows.flatten().collect())
-            .unwrap_or_default()
+        rules_in(&self.db)
     }
 
     /// Adds a rule; None if the pattern names nothing
@@ -272,7 +519,6 @@ impl TagStore {
         }
         // the most precise rule writes first (OR IGNORE below leaves the folder to it)
         for rule in Self::by_precision(&rules) {
-            let source = format!("auto:{}", rule.id);
             let Some(pattern) = Pattern::parse(&rule.pattern).filter(|_| rule.enabled) else { continue };
             for name in pattern.names() {
                 if !defs.iter().any(|d| d.name.to_lowercase() == name.to_lowercase()) && !unknown.iter().any(|u: &String| u.to_lowercase() == name.to_lowercase()) {
@@ -285,16 +531,7 @@ impl TagStore {
                 Err(_) => continue,
             };
             for folder in folders {
-                for (name, text) in pattern.assign(&rule.root, &folder, sep) {
-                    let Some(def) = defs.iter_mut().find(|d| d.name.to_lowercase() == name.to_lowercase()) else { continue };
-                    let before = def.config.clone();
-                    let Some(value) = parse_input(def, &text, today) else { continue };
-                    if def.config != before {
-                        let _ = self.db.execute("UPDATE meta_defs SET config = ? WHERE id = ?", params![def.config.to_json(), def.id]);
-                    }
-                    // OR IGNORE: a value that is already there (typed, or from another rule) stays
-                    written += self.db.execute("INSERT OR IGNORE INTO meta_values (path, def_id, value, source) VALUES (?, ?, ?, ?)", params![folder, def.id, value, source]).unwrap_or(0);
-                }
+                written += write_rule_values(&self.db, rule, &pattern, &folder, &mut defs, today);
             }
         }
         let _ = self.db.execute_batch("COMMIT");
@@ -435,6 +672,76 @@ mod tests {
         assert_eq!(s.meta_value(&np("/data/Beta"), project).as_deref(), Some("1"));
         s.delete_meta_rule(rule);
         assert!(s.meta_rules().is_empty());
+    }
+
+    #[test]
+    fn two_properties_share_a_list_of_options() {
+        let mut s = store();
+        let owner = s.create_meta("Responsable", MetaType::Choice).unwrap();
+        let checker = s.create_meta("Validé par", MetaType::Choice).unwrap();
+        let marie = s.add_choice_option(owner, "Marie").unwrap();
+        let paul_own = s.add_choice_option(checker, "Paul").unwrap();
+        let marie_own = s.add_choice_option(checker, "marie").unwrap();
+        s.set_meta_value(&np("/d/a"), owner, Some(&marie.to_string()));
+        s.set_meta_value(&np("/d/b"), checker, Some(&format!("{paul_own}")));
+        s.set_meta_value(&np("/d/c"), checker, Some(&format!("{marie_own}")));
+
+        let list = s.share_list(owner, "Personnes").unwrap();
+        assert_eq!(s.share_list(checker, "Personnes"), None, "name taken");
+        assert!(s.use_list(checker, list));
+        // the values of « Validé par » keep their labels, in the ids of the list
+        let label = |s: &TagStore, p: &str, def: i64| s.meta_value(&np(p), def).and_then(|v| decode_ids(&v).first().copied()).and_then(|id| s.meta_def(def).unwrap().config.label_of(id).map(str::to_owned));
+        assert_eq!(label(&s, "/d/b", checker).as_deref(), Some("Paul"));
+        assert_eq!(label(&s, "/d/c", checker).as_deref(), Some("Marie"), "the same label, case ignored, is the same option");
+        assert_eq!(s.meta_value(&np("/d/c"), checker), s.meta_value(&np("/d/a"), owner));
+        // an option added to one is in the other; renamed in one, renamed in both
+        let lea = s.add_choice_option(checker, "Léa").unwrap();
+        assert_eq!(s.meta_def(owner).unwrap().config.label_of(lea), Some("Léa"));
+        let mut d = s.meta_def(owner).unwrap();
+        assert!(d.config.rename_option(marie, "Marie D."));
+        s.update_meta(&d);
+        assert_eq!(label(&s, "/d/c", checker).as_deref(), Some("Marie D."));
+        assert_eq!(s.meta_lists(), vec![(list, "Personnes".to_owned(), vec!["Responsable".to_owned(), "Validé par".to_owned()])]);
+        // removed from one, it leaves the values of both
+        assert_eq!(s.choice_usage(owner, marie), 2);
+        s.remove_choice_option(owner, marie);
+        assert_eq!(s.meta_value(&np("/d/a"), owner), None);
+        assert_eq!(s.meta_value(&np("/d/c"), checker), None);
+        // leaving keeps a copy; a list in use is not deleted
+        assert!(!s.delete_list(list));
+        s.leave_list(checker);
+        assert_eq!(s.meta_def(checker).unwrap().config.label_of(lea), Some("Léa"));
+        s.add_choice_option(checker, "Zoé");
+        assert_eq!(s.meta_def(owner).unwrap().config.find("Zoé"), None, "no longer shared");
+        assert!(s.rename_list(list, "Équipe"));
+        s.leave_list(owner);
+        assert!(s.meta_lists().is_empty(), "the last property that leaves it deletes it");
+    }
+
+    #[test]
+    fn a_rule_is_previewed_and_applied_to_the_folders_of_a_visit() {
+        let mut s = store();
+        let client = s.create_meta("Client", MetaType::Text).unwrap();
+        let num = s.create_meta("Num", MetaType::Number).unwrap();
+        for path in ["/d/Acme", "/d/Acme/P-12", "/d/Acme/P-x", "/d/Acme/Notes", "/d/Zed"] {
+            s.db.execute("INSERT INTO files (path, is_dir) VALUES (?, 1)", params![native(path)]).unwrap();
+        }
+        s.add_meta_rule(&np("/d"), "{Client}/P-{Num}").unwrap();
+        let (count, shown) = preview_rule(&s.db, &native("/d"), "{Client}/P-{Num}", 10);
+        assert_eq!(count, 4, "Acme, Zed, P-12 and P-x");
+        let px = shown.iter().find(|(f, _)| f.ends_with("P-x")).unwrap();
+        assert_eq!(px.1, vec![("Num".to_owned(), "x".to_owned(), false)], "not a number: shown, not accepted");
+        assert_eq!(preview_rule(&s.db, &native("/d"), "{Inconnu}", 10).1[0].1[0].2, false, "a property that does not exist");
+        assert_eq!(preview_rule(&s.db, &native("/d"), "sans nom", 10), (0, vec![]));
+        // a visit of /d/Acme: the folder and its sub-folders, not the others
+        let folders: Vec<String> = ["/d/Acme", "/d/Acme/P-12", "/d/Acme/P-x", "/d/Acme/Notes"].iter().map(|p| native(p)).collect();
+        assert_eq!(apply_rules_to(&s.db, &folders), 2);
+        assert!(s.meta_value(&np("/d/Acme"), client).is_some());
+        assert_eq!(s.meta_value(&np("/d/Acme/P-12"), num).as_deref(), Some("12"));
+        assert_eq!(s.meta_value(&np("/d/Zed"), client), None, "not visited");
+        s.set_meta_value(&np("/d/Acme"), client, Some("Tapé"));
+        apply_rules_to(&s.db, &folders);
+        assert_eq!(s.meta_value(&np("/d/Acme"), client).as_deref(), Some("Tapé"), "a typed value stays");
     }
 
     #[test]

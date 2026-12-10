@@ -166,6 +166,7 @@ pub static ACTIONS: &[Action] = &[
         }
     } },
     Action { label: "Réglages…", icon: "gear", shortcut: cmd(Key::Comma), enabled: always, run: |_, ctx| crate::app::settings::request_open(ctx) },
+    Action { label: "Vérifier la base (fichiers déplacés ou disparus)", icon: "search", shortcut: None, enabled: |a| a.tags.is_some(), run: |app, _| app.check_base() },
     Action { label: "Dossiers ignorés par l'indexation…", icon: "gear", shortcut: None, enabled: always, run: |app, _| app.index_ignore_edit = Some(String::new()) },
     Action { label: "Copier le chemin", icon: "copy", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::C)), enabled: has_selection, run: |app, ctx| {
         let text = app.selected_paths().iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>().join("\n");
