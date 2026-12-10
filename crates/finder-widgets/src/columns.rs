@@ -186,8 +186,8 @@ pub struct ColumnsState {
     pub hidden: Vec<String>,
     /// every column the view can show, hidden or not, as (key, title): given by the view at each frame
     pub catalog: Vec<(String, String)>,
-    /// the popup of the settings is open
-    settings_open: bool,
+    /// the popup of the settings is open, where the header was right-clicked
+    settings_at: Option<Pos2>,
     /// the column being moved in the popup of the settings
     settings_drag: Option<String>,
 }
@@ -209,7 +209,7 @@ impl ColumnsState {
             icon_clicked: None,
             hidden: vec![],
             catalog: vec![],
-            settings_open: false,
+            settings_at: None,
             settings_drag: None,
         }
     }
@@ -296,7 +296,7 @@ pub struct HeaderOptions {
     pub grow_left: bool,
     /// the cells of the header are filled with the tint of the bars (the one of the inactive tabs)
     pub tinted: bool,
-    /// the settings icon at the right of the header (needs the view to give its catalog of columns)
+    /// a right click on the header opens the settings of the columns (needs the view to give its catalog of columns)
     pub settings: bool,
 }
 
@@ -720,11 +720,11 @@ pub fn zoned_header(
     settings_menu(ui, id, rect, state, opts);
 }
 
-/// The menu of a title: pin the column at the left or at the right, or unpin it; with a catalog of columns, hide
-/// this one and show or hide each of the others (the name always stays)
+/// The menu of a title: pin the column at the left or at the right, or unpin it. A header with a catalog of
+/// columns has the settings of the columns on its right click instead (`settings_menu`), which pin too
 fn pin_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, opts: HeaderOptions, hits: &[(String, Rect, bool)]) {
-    let columns = opts.settings && !state.catalog.is_empty();
-    if !opts.pinnable && !columns {
+    if !opts.pinnable || (opts.settings && !state.catalog.is_empty()) {
+        state.menu = None;
         return;
     }
     let right_click = ui.input(|i| i.pointer.secondary_clicked());
@@ -748,47 +748,19 @@ fn pin_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, opts: HeaderOpt
                     state.pinned_left.retain(|k| *k != key);
                     state.pinned_right.retain(|k| *k != key);
                 };
-                if opts.pinnable {
-                    if ui.button("Épingler à gauche").clicked() {
-                        unpin(state);
-                        state.pinned_left.push(key.clone());
-                        close = true;
-                    }
-                    if ui.button("Épingler à droite").clicked() {
-                        unpin(state);
-                        state.pinned_right.push(key.clone());
-                        close = true;
-                    }
-                    if ui.add_enabled(pinned, egui::Button::new("Détacher")).clicked() {
-                        unpin(state);
-                        close = true;
-                    }
+                if ui.button("Épingler à gauche").clicked() {
+                    unpin(state);
+                    state.pinned_left.push(key.clone());
+                    close = true;
                 }
-                if columns {
-                    if opts.pinnable {
-                        ui.separator();
-                    }
-                    if ui.add_enabled(key != "name", egui::Button::new("Masquer cette colonne")).clicked() {
-                        if !state.hidden.contains(&key) {
-                            state.hidden.push(key.clone());
-                        }
-                        close = true;
-                    }
-                    ui.separator();
-                    ui.label(egui::RichText::new("Colonnes").small().strong().weak());
-                    let keys: Vec<String> = state.catalog.iter().map(|(k, _)| k.clone()).collect();
-                    for k in state.ordered(&keys) {
-                        let title = state.catalog.iter().find(|(c, _)| *c == k).map(|(_, t)| t.clone()).unwrap_or_else(|| k.clone());
-                        let mut shown = !state.hidden.contains(&k);
-                        let check = ui.add_enabled(k != "name", egui::Checkbox::new(&mut shown, title));
-                        if check.changed() {
-                            if shown {
-                                state.hidden.retain(|h| *h != k);
-                            } else if !state.hidden.contains(&k) {
-                                state.hidden.push(k.clone());
-                            }
-                        }
-                    }
+                if ui.button("Épingler à droite").clicked() {
+                    unpin(state);
+                    state.pinned_right.push(key.clone());
+                    close = true;
+                }
+                if ui.add_enabled(pinned, egui::Button::new("Détacher")).clicked() {
+                    unpin(state);
+                    close = true;
                 }
             });
         });
@@ -827,7 +799,6 @@ pub fn hscroll_bar(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, zones: &
     painter.rect_filled(thumb, 3.0, color);
 }
 
-const ICON_SLIDERS: &[u8] = include_bytes!("../../../assets/icons/sliders.svg");
 const ICON_PIN: &[u8] = include_bytes!("../../../assets/icons/pin.svg");
 const ICON_EYE: &[u8] = include_bytes!("../../../assets/icons/eye.svg");
 const ICON_EYE_OFF: &[u8] = include_bytes!("../../../assets/icons/eye-off.svg");
@@ -836,31 +807,24 @@ fn paint_svg(ui: &egui::Ui, uri: &'static str, bytes: &'static [u8], rect: Rect,
     egui::Image::from_bytes(uri, bytes).tint(color).fit_to_exact_size(rect.size()).paint_at(ui, rect);
 }
 
-/// The settings of the columns: an icon at the right end of the header, seen while the mouse is over
-/// the header, which opens a popup to order the columns by drag and drop (the grip), to hide them
-/// (the eye) and to pin them (the pin: at the left, at the right, or not pinned)
+/// The settings of the columns: a right click on the header opens, where it was clicked, a popup to
+/// order the columns by drag and drop (the grip), to hide them (the eye) and to pin them (the pin: at
+/// the left, at the right, or not pinned)
 fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsState, opts: HeaderOptions) {
     if !opts.settings || state.catalog.is_empty() {
+        state.settings_at = None;
         return;
     }
-    let was_open = state.settings_open;
-    let hovered = ui.rect_contains_pointer(header);
-    let slot = Rect::from_min_size(pos2(header.right() - 26.0, header.center().y - 11.0), vec2(22.0, 22.0));
-    let gear = ui.interact(slot, id.with("settings-icon"), Sense::click());
-    if hovered || was_open || gear.hovered() {
-        let visuals = ui.visuals();
-        let fill = if was_open || gear.hovered() { visuals.widgets.hovered.bg_fill } else { visuals.widgets.inactive.weak_bg_fill };
-        ui.painter().rect_filled(slot, finder_style::style::fit_radius(ui.visuals(), 5.0), fill);
-        let ink = visuals.text_color();
-        paint_svg(ui, "bytes://finder-columns-sliders.svg", ICON_SLIDERS, Rect::from_center_size(slot.center(), vec2(14.0, 14.0)), ink);
+    let right_click = ui.input(|i| i.pointer.secondary_clicked());
+    let mut opened = false;
+    if right_click {
+        if let Some(p) = ui.input(|i| i.pointer.interact_pos()).filter(|p| header.contains(*p) && ui.clip_rect().contains(*p)) {
+            state.settings_at = Some(p);
+            state.settings_drag = None;
+            opened = true;
+        }
     }
-    gear.clone().on_hover_text("Affichage des colonnes");
-    if gear.clicked() {
-        state.settings_open = !was_open;
-    }
-    if !was_open {
-        return;
-    }
+    let Some(at) = state.settings_at else { return };
     let keys: Vec<String> = state.catalog.iter().map(|(k, _)| k.clone()).collect();
     let mut order = state.ordered(&keys);
     let title_of = |key: &str| state.catalog.iter().find(|(k, _)| k == key).map(|(_, t)| t.clone()).unwrap_or_else(|| key.to_owned());
@@ -869,8 +833,8 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
     let mut rows: Vec<Rect> = vec![];
     let area = egui::Area::new(id.with("settings-popup"))
         .order(egui::Order::Foreground)
-        .pivot(egui::Align2::RIGHT_TOP)
-        .fixed_pos(slot.right_bottom() + vec2(0.0, 4.0))
+        .fixed_pos(at)
+        .constrain(true)
         .show(ui.ctx(), |ui| {
             finder_style::popup_style::menu_frame(ui).show(ui, |ui| {
                 ui.set_width(width);
@@ -979,8 +943,8 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
         }
     }
     let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
-    if escape || (!gear.clicked() && state.settings_drag.is_none() && area.response.clicked_elsewhere()) {
-        state.settings_open = false;
+    if escape || (!opened && state.settings_drag.is_none() && area.response.clicked_elsewhere()) {
+        state.settings_at = None;
     }
 }
 

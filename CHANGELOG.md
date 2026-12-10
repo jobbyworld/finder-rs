@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **File lists and trees: the settings of the columns on a right click.** The sliders button at the right end of the header is gone; a right click anywhere on the header opens the same popup (order by the grip, hide by the eye, pin by the pin) where it was clicked. It takes the place of the small menu of a title (pin, hide, the column checkboxes) in the views that have a catalog of columns; the grids and tables without one keep the pin menu.
+
 - **`.vues`: one menu *Champs* for every view.** The title and the fields shown of a card, an event or a bar are set in *Champs* only (the title above the switches of the fields, as the columns of a table). The menu of the settings of a view keeps what is its own: the columns of a kanban (what makes them, the ones shown, their limits, the empty ones, the thumbnails), the dates, color and mode of a calendar or a gantt. The kanban no longer had its title twice, its fields three times and its columns twice.
 
 - **Lists and tables: no empty band under the last row.** The file lists and the tables (`finder_widgets::grid`, `finder_widgets::table`) sized their rows with the spacing of the page while drawing them touching: the content was taller by one spacing a row, an empty band at the end of a long list that no row ever filled, and the rows in view were placed off. The spacing is now taken away before the rows are counted.
