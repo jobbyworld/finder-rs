@@ -206,6 +206,7 @@ pub fn extras<'a>(app: &'a FinderApp, reserved: &[&str]) -> Vec<finder_files::fi
                         if text.is_empty() { Value::None } else { Value::Text((*text).clone()) }
                     })),
                     sort: None,
+                    options: None,
                 };
             }
             finder_files::files::Extra {
@@ -216,6 +217,8 @@ pub fn extras<'a>(app: &'a FinderApp, reserved: &[&str]) -> Vec<finder_files::fi
                 ty: d.ty.data_type(),
                 value: Some(Box::new(move |path| resolved_column_value(&for_value, &app.meta_resolved(&for_value, path)))),
                 sort: None,
+                // the options of a list, in their order: what the filters offer, as in the `.vues`
+                options: (d.ty == MetaType::Choice).then(|| d.config.options.iter().map(|o| o.label.clone()).collect()),
             }
         })
         .collect()

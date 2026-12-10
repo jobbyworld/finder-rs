@@ -692,7 +692,7 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
         v
     };
     let options = GridOptions {
-        header: HeaderOptions { resizable: input.configurable, pinnable: input.configurable, reorderable: input.configurable, filterable: false, drag_out: false, grow_left: false, tinted: false, settings: false },
+        header: HeaderOptions { resizable: input.configurable, pinnable: input.configurable, reorderable: input.configurable, filterable: false, drag_out: false, grow_left: false, tinted: false, settings: false, groups: &[] },
         multi_select: true,
         sortable: input.configurable,
         keep_order: true,

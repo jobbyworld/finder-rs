@@ -132,7 +132,8 @@ impl Filter {
             }
             DataType::Choice => match &self.choices {
                 None => true,
-                Some(set) => value.text().is_some_and(|v| set.contains(v)),
+                // a value made of several (the tags of an item, the options of a list: "a, b") answers for each part
+                Some(set) => value.text().is_some_and(|v| set.contains(v) || v.split(", ").any(|part| set.contains(part))),
             },
             DataType::Number | DataType::Date => {
                 let (min, max) = self.range(ty);
@@ -187,9 +188,25 @@ pub struct ColumnsState {
     /// every column the view can show, hidden or not, as (key, title): given by the view at each frame
     pub catalog: Vec<(String, String)>,
     /// the popup of the settings is open, where the header was right-clicked
-    settings_at: Option<Pos2>,
+    pub(crate) settings_at: Option<Pos2>,
     /// the column being moved in the popup of the settings
     settings_drag: Option<String>,
+    /// the type of every column of the catalog that has a value (it can sort, filter and color), by key
+    pub catalog_types: HashMap<String, DataType>,
+    /// the keys that sort the items after `sort_key`, each with its order (true: ascending)
+    pub then_by: Vec<(String, bool)>,
+    /// the rules that color the rows: the first one that matches gives its color
+    pub colors: Vec<crate::view_bar::ColorRule>,
+    /// how the rows are grouped: a key of `HeaderOptions::groups`, empty for no groups
+    pub group: String,
+    /// the bar of the view (Lignes, Champs, Filtre, Tri, Couleur) is shown, whether something applies or not
+    pub bar: bool,
+    /// the filters of the bar: *Où [colonne] [opérateur] [valeur]*, each switched on or off, pinned or not
+    pub quick: Vec<crate::view_bar::QuickFilter>,
+    /// the menu of the bar that is open, and where
+    pub(crate) bar_popup: Option<(crate::view_bar::BarMenu, Pos2)>,
+    /// the menu of the bar was asked for since the last frame (it opens at this one)
+    pub(crate) bar_popup_new: bool,
 }
 
 impl ColumnsState {
@@ -211,6 +228,14 @@ impl ColumnsState {
             catalog: vec![],
             settings_at: None,
             settings_drag: None,
+            catalog_types: HashMap::new(),
+            then_by: vec![],
+            colors: vec![],
+            group: String::new(),
+            bar: false,
+            quick: vec![],
+            bar_popup: None,
+            bar_popup_new: false,
         }
     }
 
@@ -298,6 +323,8 @@ pub struct HeaderOptions {
     pub tinted: bool,
     /// a right click on the header opens the settings of the columns (needs the view to give its catalog of columns)
     pub settings: bool,
+    /// the ways the view can group its rows, as (key, title); empty: the bar has no menu *Lignes*
+    pub groups: &'static [(&'static str, &'static str)],
 }
 
 /// The size of the icon at the left of a title
@@ -457,7 +484,7 @@ pub fn header(
                 let first = ui.data_mut(|d| d.get_temp::<bool>(popup_id).is_none());
                 ui.data_mut(|d| d.insert_temp(popup_id, true));
                 let filter = state.filters.entry(cell.key.clone()).or_default();
-                filter_ui(ui, cell.ty, filter, &values, first);
+                filter_ui(ui, &cell.key, cell.ty, filter, &values, first);
             });
             if !popup_open {
                 ui.data_mut(|d| d.remove::<bool>(popup_id));
@@ -524,8 +551,8 @@ pub fn header(
     }
 }
 
-/// The filter of a column, in its popup
-fn filter_ui(ui: &mut egui::Ui, ty: DataType, filter: &mut Filter, values: &[String], first: bool) {
+/// The filter of a column, in its popup (and in the menus of the bar of the view)
+pub fn filter_ui(ui: &mut egui::Ui, key: &str, ty: DataType, filter: &mut Filter, values: &[String], first: bool) {
     ui.set_min_width(200.0);
     match ty {
         DataType::Text => {
@@ -547,7 +574,7 @@ fn filter_ui(ui: &mut egui::Ui, ty: DataType, filter: &mut Filter, values: &[Str
                 start: crate::date_input::parse_date(&filter.min, today).filter(|_| !filter.min.trim().is_empty()),
                 end: crate::date_input::parse_date(&filter.max, today).filter(|_| !filter.max.trim().is_empty()),
             };
-            if crate::date_range::date_range_inline(ui, "column-filter", &mut range) {
+            if crate::date_range::date_range_inline(ui, &format!("column-filter-{key}"), &mut range) {
                 filter.min = day(range.start);
                 filter.max = day(range.end);
             }
@@ -831,6 +858,7 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
     let titles: Vec<String> = order.iter().map(|k| title_of(k)).collect();
     let (row_h, width) = (26.0, 260.0);
     let mut rows: Vec<Rect> = vec![];
+    let mut close_all = false;
     let area = egui::Area::new(id.with("settings-popup"))
         .order(egui::Order::Foreground)
         .fixed_pos(at)
@@ -916,6 +944,31 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
                     let galley = ui.painter().layout(titles[index].clone(), egui::FontId::proportional(13.5), color, text_rect.width());
                     ui.painter().with_clip_rect(text_rect).galley(pos2(text_rect.left(), row.center().y - galley.size().y / 2.0), galley, color);
                 }
+                // the menus of the bar of the view, opened where this popup is
+                ui.separator();
+                let mut asked = None;
+                if !opts.groups.is_empty() && ui.button("Grouper par…").clicked() {
+                    asked = Some(crate::view_bar::BarMenu::Lines);
+                }
+                if ui.button("Filtrer…").clicked() {
+                    asked = Some(crate::view_bar::BarMenu::Filter);
+                }
+                if ui.button("Trier par plusieurs colonnes…").clicked() {
+                    asked = Some(crate::view_bar::BarMenu::Sort);
+                }
+                if ui.button("Colorer…").clicked() {
+                    asked = Some(crate::view_bar::BarMenu::Color);
+                }
+                ui.separator();
+                if ui.button(if state.bar { "Masquer la barre de vue" } else { "Afficher la barre de vue" }).clicked() {
+                    state.bar = !state.bar;
+                    close_all = true;
+                }
+                if let Some(menu) = asked {
+                    state.bar_popup = Some((menu, at));
+                    state.bar_popup_new = true;
+                    close_all = true;
+                }
             });
         });
     // the drag: the column follows the row under the mouse
@@ -943,7 +996,7 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
         }
     }
     let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
-    if escape || (!opened && state.settings_drag.is_none() && area.response.clicked_elsewhere()) {
+    if close_all || escape || (!opened && state.settings_drag.is_none() && area.response.clicked_elsewhere()) {
         state.settings_at = None;
     }
 }

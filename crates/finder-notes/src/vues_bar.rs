@@ -21,7 +21,7 @@
 use std::collections::HashMap;
 
 use egui::containers::menu::{MenuButton, SubMenuButton};
-use egui::{pos2, vec2, Color32, RichText, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui};
+use egui::{pos2, vec2, Color32, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui};
 
 use crate::base_config::{self, ConfigState, MenuCombo, ToolbarInput, ToolbarOutput};
 use crate::meta::{MetaDef, MetaType};
@@ -99,31 +99,7 @@ fn drag_handle(ui: &mut Ui) -> egui::Rect {
     rect
 }
 
-/// A switch (the one of the lists of fields and of the chips); `label` is its name for the screen readers
-pub fn toggle(ui: &mut Ui, on: &mut bool) -> egui::Response {
-    toggle_named(ui, on, "")
-}
-
-pub fn toggle_named(ui: &mut Ui, on: &mut bool, label: &str) -> egui::Response {
-    let h = (ui.spacing().interact_size.y * 0.62).round();
-    let (rect, mut resp) = ui.allocate_exact_size(vec2(h * 1.75, h), Sense::click());
-    if resp.clicked() {
-        *on = !*on;
-        resp.mark_changed();
-    }
-    let state = *on;
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, state, label));
-    if ui.is_rect_visible(rect) {
-        let how = ui.ctx().animate_bool_responsive(resp.id, *on);
-        let v = ui.visuals();
-        let fill = if *on { v.selection.bg_fill } else { v.widgets.inactive.bg_fill };
-        let r = rect.height() / 2.0;
-        ui.painter().rect(rect, r, fill, Stroke::new(1.0, if *on { v.selection.bg_fill } else { v.widgets.noninteractive.bg_stroke.color }), StrokeKind::Inside);
-        let x = egui::lerp((rect.left() + r)..=(rect.right() - r), how);
-        ui.painter().circle_filled(pos2(x, rect.center().y), r - 2.0, if *on || v.dark_mode { Color32::WHITE } else { Color32::from_gray(250) });
-    }
-    resp
-}
+pub use finder_widgets::menu_list::{toggle, toggle_named};
 
 /// A button of the bar that opens a menu; `active`: the button says that something applies (filters, sort...)
 fn bar_menu(ui: &mut Ui, icon: Option<(&'static [u8], &str)>, title: &str, active: bool, content: impl FnOnce(&mut Ui)) {

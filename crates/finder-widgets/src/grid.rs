@@ -130,7 +130,7 @@ pub struct GridOptions {
 impl Default for GridOptions {
     fn default() -> Self {
         GridOptions {
-            header: HeaderOptions { resizable: true, pinnable: true, reorderable: true, filterable: true, drag_out: false, grow_left: false, tinted: false, settings: false },
+            header: HeaderOptions { resizable: true, pinnable: true, reorderable: true, filterable: true, drag_out: false, grow_left: false, tinted: false, settings: false, groups: &[] },
             multi_select: true,
             striped: true,
             tree: false,

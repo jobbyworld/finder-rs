@@ -16,6 +16,7 @@ use egui_ltreeview::{Action, NodeBuilder, TreeViewBuilder, TreeViewState};
 
 use finder_widgets::columns::{self, hscroll_bar, hscroll_wheel, Cell, ColumnsState, DataType, Filter, HeaderOptions, Value, Zones};
 use finder_widgets::columns::natural_cmp;
+use finder_widgets::view_bar;
 use crate::watcher::{entry, expand, lock, Core, Entry};
 pub use finder_style::grid_style::{list_icon_size, list_row_height, name_size, reset_style_tokens, tree_icon_size, update_list_icon_size, update_name_size, update_tree_icon_size};
 pub use finder_widgets::view_input::{dots_width, lock_arrows, paint_dots, read_keys, selection_colors, Keys};
@@ -232,6 +233,9 @@ pub struct Extra<'a> {
     /// the key of the sort of a row when it is not its value (the tags: their order in the tree, while the
     /// filter reads their names)
     pub sort: Option<Box<dyn Fn(&Path) -> Value + 'a>>,
+    /// the values a column of choices can take, in their order (the options of a property): the filters offer them,
+    /// rather than the values found in the folder
+    pub options: Option<Vec<String>>,
 }
 
 impl Hooks<'_> {
@@ -367,8 +371,12 @@ pub fn value_of(e: &Entry, column: Column, hooks: &Hooks<'_>, values: &mut Value
 /// What the user chose: which items stay, and in which order
 pub struct Rules {
     pub filters: Vec<(Column, DataType, Filter)>,
+    /// the filters of the bar of the view that apply
+    pub quick: Vec<(Column, DataType, view_bar::Condition)>,
     pub sort: Column,
     pub ascending: bool,
+    /// the keys that sort after `sort`, each with its order
+    pub then: Vec<(Column, bool)>,
     pub dirs_first: bool,
 }
 
@@ -386,7 +394,22 @@ impl Rules {
         let sort = Column::of_key(&state.sort_key, hooks)
             .filter(|c| c.has_value(hooks))
             .unwrap_or(Column::Sort(SortBy::Name));
-        Rules { filters, sort, ascending: state.ascending, dirs_first }
+        let then = state
+            .then_by
+            .iter()
+            .filter_map(|(key, ascending)| Some((Column::of_key(key, hooks).filter(|c| c.has_value(hooks))?, *ascending)))
+            .filter(|(c, _)| *c != sort)
+            .collect();
+        let quick = state
+            .quick
+            .iter()
+            .filter(|q| q.applies())
+            .filter_map(|q| {
+                let column = Column::of_key(&q.cond.key, hooks).filter(|c| c.has_value(hooks))?;
+                Some((column, column.data_type(hooks), q.cond.clone()))
+            })
+            .collect();
+        Rules { filters, quick, sort, ascending: state.ascending, then, dirs_first }
     }
 }
 
@@ -419,27 +442,42 @@ pub fn arrange<T>(
         .filter(|item| {
             let e = entry(item);
             (e.is_dir && !filter_dirs)
-                || rules.filters.iter().all(|(column, ty, filter)| filter.matches(*ty, &value_of(e, *column, hooks, values)))
+                || (rules.filters.iter().all(|(column, ty, filter)| filter.matches(*ty, &value_of(e, *column, hooks, values)))
+                    && rules.quick.iter().all(|(column, ty, cond)| cond.matches(*ty, &value_of(e, *column, hooks, values))))
         })
         .collect();
     if !sorted {
         return items;
     }
     let keys: Vec<Value> = items.iter().map(|item| sort_value_of(entry(item), rules.sort, hooks, values)).collect();
+    // the next keys: read only for the items that the first one leaves equal would be enough, but they are cached
+    let then: Vec<Vec<Value>> =
+        rules.then.iter().map(|(column, _)| items.iter().map(|item| sort_value_of(entry(item), *column, hooks, values)).collect()).collect();
     let mut order: Vec<usize> = (0..items.len()).collect();
+    let directed = |o: std::cmp::Ordering, ascending: bool| if ascending { o } else { o.reverse() };
     order.sort_by(|&a, &b| {
-        let by = keys[a].compare(&keys[b]).then_with(|| natural_cmp(&entry(&items[a]).name, &entry(&items[b]).name));
-        if rules.ascending {
-            by
-        } else {
-            by.reverse()
+        let mut by = directed(keys[a].compare(&keys[b]), rules.ascending);
+        for (k, (_, ascending)) in then.iter().zip(&rules.then) {
+            by = by.then_with(|| directed(k[a].compare(&k[b]), *ascending));
         }
+        by.then_with(|| directed(natural_cmp(&entry(&items[a]).name, &entry(&items[b]).name), rules.ascending))
     });
     if rules.dirs_first {
         order.sort_by_key(|&i| !entry(&items[i]).is_dir); // stable: the order above is kept inside each group
     }
     let mut slots: Vec<Option<T>> = items.into_iter().map(Some).collect();
     order.into_iter().filter_map(|i| slots[i].take()).collect()
+}
+
+/// The color the rules of the bar give to an item, if one applies
+pub fn row_color(e: &Entry, state: &ColumnsState, hooks: &Hooks<'_>, values: &mut Values) -> Option<Color32> {
+    if state.colors.is_empty() {
+        return None;
+    }
+    view_bar::color_of(state, &mut |key| match Column::of_key(key, hooks) {
+        Some(column) => value_of(e, column, hooks, values),
+        None => Value::None,
+    })
 }
 
 /// The distinct values of a column of choices, for its filter
@@ -450,6 +488,11 @@ pub fn distinct_values<'a>(
     values: &mut Values,
 ) -> Vec<String> {
     let Some(column) = Column::of_key(key, hooks) else { return vec![] };
+    if let Column::Extra(i) = column {
+        if let Some(options) = &hooks.extras[i].options {
+            return options.clone();
+        }
+    }
     // a value that some folder has comes first (the folders of the Type column), then the others
     let mut found: HashMap<String, bool> = HashMap::new();
     for e in entries {
@@ -660,6 +703,15 @@ impl FolderView {
         }
     }
 
+    /// How the items are grouped: the groups of the icon view, else the ones chosen in the bar of the list
+    pub fn effective_group(&self) -> crate::kinds::GroupBy {
+        if self.group_by != crate::kinds::GroupBy::None {
+            self.group_by
+        } else {
+            crate::kinds::GroupBy::from_key(&self.columns.group)
+        }
+    }
+
     /// The items of the folder as the view shows them: filtered and sorted
     pub fn entries(&mut self, ctx: &egui::Context, hooks: &Hooks<'_>) -> Vec<Entry> {
         let all = match &self.paths {
@@ -691,8 +743,9 @@ impl FolderView {
         self.values.refresh();
         let visible: Vec<Entry> = all.iter().filter(|e| self.show_hidden || !e.hidden).cloned().collect();
         let entries = arrange(visible, |e| e, &rules, hooks, &mut self.values, true, true);
-        let entries = if !self.kind_filter.is_empty() || self.group_by != crate::kinds::GroupBy::None {
-            crate::kinds::filter_and_group(entries, &self.kind_filter, self.group_by, std::time::SystemTime::now())
+        let group_by = self.effective_group();
+        let entries = if !self.kind_filter.is_empty() || group_by != crate::kinds::GroupBy::None {
+            crate::kinds::filter_and_group(entries, &self.kind_filter, group_by, std::time::SystemTime::now())
         } else {
             entries
         };
@@ -782,6 +835,8 @@ pub enum Shape {
         headers: [String; 4],
         date_format: String,
         row_height: f32,
+        /// the groups of the rows, with a title row before each (empty: no groups)
+        groups: Vec<IconGroup>,
     },
     Icons {
         icon: f32,
@@ -792,7 +847,7 @@ pub enum Shape {
     },
 }
 
-/// A group of the icon view: its title, the items it holds (a range of the entries) and where it starts
+/// A group of the icon view or of the list: its title, the items it holds (a range of the entries) and where it starts
 #[derive(Clone, Debug, PartialEq)]
 pub struct IconGroup {
     pub label: String,
@@ -808,6 +863,9 @@ pub struct IconGroup {
 /// The height of the title row of a group
 pub const GROUP_HEADER_H: f32 = 30.0;
 
+/// The groups the bar of a list offers (`HeaderOptions::groups`): the keys of `kinds::GroupBy`
+pub const LIST_GROUPS: &[(&str, &str)] = &[("kind", "Type"), ("modified", "Date de modification")];
+
 #[derive(Clone, Copy)]
 pub struct Vec2Size {
     pub w: f32,
@@ -815,62 +873,66 @@ pub struct Vec2Size {
 }
 
 impl Shape {
+    /// The height of a row, the items in a row and the groups (empty: no groups)
+    fn rows(&self) -> (f32, usize, &[IconGroup]) {
+        match self {
+            Shape::List { row_height, groups, .. } => (*row_height, 1, groups),
+            Shape::Icons { tile, per_row, groups, .. } => (tile.h, *per_row, groups),
+        }
+    }
+
+    /// The groups of the items, with a title row before each
+    pub fn groups_mut(&mut self) -> &mut Vec<IconGroup> {
+        match self {
+            Shape::List { groups, .. } | Shape::Icons { groups, .. } => groups,
+        }
+    }
+
     /// The rectangle of the item i, from the top left of the content
     pub fn item_rect(&self, i: usize, width: f32) -> Rect {
+        let (row_h, per_row, groups) = self.rows();
+        let (top, local) = if groups.is_empty() {
+            (0.0, i)
+        } else {
+            let g = &groups[groups.partition_point(|g| g.start <= i).saturating_sub(1)];
+            (g.top + GROUP_HEADER_H, i - g.start)
+        };
+        let (col, row) = (local % per_row, local / per_row);
         match self {
-            Shape::List { row_height, .. } => {
-                Rect::from_min_size(pos2(0.0, i as f32 * row_height), vec2(width, *row_height))
-            }
-            Shape::Icons { tile, per_row, groups, .. } if !groups.is_empty() => {
-                let g = &groups[groups.partition_point(|g| g.start <= i).saturating_sub(1)];
-                let local = i - g.start;
-                let (col, row) = (local % per_row, local / per_row);
-                Rect::from_min_size(pos2(col as f32 * tile.w, g.top + GROUP_HEADER_H + row as f32 * tile.h), vec2(tile.w, tile.h))
-            }
-            Shape::Icons { tile, per_row, .. } => {
-                let (col, row) = (i % per_row, i / per_row);
-                Rect::from_min_size(pos2(col as f32 * tile.w, row as f32 * tile.h), vec2(tile.w, tile.h))
-            }
+            Shape::List { .. } => Rect::from_min_size(pos2(0.0, top + row as f32 * row_h), vec2(width, row_h)),
+            Shape::Icons { tile, .. } => Rect::from_min_size(pos2(col as f32 * tile.w, top + row as f32 * tile.h), vec2(tile.w, tile.h)),
         }
     }
 
     pub fn content_height(&self, n: usize) -> f32 {
-        match self {
-            Shape::List { row_height, .. } => n as f32 * row_height,
-            Shape::Icons { tile, per_row, groups, .. } if !groups.is_empty() => {
-                let last = &groups[groups.len() - 1];
-                last.top + GROUP_HEADER_H + last.count.div_ceil(*per_row) as f32 * tile.h
-            }
-            Shape::Icons { tile, per_row, .. } => n.div_ceil(*per_row) as f32 * tile.h,
+        let (row_h, per_row, groups) = self.rows();
+        match groups.last() {
+            Some(last) => last.top + GROUP_HEADER_H + last.count.div_ceil(per_row) as f32 * row_h,
+            None => n.div_ceil(per_row) as f32 * row_h,
         }
     }
 
     /// The items that can be seen in this part of the content
     pub fn visible(&self, viewport: Rect, n: usize) -> std::ops::Range<usize> {
-        if let Shape::Icons { tile, per_row, groups, .. } = self {
-            if !groups.is_empty() {
-                // the first and the last item of the groups that the viewport touches, by whole rows
-                let mut range = n..n;
-                for g in groups {
-                    let first_row_top = g.top + GROUP_HEADER_H;
-                    let bottom = first_row_top + g.count.div_ceil(*per_row) as f32 * tile.h;
-                    if bottom < viewport.top() || g.top > viewport.bottom() {
-                        continue;
-                    }
-                    let first = ((viewport.top() - first_row_top) / tile.h).floor().max(0.0) as usize * per_row;
-                    let end = ((((viewport.bottom() - first_row_top) / tile.h).ceil().max(0.0) as usize) * per_row).min(g.count);
-                    if range.start == n {
-                        range.start = g.start + first.min(g.count);
-                    }
-                    range.end = g.start + end.max(first.min(g.count));
+        let (row_h, per_row, groups) = self.rows();
+        if !groups.is_empty() {
+            // the first and the last item of the groups that the viewport touches, by whole rows
+            let mut range = n..n;
+            for g in groups {
+                let first_row_top = g.top + GROUP_HEADER_H;
+                let bottom = first_row_top + g.count.div_ceil(per_row) as f32 * row_h;
+                if bottom < viewport.top() || g.top > viewport.bottom() {
+                    continue;
                 }
-                return range.start.min(n)..range.end.min(n);
+                let first = ((viewport.top() - first_row_top) / row_h).floor().max(0.0) as usize * per_row;
+                let end = ((((viewport.bottom() - first_row_top) / row_h).ceil().max(0.0) as usize) * per_row).min(g.count);
+                if range.start == n {
+                    range.start = g.start + first.min(g.count);
+                }
+                range.end = g.start + end.max(first.min(g.count));
             }
+            return range.start.min(n)..range.end.min(n);
         }
-        let (row_h, per_row) = match self {
-            Shape::List { row_height, .. } => (*row_height, 1),
-            Shape::Icons { tile, per_row, .. } => (tile.h, *per_row),
-        };
         let first = (viewport.top() / row_h).floor().max(0.0) as usize * per_row;
         let last = ((viewport.bottom() / row_h).ceil().max(0.0) as usize + 1) * per_row;
         first.min(n)..last.min(n)
@@ -899,6 +961,10 @@ pub fn set_catalog(state: &mut ColumnsState, wanted: &[Column], headers: &[Strin
             };
             (c.key(hooks), title)
         })
+        .collect();
+    // the name always sorts and filters, even where it is not in the catalog (the tree)
+    state.catalog_types = std::iter::once(("name".to_owned(), DataType::Text))
+        .chain(wanted.iter().filter(|c| c.has_value(hooks)).map(|c| (c.key(hooks), c.data_type(hooks))))
         .collect();
 }
 
@@ -957,15 +1023,18 @@ pub fn list_header(ui: &mut egui::Ui, view: &mut FolderView, shape: &Shape, hook
         .collect();
     let (listing, show_hidden) = (view.listing.clone(), view.show_hidden);
     let mut values = std::mem::take(&mut view.values);
-    columns::zoned_header(ui, id, rect, &zones, cells, &mut view.columns, opts, &mut |key| {
-        distinct_values(listing.iter().filter(|e| show_hidden || !e.hidden), key, hooks, &mut values)
-    });
-    view.values = values;
+    let mut choices = |key: &str| distinct_values(listing.iter().filter(|e| show_hidden || !e.hidden), key, hooks, &mut values);
+    columns::zoned_header(ui, id, rect, &zones, cells, &mut view.columns, opts, &mut choices);
     ui.painter().hline(
         rect.x_range(),
         rect.bottom(),
         Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color),
     );
+    // the band of the bar of the view, under the header, when something applies or the bar is asked for
+    let band_h = view_bar::band_height(&view.columns);
+    let band = if band_h > 0.0 { ui.allocate_exact_size(vec2(ui.available_width(), band_h), Sense::hover()).0 } else { Rect::NOTHING };
+    view_bar::band(ui, id, band, &mut view.columns, opts, &mut choices);
+    view.values = values;
 }
 
 /// The zones (pinned at the left, scrolling, pinned at the right) of the columns of a list
@@ -1085,7 +1154,7 @@ pub fn paint_tile(ui: &egui::Ui, e: &Entry, rect: Rect, icon: f32, badges: &[Col
     ui.painter().galley(pos, galley, color);
 }
 
-/// The title rows of the groups of the icon view that are in sight: a chevron, the name and the count, a line
+/// The title rows of the groups (icon view, list) that are in sight: a chevron, the name and the count, a line
 /// under. A click on a title is told (the group is folded or opened)
 fn paint_group_titles(ui: &egui::Ui, id: Id, groups: &[IconGroup], folded: &HashSet<String>, viewport: Rect, origin: Pos2, width: f32) -> Option<String> {
     let ink = ui.visuals().text_color();
@@ -1176,15 +1245,21 @@ pub fn draw_folder_in(
     }
     // the header may have changed the sort or the filters
     let mut entries = view.entries(&ctx, hooks);
-    // the groups of the icon view: a title row before the items of each, and the rows start again in each
-    if let Shape::Icons { tile, per_row, groups, .. } = &mut shape {
+    // the groups: a title row before the items of each, and the rows start again in each
+    let (row_h, per_row) = match &shape {
+        Shape::List { row_height, .. } => (*row_height, 1),
+        Shape::Icons { tile, per_row, .. } => (tile.h, *per_row),
+    };
+    let group_by = view.effective_group();
+    {
+        let groups = shape.groups_mut();
         groups.clear();
-        if view.group_by != crate::kinds::GroupBy::None {
+        if group_by != crate::kinds::GroupBy::None {
             let today = chrono::Local::now().date_naive();
             // the items of a folded group are not drawn and not reached by the keys: only its title stays
             let mut kept = Vec::with_capacity(entries.len());
             for e in entries {
-                let label = crate::kinds::group_of(&e, view.group_by, today).1;
+                let label = crate::kinds::group_of(&e, group_by, today).1;
                 let folded = view.collapsed_groups.contains(label);
                 if groups.last().is_none_or(|g: &IconGroup| g.label != label) {
                     groups.push(IconGroup { label: label.to_owned(), start: kept.len(), count: 0, total: 0, top: 0.0 });
@@ -1201,7 +1276,7 @@ pub fn draw_folder_in(
             let mut top = 0.0;
             for g in groups.iter_mut() {
                 g.top = top;
-                top += GROUP_HEADER_H + g.count.div_ceil(*per_row) as f32 * tile.h;
+                top += GROUP_HEADER_H + g.count.div_ceil(per_row) as f32 * row_h;
             }
         }
     }
@@ -1269,7 +1344,8 @@ pub fn draw_folder_in(
             if files_over {
                 ctx.request_repaint(); // the window gets no pointer event while the files are dragged
             }
-            if let Shape::Icons { groups, .. } = &shape {
+            {
+                let groups = shape.rows().2;
                 if let Some(label) = paint_group_titles(ui, id, groups, &view.collapsed_groups, viewport, origin, width) {
                     if !view.collapsed_groups.remove(&label) {
                         view.collapsed_groups.insert(label);
@@ -1331,6 +1407,11 @@ pub fn draw_folder_in(
                             ui.painter().rect_filled(rect, finder_style::style::fit_radius(ui.visuals(), 4.0), ui.visuals().widgets.hovered.weak_bg_fill.gamma_multiply(0.5));
                         } else if i % 2 == 1 {
                             ui.painter().rect_filled(rect, finder_style::style::fit_radius(ui.visuals(), 0.0), ui.visuals().faint_bg_color);
+                        }
+                        if !selected {
+                            if let Some(color) = row_color(e, &view.columns, hooks, &mut view.values) {
+                                view_bar::paint_row_color(ui.painter(), rect, color);
+                            }
                         }
                         if e.hidden {
                             ui.multiply_opacity(HIDDEN_OPACITY);
@@ -1689,10 +1770,13 @@ pub fn tree_header(
     layout: &TreeLayout,
 ) {
     let shift = (ui.clip_rect().top() - slot.top()).max(0.0);
-    let rect = slot.translate(vec2(0.0, shift));
+    let whole = slot.translate(vec2(0.0, shift));
     if shift > 0.5 && !opts.tinted {
-        ui.painter().rect_filled(rect, finder_style::style::fit_radius(ui.visuals(), 0.0), ui.visuals().panel_fill);
+        ui.painter().rect_filled(whole, finder_style::style::fit_radius(ui.visuals(), 0.0), ui.visuals().panel_fill);
     }
+    // the header, then the band of the bar of the view under it
+    let rect = Rect::from_min_size(whole.min, vec2(whole.width(), columns::HEADER_H));
+    let band = Rect::from_min_max(pos2(whole.left(), rect.bottom()), whole.max);
     let mut cells: Vec<Cell> = vec![Cell {
         key: "name".into(),
         title: headers[0].clone(),
@@ -1727,16 +1811,21 @@ pub fn tree_header(
     let listing = view.borrow().listing.clone();
     let mut values = std::mem::take(&mut view.borrow_mut().values);
     let mut v = view.borrow_mut();
-    let before = (v.columns.sort_key.clone(), v.columns.ascending, v.columns.filters.clone(), v.columns.widths.clone(), v.columns.order.clone());
-    columns::zoned_header(ui, id.with("columns"), rect, &layout.zones, cells, &mut v.columns, opts, &mut |key| {
-        distinct_values(listing.iter(), key, hooks, &mut values)
-    });
-    let after = (v.columns.sort_key.clone(), v.columns.ascending, v.columns.filters.clone(), v.columns.widths.clone(), v.columns.order.clone());
-    if before != after {
+    let rules = |c: &ColumnsState| {
+        (c.sort_key.clone(), c.ascending, c.filters.clone(), c.widths.clone(), c.order.clone(), c.then_by.clone(), c.colors.clone(), c.quick.clone(), view_bar::shown(c))
+    };
+    let before = rules(&v.columns);
+    let mut choices = |key: &str| distinct_values(listing.iter(), key, hooks, &mut values);
+    columns::zoned_header(ui, id.with("columns"), rect, &layout.zones, cells, &mut v.columns, opts, &mut choices);
+    ui.painter().hline(rect.x_range(), rect.bottom(), egui::Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color));
+    if band.height() > 0.0 && opts.tinted && shift > 0.5 {
+        ui.painter().rect_filled(band, 0.0, ui.visuals().panel_fill);
+    }
+    view_bar::band(ui, id.with("columns"), band, &mut v.columns, opts, &mut choices);
+    if before != rules(&v.columns) {
         ui.ctx().request_repaint(); // the rows follow at the next frame
     }
     v.values = values;
-    ui.painter().hline(rect.x_range(), rect.bottom(), egui::Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color));
 }
 
 pub fn with_tree_icon(b: NodeBuilder<'_, String>, uri: Option<String>, side: f32, hidden: bool) -> NodeBuilder<'_, String> {
@@ -1823,6 +1912,16 @@ pub fn tree_rows(nodes: &[Node], rows: &mut Vec<String>) {
     }
 }
 
+/// The items of the rows shown, in their order
+fn tree_entries<'a>(nodes: &'a [Node], rows: &mut Vec<&'a Entry>) {
+    for node in nodes {
+        rows.push(&node.entry);
+        if let Some(children) = &node.children {
+            tree_entries(children, rows);
+        }
+    }
+}
+
 /// The row of a node among the rows shown
 pub fn tree_row(nodes: &[Node], id: &str, row: &mut usize) -> Option<usize> {
     for node in nodes {
@@ -1857,7 +1956,7 @@ pub struct TreeParams {
 impl Default for TreeParams {
     fn default() -> Self {
         TreeParams {
-            opts: HeaderOptions { resizable: true, pinnable: true, reorderable: true, filterable: true, drag_out: true, grow_left: false, tinted: false, settings: true },
+            opts: HeaderOptions { resizable: true, pinnable: true, reorderable: true, filterable: true, drag_out: true, grow_left: false, tinted: false, settings: true, groups: &[] },
             headers: default_headers(),
             date_format: DATE_FORMAT.into(),
             builtin: vec![],
@@ -1905,7 +2004,10 @@ pub fn draw_tree(
     }
     // the room of the header, which is drawn once the rows are, over them
     let slot = match (&layout, *header) {
-        (Some(layout), true) if layout.finite && (!columns.is_empty() || !view.borrow().columns.catalog.is_empty()) => Some(ui.allocate_exact_size(vec2(layout.width, columns::HEADER_H), Sense::hover()).0),
+        (Some(layout), true) if layout.finite && (!columns.is_empty() || !view.borrow().columns.catalog.is_empty()) => {
+            let band = view_bar::band_height(&view.borrow().columns);
+            Some(ui.allocate_exact_size(vec2(layout.width, columns::HEADER_H + band), Sense::hover()).0)
+        }
         _ => None,
     };
     // the columns that are not pinned scroll with the wheel over the tree
@@ -2058,6 +2160,27 @@ pub fn draw_tree(
         tree = tree.min_width(l.width).max_width(l.width);
     }
     let rows_top = slot.as_ref().map(|slot| (slot.bottom() + (full_clip.top() - slot.top()).max(0.0)).max(full_clip.top()).min(full_clip.bottom().max(full_clip.top()))).unwrap_or(full_clip.top());
+    // the colors of the rules of the bar, under the rows in sight
+    {
+        let mut v = view.borrow_mut();
+        if !v.columns.colors.is_empty() {
+            let step = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
+            let clip = ui.clip_rect();
+            let first = ((clip.top() - tree_top.y) / step).floor().max(0.0) as usize;
+            let last = ((clip.bottom() - tree_top.y) / step).ceil().max(0.0) as usize;
+            let mut rows: Vec<&Entry> = vec![];
+            tree_entries(&nodes, &mut rows);
+            let width = layout.as_ref().filter(|l| l.finite).map_or(ui.max_rect().width(), |l| l.width);
+            let v = &mut *v;
+            for (index, e) in rows.iter().enumerate().take(last + 1).skip(first) {
+                if let Some(color) = row_color(e, &v.columns, hooks, &mut v.values) {
+                    // the whole row, the gap under it included, like the stripes of the rows
+                    let row = Rect::from_min_size(pos2(origin_x, tree_top.y + index as f32 * step), vec2(width, step));
+                    view_bar::paint_row_color(ui.painter(), row, color);
+                }
+            }
+        }
+    }
     let (tree_response, actions) = tree.show_state(ui, &mut state, |builder| {
         add_tree_nodes(builder, &nodes, &ctx, show_root, activatable_dirs, hooks, &columns, layout.as_ref(), date_format)
     });
@@ -2549,4 +2672,75 @@ pub fn draw_tree_grid(
     v.open = v.known_dirs.iter().filter(|d| gstate.expanded.contains(*d)).cloned().collect();
     v.columns = std::mem::take(&mut gstate.columns);
     v.grid = gstate;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(name: &str, size: u64) -> Entry {
+        Entry { path: PathBuf::from(name), name: name.into(), is_dir: false, size, modified: None, hidden: false }
+    }
+
+    fn names(items: &[Entry]) -> Vec<&str> {
+        items.iter().map(|e| e.name.as_str()).collect()
+    }
+
+    #[test]
+    fn the_next_keys_sort_what_the_first_one_leaves_equal() {
+        let hooks = Hooks::default();
+        let mut values = Values::default();
+        let items = vec![entry("b.txt", 2), entry("a.png", 2), entry("c.txt", 1), entry("d.png", 1)];
+        let mut state = ColumnsState::new("kind");
+        let rules = Rules::new(&state, &hooks, false);
+        assert_eq!(names(&arrange(items.clone(), |e| e, &rules, &hooks, &mut values, true, true)), ["a.png", "d.png", "b.txt", "c.txt"]);
+        // the size, from the largest, inside each kind
+        state.then_by = vec![("size".into(), false)];
+        let rules = Rules::new(&state, &hooks, false);
+        assert_eq!(names(&arrange(items.clone(), |e| e, &rules, &hooks, &mut values, true, true)), ["a.png", "d.png", "b.txt", "c.txt"]);
+        state.then_by = vec![("size".into(), true)];
+        let rules = Rules::new(&state, &hooks, false);
+        assert_eq!(names(&arrange(items.clone(), |e| e, &rules, &hooks, &mut values, true, true)), ["d.png", "a.png", "c.txt", "b.txt"]);
+        // a next key equal to the first one is left out
+        state.then_by = vec![("kind".into(), false)];
+        assert!(Rules::new(&state, &hooks, false).then.is_empty());
+    }
+
+    #[test]
+    fn the_first_color_rule_that_answers_colors_the_row() {
+        let hooks = Hooks::default();
+        let mut values = Values::default();
+        let mut state = ColumnsState::new("name");
+        set_catalog(&mut state, &[Column::Sort(SortBy::Name), Column::Sort(SortBy::Size)], &["Nom".into(), "Modifié".into(), "Taille".into(), "Type".into()], &hooks);
+        let cond = |key: &str, op, value: &str| view_bar::Condition { key: key.into(), op, value: value.into() };
+        state.colors = vec![
+            view_bar::ColorRule { cond: cond("size", view_bar::Op::Ge, "10"), color: Color32::RED },
+            view_bar::ColorRule { cond: cond("name", view_bar::Op::Contains, ".txt"), color: Color32::BLUE },
+            // a rule without a value colors nothing
+            view_bar::ColorRule { cond: cond("name", view_bar::Op::Contains, ""), color: Color32::GREEN },
+        ];
+        assert_eq!(row_color(&entry("a.txt", 20), &state, &hooks, &mut values), Some(Color32::RED));
+        assert_eq!(row_color(&entry("b.txt", 1), &state, &hooks, &mut values), Some(Color32::BLUE));
+        assert_eq!(row_color(&entry("c.png", 1), &state, &hooks, &mut values), None);
+        assert!(view_bar::active(&state));
+    }
+
+    #[test]
+    fn the_filters_of_the_bar_that_are_on_keep_the_rows() {
+        let hooks = Hooks::default();
+        let mut values = Values::default();
+        let items = vec![entry("a.txt", 20), entry("b.txt", 1), entry("c.png", 30)];
+        let mut state = ColumnsState::new("name");
+        set_catalog(&mut state, &[Column::Sort(SortBy::Name), Column::Sort(SortBy::Size)], &["Nom".into(), "Modifié".into(), "Taille".into(), "Type".into()], &hooks);
+        let cond = view_bar::Condition { key: "size".into(), op: view_bar::Op::Ge, value: "10".into() };
+        state.quick = vec![view_bar::QuickFilter { cond, active: true, pinned: false }];
+        let rules = Rules::new(&state, &hooks, false);
+        assert_eq!(names(&arrange(items.clone(), |e| e, &rules, &hooks, &mut values, true, true)), ["a.txt", "c.png"]);
+        // switched off, pinned: it stays in the band and keeps everything
+        state.quick[0].active = false;
+        state.quick[0].pinned = true;
+        let rules = Rules::new(&state, &hooks, false);
+        assert_eq!(arrange(items, |e| e, &rules, &hooks, &mut values, true, true).len(), 3);
+        assert!(view_bar::active(&state));
+    }
 }

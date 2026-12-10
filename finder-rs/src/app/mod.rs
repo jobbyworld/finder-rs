@@ -229,6 +229,8 @@ struct Saved {
     meta_columns: Vec<i64>,
     /// the columns hidden with the settings of the header, by view and column key
     hidden_columns: std::collections::BTreeMap<String, Vec<String>>,
+    /// the bar of the list and of the tree (filters, sort, colors) is shown even when nothing applies
+    view_bar: bool,
     /// the properties already seen: a new one is hidden in the views until the settings show it
     meta_seen: Vec<i64>,
     /// the look of the light theme and of the dark theme, kept apart
@@ -298,6 +300,7 @@ impl Default for Saved {
             column_widths: Default::default(),
             meta_columns: Vec::new(),
             hidden_columns: Default::default(),
+            view_bar: false,
             meta_seen: Vec::new(),
             looks: Default::default(),
             accent_custom: None,
@@ -402,6 +405,8 @@ pub struct FinderApp {
     custom_titlebar: bool,
     terminals: Terminals,
     pub show_hidden: bool,
+    /// the bar of the list and of the tree is shown even when nothing of it applies (`Saved::view_bar`)
+    pub view_bar: bool,
     blue_folders: bool,
     closed_sections: std::collections::BTreeSet<String>,
     pub search: String,
@@ -669,6 +674,7 @@ impl FinderApp {
             meta_columns: self.meta_columns.clone(),
             meta_seen: self.meta_seen.clone(),
             hidden_columns: self.views.hidden_columns(),
+            view_bar: self.view_bar,
             ..Saved::default()
         };
         let mut app = Self::build(ctx, saved, Some(folder), false);
@@ -772,6 +778,7 @@ impl FinderApp {
             custom_titlebar,
             terminals: Terminals::new(&folder_for_terminal, font_path.as_deref()),
             show_hidden: saved.show_hidden,
+            view_bar: saved.view_bar,
             blue_folders: saved.blue_folders,
             closed_sections: saved.closed_sections.iter().cloned().collect(),
             search: String::new(),
@@ -888,6 +895,7 @@ impl eframe::App for FinderApp {
             meta_columns: self.meta_columns.clone(),
             meta_seen: self.meta_seen.clone(),
             hidden_columns: self.views.hidden_columns(),
+            view_bar: self.view_bar,
             looks: self.looks.clone(),
             accent_custom: self.accent_custom,
             show_hidden: self.show_hidden,

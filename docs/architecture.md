@@ -5,7 +5,7 @@
 ```
 finder-style     tokens of the style, themes, the debug log
    ^
-finder-widgets   columns, table, data grid, tabs, dates, calendar, kanban, chips, icons
+finder-widgets   columns, bar of a view, table, data grid, tabs, dates, calendar, kanban, chips, icons, menu lists
    ^
 finder-files     file views (list, icons, tree), watcher, transfers, path bar
    ^

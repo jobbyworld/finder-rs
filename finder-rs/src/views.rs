@@ -175,6 +175,7 @@ fn hooks(app: &FinderApp) -> Hooks<'_> {
             ranks.sort_unstable();
             Value::Text(ranks.iter().map(|r| format!("{r:05}")).collect::<Vec<_>>().join(" "))
         })),
+        options: None,
     };
     let opened = Extra {
         title: "Dernière ouverture".into(),
@@ -189,6 +190,7 @@ fn hooks(app: &FinderApp) -> Hooks<'_> {
             None => Value::None,
         })),
         sort: None,
+        options: None,
     };
     let mut extras = vec![tags, opened];
     extras.extend(crate::metaui::extras(app, crate::metaui::RESERVED));
@@ -203,7 +205,7 @@ fn headers() -> [String; 4] {
 }
 
 fn options() -> HeaderOptions {
-    HeaderOptions { resizable: true, pinnable: true, reorderable: true, filterable: true, drag_out: true, grow_left: false, tinted: true, settings: true }
+    HeaderOptions { resizable: true, pinnable: true, reorderable: true, filterable: true, drag_out: true, grow_left: false, tinted: true, settings: true, groups: &[] }
 }
 
 /// The paths of the tag view, read again only when the tag or the store changes
@@ -232,6 +234,7 @@ fn feed_folder(view: &mut FolderView, app: &FinderApp, paths: &Option<Vec<PathBu
     view.columns.set_name_text(app.search.clone());
     view.columns.sort_key = sort_name(&app.sort_key).into();
     view.columns.ascending = app.ascending;
+    view.columns.bar = app.view_bar;
     if &view.paths != paths {
         view.paths = paths.clone();
     }
@@ -312,6 +315,7 @@ pub fn show(app: &mut FinderApp, ui: &mut egui::Ui) {
             t.columns.set_name_text(app.search.clone());
             t.columns.sort_key = sort_name(&app.sort_key).into();
             t.columns.ascending = app.ascending;
+            t.columns.bar = app.view_bar;
             if t.paths != paths {
                 t.paths = paths.clone();
             }
@@ -346,6 +350,7 @@ pub fn show(app: &mut FinderApp, ui: &mut egui::Ui) {
         }
         let icon = shared.borrow_mut().columns.icon_clicked.take();
         let t = shared.borrow();
+        app.view_bar = t.columns.bar;
         back = Back {
             selected: t.selected.iter().map(PathBuf::from).collect(),
             sort: (t.columns.sort_key.clone(), t.columns.ascending),
@@ -371,12 +376,16 @@ pub fn show(app: &mut FinderApp, ui: &mut egui::Ui) {
             let mut columns: Vec<(Column, f32)> = [Name, Modified, Size, Kind].into_iter().map(|s| (Column::Sort(s), 0.0)).collect();
             let extra_count = 2 + app.meta_defs().len();
             columns.extend((0..extra_count).map(|i| (Column::Extra(i), 0.0)));
-            Shape::List { columns, headers: headers(), date_format: DATE_FORMAT.into(), row_height: finder_files::files::list_row_height(ROW_HEIGHT, finder_files::files::list_icon_size(ui.visuals().dark_mode)) }
+            Shape::List { columns, headers: headers(), date_format: DATE_FORMAT.into(), row_height: finder_files::files::list_row_height(ROW_HEIGHT, finder_files::files::list_icon_size(ui.visuals().dark_mode)), groups: vec![] }
         };
         let menus = {
             let hooks = hooks(app);
-            draw_folder(ui, &mut view, shape, &hooks, true, options())
+            let opts = if icons { options() } else { HeaderOptions { groups: finder_files::files::LIST_GROUPS, ..options() } };
+            draw_folder(ui, &mut view, shape, &hooks, true, opts)
         };
+        if !icons {
+            app.view_bar = view.columns.bar;
+        }
         for (response, _paths) in menus {
             if response.secondary_clicked() {
                 out.palette = true;
