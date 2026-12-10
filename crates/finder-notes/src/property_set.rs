@@ -105,6 +105,8 @@ pub struct Property {
     pub readonly: bool,
     /// a date: the calendar offers a time of day and a range of dates when asked
     pub date: finder_widgets::date_pick::DatePickOptions,
+    /// a text or a list: the values are addresses, and a button next to them opens them
+    pub link: crate::meta::LinkKind,
     /// the menu of the row (rename, remove, type...): empty for none
     pub menu: Vec<MenuItem>,
 }
@@ -124,6 +126,7 @@ impl Property {
             unit: String::new(),
             readonly: false,
             date: Default::default(),
+            link: Default::default(),
             menu: Vec::new(),
         }
     }
@@ -613,7 +616,12 @@ fn editor(ui: &mut Ui, state: &mut PropertySetState, p: &Property, o: &PropertyS
                 egui::TextEdit::singleline(buffer).desired_width(width - unit_room)
             };
             let cal_room = if p.kind == Kind::Date { 24.0 } else { 0.0 };
-            let edit = if cal_room > 0.0 { edit.desired_width(width - unit_room - cal_room) } else { edit };
+            // an address: its button comes before the value
+            let link_room = if p.kind == Kind::Text && p.link.href(&p.value).is_some() { 22.0 } else { 0.0 };
+            if link_room > 0.0 {
+                link_buttons(ui, p.link, std::slice::from_ref(&p.value));
+            }
+            let edit = if cal_room + link_room > 0.0 { edit.desired_width(width - unit_room - cal_room - link_room) } else { edit };
             // a margin on the left: the cursor of an empty field is at the edge of the cell and would be clipped there
             let response = ui.add_enabled(p.editable(), edit.hint_text(RichText::new(hint).italics()).frame(egui::Frame::NONE).margin(egui::Margin::symmetric(3, 0)));
             let field_rect = response.rect;
@@ -640,12 +648,22 @@ fn editor(ui: &mut Ui, state: &mut PropertySetState, p: &Property, o: &PropertyS
     }
 }
 
+/// A button (an SVG mark: mail, arrow out of a box, phone) per value that is an address of the kind: a click opens it with the application of the system
+pub fn link_buttons(ui: &mut Ui, kind: crate::meta::LinkKind, values: &[String]) {
+    for value in values {
+        let (Some(href), Some(glyph)) = (kind.href(value), kind.glyph()) else { continue };
+        if ui.add(egui::Button::image(glyph.image(ui.visuals().text_color().gamma_multiply(0.75), 14.0)).frame(false)).on_hover_text(format!("Ouvrir {value}")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            finder_style::links::open_link(ui.ctx(), &href);
+        }
+    }
+}
+
 /// The button of the calendar after a date field, and the calendar under the field: a day (and the times) chosen is a `Change::Set` of its text
 fn date_calendar(ui: &mut Ui, state: &mut PropertySetState, p: &Property, field: Rect, changes: &mut Vec<Change>) {
     use finder_widgets::date_pick::{date_picker_at, parse_label};
     let today = chrono::Local::now().date_naive();
     let open = state.date_open.as_ref().is_some_and(|(id, _)| *id == p.id);
-    let button = ui.add_enabled(p.editable(), egui::Button::new("📅").frame(false).small());
+    let button = ui.add_enabled(p.editable(), egui::Button::image(finder_widgets::icons::Glyph::Calendar.image(ui.visuals().text_color().gamma_multiply(0.75), 14.0)).frame(false));
     if button.clicked() {
         state.date_open = if open { None } else { Some((p.id.clone(), parse_label(&p.value, &p.date, today))) };
     }
@@ -667,6 +685,11 @@ fn date_calendar(ui: &mut Ui, state: &mut PropertySetState, p: &Property, field:
 #[allow(clippy::too_many_arguments)]
 fn choice(ui: &mut Ui, state: &mut PropertySetState, p: &Property, options: &[PropOption], multiple: bool, open: bool, width: f32, o: &PropertySetOptions, changes: &mut Vec<Change>) {
     let note = if p.note.is_empty() { None } else { Some(p.note.as_str()) };
+    // the buttons of the addresses come before the values
+    let labels: Vec<String> = if p.link == crate::meta::LinkKind::None { vec![] } else { p.selected.iter().filter_map(|id| options.iter().find(|o| o.id == *id)).map(|o| o.label.clone()).collect() };
+    let opened = labels.iter().filter(|l| p.link.href(l).is_some()).count();
+    link_buttons(ui, p.link, &labels);
+    let width = (width - 22.0 * opened as f32).max(40.0);
     let new_option = state.new_option.entry(p.id.clone()).or_default();
     let spec = ChoiceSpec { salt: o.id.with(("choice", &p.id)), options, selected: &p.selected, multiple, open, editable: p.editable(), width, add_hint: &o.add_hint, note, flat: false, muted: false };
     match choice_combo(ui, &spec, new_option) {

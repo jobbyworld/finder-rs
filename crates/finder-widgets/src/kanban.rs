@@ -43,6 +43,9 @@ pub struct KanbanCard {
     /// the chips of a line of `fields`, same index (the tags, the options of a list): (text, color, is a tag), drawn by
     /// `KanbanOptions::chip` in place of its text
     pub chips: Vec<Vec<(String, Color32, bool)>>,
+    /// the address a line of `fields` opens (`https://…`, `mailto:…`, `tel:…`), same index; a button with its mark is drawn after the text.
+    /// Missing or empty: plain text. One address for a text, one for each chip of a list.
+    pub links: Vec<Vec<String>>,
     /// an image (an uri of the loaders of egui) above the title
     pub image: Option<String>,
     /// a band at the left of the card
@@ -96,6 +99,39 @@ pub struct KanbanOutput {
 #[derive(Default, Debug)]
 pub struct KanbanState {
     pub selected: Option<String>,
+    /// a card chosen with the keyboard, scrolled into view at the next frame
+    reveal: Option<String>,
+}
+
+/// The card a key of the keyboard goes to: ↓ ↑ the next and the previous card of the column, → ← the same line of the
+/// next and of the previous column that has cards, Home and End the first and the last card of the column. With nothing
+/// selected the first card of the board. None when no such key was pressed (a key is consumed only when it is one of
+/// these) or when the card does not change.
+fn keyboard_target(ui: &Ui, selected: Option<&str>, columns: &[KanbanColumn], cards: &[KanbanCard]) -> Option<String> {
+    use egui::{Key, Modifiers};
+    let key = ui.input_mut(|i| [Key::ArrowDown, Key::ArrowUp, Key::ArrowRight, Key::ArrowLeft, Key::Home, Key::End].into_iter().find(|k| i.consume_key(Modifiers::NONE, *k)))?;
+    // the columns that have cards, with their cards in order
+    let grid: Vec<Vec<&str>> = columns.iter().map(|c| cards.iter().filter(|k| k.column == c.key).map(|k| k.id.as_str()).collect::<Vec<_>>()).filter(|v| !v.is_empty()).collect();
+    let at = selected.and_then(|s| grid.iter().enumerate().find_map(|(c, col)| col.iter().position(|id| *id == s).map(|r| (c, r))));
+    let Some((c, r)) = at else {
+        return grid.first().map(|col| col[0].to_owned());
+    };
+    let (c, r) = match key {
+        Key::ArrowDown => (c, (r + 1).min(grid[c].len() - 1)),
+        Key::ArrowUp => (c, r.saturating_sub(1)),
+        Key::ArrowRight => {
+            let n = (c + 1).min(grid.len() - 1);
+            (n, r.min(grid[n].len() - 1))
+        }
+        Key::ArrowLeft => {
+            let n = c.saturating_sub(1);
+            (n, r.min(grid[n].len() - 1))
+        }
+        Key::Home => (c, 0),
+        _ => (c, grid[c].len() - 1),
+    };
+    let id = grid[c][r];
+    (Some(id) != selected).then(|| id.to_owned())
 }
 
 /// What is being dragged (the payload of the drag and drop of egui)
@@ -107,7 +143,9 @@ struct Dragged {
     title: String,
 }
 
-fn draw_card(ui: &mut Ui, card: &KanbanCard, selected: bool, faded: bool, o: &KanbanOptions) -> Rect {
+/// Draws a card; the places of its links (the rectangle, the address) are added to `links`: the interaction of the card
+/// covers the whole card, so the caller gives them the click
+fn draw_card(ui: &mut Ui, card: &KanbanCard, selected: bool, faded: bool, o: &KanbanOptions, links: &mut Vec<(Rect, String)>) -> Rect {
     let v = ui.visuals().clone();
     let stroke = if selected { v.selection.stroke } else { v.widgets.noninteractive.bg_stroke };
     let shadow = egui::Shadow { offset: [0, 2], blur: 8, spread: 0, color: egui::Color32::from_black_alpha(if v.dark_mode { 90 } else { 38 }) };
@@ -133,7 +171,12 @@ fn draw_card(ui: &mut Ui, card: &KanbanCard, selected: bool, faded: bool, o: &Ka
                             ui.ctx().request_repaint();
                         }
                         Err(e) => {
-                            ui.allocate_ui(vec2(room, 0.0), |ui| ui.colored_label(ui.visuals().warn_fg_color, RichText::new(format!("⚠ {e}")).small()));
+                            ui.allocate_ui(vec2(room, 0.0), |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.add(crate::icons::Glyph::Alert.image(ui.visuals().warn_fg_color, 12.0));
+                                    ui.colored_label(ui.visuals().warn_fg_color, RichText::new(e.to_string()).small());
+                                })
+                            });
                         }
                     }
                 }
@@ -158,7 +201,31 @@ fn draw_card(ui: &mut Ui, card: &KanbanCard, selected: bool, faded: bool, o: &Ka
                                 }
                             }
                             None => {
-                                ui.label(RichText::new(text).small());
+                                let hrefs = card.links.get(n).map(Vec::as_slice).unwrap_or_default();
+                                match hrefs.first() {
+                                    // an address: the text is underlined, in the color of the links
+                                    Some(href) => {
+                                        let r = ui.label(RichText::new(text).small().underline().color(ui.visuals().hyperlink_color));
+                                        links.push((r.rect, href.clone()));
+                                    }
+                                    None => {
+                                        ui.label(RichText::new(text).small());
+                                    }
+                                }
+                            }
+                        }
+                        // the chips of a list cannot be underlined: a mark after them for each address
+                        if chips.is_some() {
+                            for href in card.links.get(n).map(Vec::as_slice).unwrap_or_default() {
+                                let glyph = if href.starts_with("mailto:") {
+                                    crate::icons::Glyph::Mail
+                                } else if href.starts_with("tel:") {
+                                    crate::icons::Glyph::Phone
+                                } else {
+                                    crate::icons::Glyph::External
+                                };
+                                let r = ui.add(glyph.image(ui.visuals().hyperlink_color, 12.0));
+                                links.push((r.rect, href.clone()));
                             }
                         }
                     });
@@ -175,6 +242,11 @@ fn draw_card(ui: &mut Ui, card: &KanbanCard, selected: bool, faded: bool, o: &Ka
     rect
 }
 
+/// A card of the board `id` (the `KanbanOptions::id`, or the start of the ids of the lanes of a view) is being dragged
+pub fn dragging(ctx: &egui::Context, id: &str) -> bool {
+    egui::DragAndDrop::payload::<Dragged>(ctx).is_some_and(|d| d.board.starts_with(id))
+}
+
 /// Draws the board. See the module
 pub fn kanban(ui: &mut Ui, state: &mut KanbanState, columns: &[KanbanColumn], cards: &[KanbanCard], o: &KanbanOptions) -> KanbanOutput {
     let mut out = KanbanOutput::default();
@@ -185,7 +257,7 @@ pub fn kanban(ui: &mut Ui, state: &mut KanbanState, columns: &[KanbanColumn], ca
     // what a column is given to start with (the lanes of an automatic height grow with their cards)
     let start = if auto { 120.0 } else { height };
     let v = ui.visuals().clone();
-    ScrollArea::horizontal().id_salt(("finder-kanban", &o.id)).auto_shrink([false, true]).show(ui, |ui| {
+    let area = ScrollArea::horizontal().id_salt(("finder-kanban", &o.id)).auto_shrink([false, true]).show(ui, |ui| {
         ui.horizontal_top(|ui| {
             for col in columns {
                 let in_col: Vec<&KanbanCard> = cards.iter().filter(|c| c.column == col.key).collect();
@@ -214,18 +286,32 @@ pub fn kanban(ui: &mut Ui, state: &mut KanbanState, columns: &[KanbanColumn], ca
                             }
                             for card in in_col {
                                 let being_dragged = dragged.as_ref().is_some_and(|d| d.card == card.id);
-                                let rect = draw_card(ui, card, state.selected.as_deref() == Some(card.id.as_str()), being_dragged, o);
+                                let mut links: Vec<(Rect, String)> = vec![];
+                                let rect = draw_card(ui, card, state.selected.as_deref() == Some(card.id.as_str()), being_dragged, o, &mut links);
                                 let sense = if o.draggable { Sense::click_and_drag() } else { Sense::click() };
                                 let r = ui.interact(rect, egui::Id::unique(("finder-kanban-card", &o.id, &card.id)), sense);
-                                if o.draggable && r.drag_started() {
+                                // the card covers its links: a click on one opens it, and neither selects nor drags the card
+                                let pointer = ui.input(|i| i.pointer.interact_pos());
+                                let over = pointer.and_then(|p| links.iter().find(|(lr, _)| lr.contains(p)));
+                                if let Some((_, href)) = over {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    if r.clicked() {
+                                        finder_style::links::open_link(ui.ctx(), href);
+                                    }
+                                }
+                                if over.is_none() && o.draggable && r.drag_started() {
                                     egui::DragAndDrop::set_payload(ui.ctx(), Dragged { board: o.id.clone(), card: card.id.clone(), from: col.key.clone(), title: card.title.clone() });
                                 }
-                                if r.clicked() {
+                                if over.is_none() && r.clicked() {
                                     state.selected = Some(card.id.clone());
                                     out.clicked = Some(card.id.clone());
                                 }
-                                if r.double_clicked() {
+                                if over.is_none() && r.double_clicked() {
                                     out.opened = Some(card.id.clone());
+                                }
+                                if state.reveal.as_deref() == Some(card.id.as_str()) {
+                                    state.reveal = None;
+                                    ui.scroll_to_rect(rect, None);
                                 }
                                 out.card_rects.push((card.id.clone(), rect));
                                 ui.add_space(6.0);
@@ -250,6 +336,19 @@ pub fn kanban(ui: &mut Ui, state: &mut KanbanState, columns: &[KanbanColumn], ca
             }
         });
     });
+    // the keyboard, while the pointer is over the board and no field has the focus (the lanes of a view are boards of their
+    // own: the one that holds the selected card, or the one under the pointer, answers)
+    if dragged.is_none() && !ui.ctx().egui_wants_keyboard_input() && ui.rect_contains_pointer(area.inner_rect) {
+        let mine = state.selected.as_deref().is_none_or(|s| cards.iter().any(|c| c.id == s));
+        if mine {
+            if let Some(id) = keyboard_target(ui, state.selected.as_deref(), columns, cards) {
+                state.selected = Some(id.clone());
+                state.reveal = Some(id.clone());
+                out.clicked = Some(id);
+                ui.ctx().request_repaint();
+            }
+        }
+    }
     // the card under the pointer while it is dragged
     if let (Some(d), Some(pos)) = (dragged, ui.ctx().pointer_interact_pos()) {
         if ui.input(|i| i.pointer.any_down()) {
@@ -281,6 +380,39 @@ mod tests {
 
     fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
         egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }
+    }
+
+    fn key(key: egui::Key) -> egui::Event {
+        egui::Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers: Default::default() }
+    }
+
+    #[test]
+    fn the_arrows_home_and_end_move_the_selection() {
+        let columns = vec![KanbanColumn::new("a", "A"), KanbanColumn::new("e", "Vide"), KanbanColumn::new("b", "B")];
+        let card = |id: &str, col: &str| KanbanCard { id: id.into(), column: col.into(), title: id.into(), ..Default::default() };
+        let cards = vec![card("x", "a"), card("y", "a"), card("z", "a"), card("u", "b"), card("v", "b")];
+        let ctx = egui::Context::default();
+        let mut state = KanbanState::default();
+        let out = run(&ctx, &mut state, &columns, &cards, 0.0, vec![]);
+        let inside = out.card_rects[0].1.center();
+        let mut t = 0.0;
+        let mut step = |events: Vec<egui::Event>| {
+            t += 0.05;
+            run(&ctx, &mut state, &columns, &cards, t, events)
+        };
+        // the pointer is over the board: a first key selects the first card
+        step(vec![egui::Event::PointerMoved(inside)]);
+        assert_eq!(step(vec![key(egui::Key::ArrowDown)]).clicked.as_deref(), Some("x"));
+        assert_eq!(step(vec![key(egui::Key::ArrowDown)]).clicked.as_deref(), Some("y"));
+        assert_eq!(step(vec![key(egui::Key::End)]).clicked.as_deref(), Some("z"));
+        assert_eq!(step(vec![key(egui::Key::ArrowDown)]).clicked, None, "the last card stays");
+        assert_eq!(step(vec![key(egui::Key::ArrowRight)]).clicked.as_deref(), Some("v"), "the next column that has cards, the same line or the last");
+        assert_eq!(step(vec![key(egui::Key::ArrowUp)]).clicked.as_deref(), Some("u"));
+        assert_eq!(step(vec![key(egui::Key::ArrowLeft)]).clicked.as_deref(), Some("x"));
+        assert_eq!(step(vec![key(egui::Key::Home)]).clicked, None);
+        // the pointer is away: the keys are left to others
+        step(vec![egui::Event::PointerGone]);
+        assert_eq!(step(vec![key(egui::Key::ArrowDown)]).clicked, None);
     }
 
     #[test]

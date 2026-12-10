@@ -99,7 +99,10 @@ pub fn search_box(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, hint:
     let mut text: String = ui.data_mut(|d| d.get_temp(id)).unwrap_or_default();
     // a finite width: in a popup the room left is the whole screen, and the menu would grow to it
     let width = ui.available_width().clamp(120.0, 260.0);
-    ui.add(TextEdit::singleline(&mut text).hint_text(format!("🔍 {hint}")).desired_width(width));
+    ui.horizontal(|ui| {
+        ui.add(finder_widgets::icons::Glyph::Search.image(ui.visuals().weak_text_color(), 14.0));
+        ui.add(TextEdit::singleline(&mut text).hint_text(hint).desired_width((width - 20.0).max(80.0)));
+    });
     ui.data_mut(|d| d.insert_temp(id, text.clone()));
     text.trim().to_lowercase()
 }

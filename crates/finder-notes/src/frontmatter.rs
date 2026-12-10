@@ -229,14 +229,11 @@ fn key_of(line: &str) -> Option<(String, usize)> {
     None
 }
 
-fn is_digits(s: &str) -> bool {
-    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
-}
-
 /// `2024-01-31`
 pub fn is_date(s: &str) -> bool {
     let b = s.as_bytes();
-    b.len() == 10 && is_digits(&s[..4]) && b[4] == b'-' && is_digits(&s[5..7]) && b[7] == b'-' && is_digits(&s[8..10])
+    // bytes, not slices of the text: a value with an accent (`Évaluation`) has no boundary at 4
+    b.len() == 10 && b[..4].iter().all(u8::is_ascii_digit) && b[4] == b'-' && b[5..7].iter().all(u8::is_ascii_digit) && b[7] == b'-' && b[8..10].iter().all(u8::is_ascii_digit)
 }
 
 /// `2024-01-31T10:30`, with optional seconds, fraction and zone
@@ -246,10 +243,10 @@ pub fn is_datetime(s: &str) -> bool {
         && s.is_char_boundary(10)
         && is_date(&s[..10])
         && matches!(b[10], b'T' | b' ')
-        && is_digits(&s[11..13])
+        && b[11..13].iter().all(u8::is_ascii_digit)
         && b[13] == b':'
-        && is_digits(&s[14..16])
-        && s[16..].bytes().all(|c| c.is_ascii_digit() || matches!(c, b':' | b'.' | b'Z' | b'+' | b'-'))
+        && b[14..16].iter().all(u8::is_ascii_digit)
+        && b[16..].iter().all(|c| c.is_ascii_digit() || matches!(c, b':' | b'.' | b'Z' | b'+' | b'-'))
 }
 
 fn scalar_text(y: &Yaml) -> Option<String> {
@@ -719,6 +716,14 @@ pub fn convert(value: &Value, ty: PropType) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_value_with_accents_is_no_date_and_does_not_panic() {
+        for t in ["Évaluation", "Évaluation 1", "2024-01-3é", "2024-01-31T1é:30:00", "é"] {
+            assert!(!is_date(t) && !is_datetime(t), "{t}");
+        }
+        assert!(is_date("2024-01-31") && is_datetime("2024-01-31T10:30:00Z"));
+    }
+
     use super::*;
 
     const NOTE: &str = "---\ntags:\n  - encours\ncssclasses:\naliases:\nrelu: true\n# a comment\ntest:\n  - un\n  - deux\n\ntitle: \"Hello: world\"\nsize: 12\nwhen: 2024-01-31\nflow: [a, b c, \"d, e\"]\n---\nBody with --- inside\n---\nand more\n";

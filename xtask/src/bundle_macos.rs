@@ -15,6 +15,17 @@ use crate::{app_version, build_app, option, profile, repo};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// A symbolic link (`--link` makes a bundle for a Mac; the task compiles elsewhere so that its tests run there too)
+#[cfg(unix)]
+fn symlink(target: &Path, link: &Path) -> Result<(), String> {
+    std::os::unix::fs::symlink(target, link).map_err(|e| e.to_string())
+}
+
+#[cfg(not(unix))]
+fn symlink(_target: &Path, _link: &Path) -> Result<(), String> {
+    Err("--link needs a system with symbolic links (macOS)".to_owned())
+}
+
 fn run_tool(program: &str, args: &[&str]) -> Result<(), String> {
     let status = Command::new(program).args(args).status().map_err(|e| format!("{program}: {e}"))?;
     if status.success() { Ok(()) } else { Err(format!("{program} failed: {status}")) }
@@ -79,7 +90,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let link = args.iter().any(|a| a == "--link");
     if link {
         let target = binary.canonicalize().map_err(|e| format!("{}: {e}", binary.display()))?;
-        std::os::unix::fs::symlink(&target, macos.join("finder")).map_err(|e| e.to_string())?;
+        symlink(&target, &macos.join("finder"))?;
     } else {
         std::fs::copy(&binary, macos.join("finder")).map_err(|e| e.to_string())?;
     }
@@ -91,7 +102,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     // the style sheets the app can be themed with (it embeds a copy too; this folder lets one add or edit sheets)
     let sheets = repo.join("assets/style_sheets");
     if sheets.is_dir() && link {
-        std::os::unix::fs::symlink(&sheets, resources.join("style_sheets")).map_err(|e| e.to_string())?;
+        symlink(&sheets, &resources.join("style_sheets"))?;
     } else if sheets.is_dir() {
         copy_dir(&sheets, &resources.join("style_sheets"))?;
     }

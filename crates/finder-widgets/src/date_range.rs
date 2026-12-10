@@ -86,7 +86,7 @@ const DAYS: [&str; 7] = ["lu", "ma", "me", "je", "ve", "sa", "di"];
 /// was changed during this frame. `id` tells apart the pickers of a ui.
 pub fn date_range_picker(ui: &mut Ui, id: &str, range: &mut DateRange) -> Response {
     let id = Id::unique(("date_range_picker", id));
-    let mut response = ui.button(format!("📅 {}", range.human_daterange_label()));
+    let mut response = ui.add(egui::Button::image_and_text(crate::icons::Glyph::Calendar.image(ui.visuals().text_color(), 14.0), range.human_daterange_label()));
     let open_id = id.with("open");
     if response.clicked() {
         let open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);

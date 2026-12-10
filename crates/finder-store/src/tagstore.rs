@@ -44,6 +44,10 @@ CREATE TABLE IF NOT EXISTS pdf_info (
     title TEXT, author TEXT, subject TEXT, keywords TEXT, creator TEXT, producer TEXT,
     created REAL, modified REAL, pdf_version TEXT, error TEXT, read_at REAL
 );
+CREATE TABLE IF NOT EXISTS fm_info (
+    path TEXT PRIMARY KEY,
+    size INTEGER, mtime REAL  -- of the note when its front matter was read: another one means read again
+);
 CREATE TABLE IF NOT EXISTS favorites (
     id INTEGER PRIMARY KEY,
     path TEXT NOT NULL UNIQUE,
@@ -419,6 +423,11 @@ fn record_folder(db: &mut Connection, folder: &Path, ignore: Option<&crate::inde
         removed += 1;
         finder_style::dlog!("sqlite", "files: - {} {path} is gone", if is_dir { "folder" } else { "file" });
         let _ = tx.execute("DELETE FROM files WHERE path = ?", params![path]);
+        if !is_dir {
+            // what its front matter gave goes with it (the table may not exist yet)
+            let _ = tx.execute("DELETE FROM meta_values WHERE path = ? AND source = ?", params![path, crate::fmimport::SOURCE]);
+            let _ = tx.execute("DELETE FROM fm_info WHERE path = ?", params![path]);
+        }
         if is_dir {
             // a vanished folder takes what was recorded below it
             let escaped = path.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
@@ -431,6 +440,7 @@ fn record_folder(db: &mut Connection, folder: &Path, ignore: Option<&crate::inde
         "folder {parent} recorded: {} entries, {added} new, {updated} changed, {removed} removed",
         rows.len()
     );
+    crate::fmimport::import_rows(db, &rows);
     #[cfg(feature = "pdf")]
     read_pdfs(db, &rows);
     Some((rows.len(), subfolders))

@@ -805,7 +805,10 @@ fn activity_pane(app: &mut FinderApp, ui: &mut egui::Ui) {
                 if ui.small_button("Retirer").on_hover_text("Arrête de surveiller (une vue qui l'affiche le surveille de nouveau)").clicked() {
                     remove = Some(path.clone());
                 }
-                let text = RichText::new(format!("{}{}", if *pinned { "📌 " } else { "" }, path.display())).monospace().small();
+                if *pinned {
+                    ui.add(finder_widgets::icons::Glyph::Pin.image(ui.visuals().text_color(), 12.0));
+                }
+                let text = RichText::new(path.display().to_string()).monospace().small();
                 ui.add(egui::Label::new(text).truncate());
             });
         }

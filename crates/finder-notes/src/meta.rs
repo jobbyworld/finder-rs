@@ -96,6 +96,83 @@ pub struct ChoiceOption {
     pub color: String,
 }
 
+/// What the text of a property (or the labels of its list) is, so that it can be clicked: a mail address, a web
+/// address or a phone number. Read for the types `text` and `choice` only.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkKind {
+    #[default]
+    None,
+    Email,
+    Url,
+    Tel,
+}
+
+impl LinkKind {
+    pub const ALL: [LinkKind; 4] = [LinkKind::None, LinkKind::Email, LinkKind::Url, LinkKind::Tel];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            LinkKind::None => "Aucun",
+            LinkKind::Email => "E-mail",
+            LinkKind::Url => "URL",
+            LinkKind::Tel => "Téléphone",
+        }
+    }
+
+    /// The SVG mark of the button that opens a value
+    pub fn glyph(self) -> Option<finder_widgets::icons::Glyph> {
+        use finder_widgets::icons::Glyph;
+        match self {
+            LinkKind::None => None,
+            LinkKind::Email => Some(Glyph::Mail),
+            LinkKind::Url => Some(Glyph::External),
+            LinkKind::Tel => Some(Glyph::Phone),
+        }
+    }
+
+    /// The address to open for `text` (`mailto:…`, `https://…`, `tel:…`); None when the text is empty or is not of the
+    /// kind (a text with a space is not an address, a phone number needs three digits)
+    pub fn href(self, text: &str) -> Option<String> {
+        let text = text.trim();
+        if text.is_empty() {
+            return None;
+        }
+        match self {
+            LinkKind::None => None,
+            LinkKind::Email => {
+                let address = text.strip_prefix("mailto:").unwrap_or(text);
+                let (user, host) = address.split_once('@')?;
+                let ok = !user.is_empty() && host.contains('.') && !host.starts_with('.') && !host.ends_with('.') && !host.contains('@') && !address.chars().any(char::is_whitespace);
+                ok.then(|| format!("mailto:{address}"))
+            }
+            LinkKind::Url => {
+                if text.chars().any(char::is_whitespace) {
+                    return None;
+                }
+                let lower = text.to_ascii_lowercase();
+                if lower.starts_with("http://") || lower.starts_with("https://") {
+                    return (text.len() > lower.find("//").unwrap_or(0) + 2).then(|| text.to_owned());
+                }
+                let host = text.split(['/', '?', '#']).next().unwrap_or("");
+                (host.contains('.') && !host.starts_with('.') && !host.ends_with('.') && !text.contains("://") && !text.contains('@')).then(|| format!("https://{text}"))
+            }
+            LinkKind::Tel => {
+                let number = text.strip_prefix("tel:").unwrap_or(text);
+                if !number.chars().all(|c| c.is_ascii_digit() || " +-.()/".contains(c)) {
+                    return None;
+                }
+                let digits: String = number.chars().filter(|c| c.is_ascii_digit()).collect();
+                if digits.len() < 3 {
+                    return None;
+                }
+                let plus = if number.trim_start().starts_with('+') { "+" } else { "" };
+                Some(format!("tel:{plus}{digits}"))
+            }
+        }
+    }
+}
+
 /// The configuration of a property (`meta_defs.config`, JSON). Only what a type needs is read.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -106,6 +183,8 @@ pub struct Config {
     pub mode: ListMode,
     pub multiple: bool,
     pub options: Vec<ChoiceOption>,
+    /// text and choice: the values are mail addresses, web addresses or phone numbers, and can be clicked
+    pub link: LinkKind,
     /// the id the next option gets (ids are never reused)
     pub next_id: i64,
     // number
@@ -717,6 +796,34 @@ pub fn parse_input(def: &mut MetaDef, text: &str, today: chrono::NaiveDate) -> O
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_link_kind_gives_the_address_to_open_or_nothing() {
+        use super::LinkKind::{Email, Tel, Url};
+        assert_eq!(Email.href(" a.b@ex.fr "), Some("mailto:a.b@ex.fr".into()));
+        assert_eq!(Email.href("mailto:a@ex.fr"), Some("mailto:a@ex.fr".into()));
+        assert_eq!(Email.href("a@ex"), None);
+        assert_eq!(Email.href("a b@ex.fr"), None);
+        assert_eq!(Email.href("@ex.fr"), None);
+        assert_eq!(Url.href("https://ex.fr/a?b=1"), Some("https://ex.fr/a?b=1".into()));
+        assert_eq!(Url.href("www.ex.fr/page"), Some("https://www.ex.fr/page".into()));
+        assert_eq!(Url.href("bonjour"), None);
+        assert_eq!(Url.href("deux mots.fr"), None);
+        assert_eq!(Url.href("https://"), None);
+        assert_eq!(Tel.href("+33 6 12.34.56.78"), Some("tel:+33612345678".into()));
+        assert_eq!(Tel.href("01 23 45 67 89"), Some("tel:0123456789".into()));
+        assert_eq!(Tel.href("12"), None);
+        assert_eq!(Tel.href("appeler le 0123"), None);
+        assert_eq!(super::LinkKind::None.href("a@ex.fr"), None);
+        assert_eq!(Email.href(""), None);
+    }
+
+    #[test]
+    fn the_link_flag_is_kept_in_the_config_and_old_configs_have_none() {
+        let c = Config::parse(&Config { link: LinkKind::Tel, ..Config::default() }.to_json());
+        assert_eq!(c.link, LinkKind::Tel);
+        assert_eq!(Config::parse("{\"multiple\":true}").link, LinkKind::None);
+    }
+
     fn date_def(time: bool, range: bool) -> MetaDef {
         MetaDef { id: 1, name: "d".into(), ty: MetaType::Date, description: String::new(), config: Config { time, range, ..Config::default() } }
     }

@@ -114,7 +114,7 @@ The definitions of the meta properties (see `crates/finder-notes/src/meta.rs`).
 | `name` | TEXT NOT NULL UNIQUE | name of the property |
 | `type` | TEXT NOT NULL | `text`, `longtext`, `number`, `bool`, `date`, `choice` or `formula` (a name, so a type can be added with no migration) |
 | `description` | TEXT NOT NULL DEFAULT `''` | |
-| `config` | TEXT NOT NULL DEFAULT `'{}'` | JSON: for a `choice` `mode` (`closed` or `open`), `multiple`, `options` (`id`, `label`, `color`), `next_id`; for a `number` `unit`, `decimals`; for a `formula` `formula`, a template like an f-string (`{filename} {Statut}`) |
+| `config` | TEXT NOT NULL DEFAULT `'{}'` | JSON: for a `choice` `mode` (`closed` or `open`), `multiple`, `options` (`id`, `label`, `color`), `next_id`; for a `text` or a `choice` `link` (`none`, `email`, `url` or `tel`: the values are addresses and a button opens them); for a `number` `unit`, `decimals`; for a `formula` `formula`, a template like an f-string (`{filename} {Statut}`) |
 | `position` | INTEGER NOT NULL DEFAULT 0 | order of the properties |
 
 ### `meta_values`
@@ -126,7 +126,7 @@ The value of a property on a file or folder. Only own values are stored.
 | `path` | TEXT NOT NULL | the file or folder |
 | `def_id` | INTEGER NOT NULL, FK `meta_defs(id)` ON DELETE CASCADE | |
 | `value` | TEXT NOT NULL | `text`: as typed; `number`: decimal; `bool`: `1`/`0`; `date`: seconds since 1970 (midnight UTC); `choice`: the **id** of an option (`3`), or a JSON list of ids (`[3,5]`) when `multiple` |
-| `source` | TEXT NOT NULL DEFAULT `'user'` | `user` (typed), or `auto:<id>` (written by the rule `meta_rules.id`) |
+| `source` | TEXT NOT NULL DEFAULT `'user'` | `user` (typed), `auto:<id>` (written by the rule `meta_rules.id`), or `fm` (read from the front matter of a note) |
 
 Primary key `(path, def_id)`; index `meta_values_def(def_id)`.
 
@@ -157,6 +157,24 @@ A rule writes its values on the **folders** (the items below inherit them) into 
 values it wrote before, and never replaces a value that is already there (typed by the person: source `user`). The
 folder name is read as a value of the type of the property (a number, a date, an option: a closed list ignores a name
 it does not have, an open one adds it).
+
+### `fm_info`
+
+The notes whose front matter was read (`finder_store::fmimport`): a markdown note is read again only when its `size` or its
+`mtime` is not the one kept here.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `path` | TEXT PRIMARY KEY | the note (stored path) |
+| `size`, `mtime` | INTEGER, REAL | of the note when it was read |
+
+Each time a folder is recorded, the `.md` notes in it that are new or changed are read (the first 256 KiB). Each key of the
+front matter is a property of the same name (case ignored), made when it does not exist, with the type of its value: a list
+is an open `choice` with several answers (the items join the list), a boolean `bool`, a number `number`, a date (also a
+quoted `'2027-02-15'`) `date` (with the time for a datetime), else `text`. The values go on the note itself, with the
+source `fm`: they are removed and written again at each reading, and never replace a value that is already there (typed,
+or from a rule). A value that the type does not accept (a word for a number, an option a closed list does not have) is
+left out. The values of a note that is gone are removed with it.
 
 > The old table `notes` (a free text per file) is no longer declared or read: the meta properties replace it. A base
 > that has it keeps it, untouched.

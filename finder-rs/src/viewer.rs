@@ -503,11 +503,17 @@ fn pdf_body(ui: &mut egui::Ui, p: &mut PdfBody) {
         return;
     }
     if needs_password {
-        ui.label("🔒 Ce PDF est protégé par un mot de passe.");
+        ui.horizontal(|ui| {
+            ui.add(finder_widgets::icons::Glyph::Lock.image(ui.visuals().text_color(), 14.0));
+            ui.label("Ce PDF est protégé par un mot de passe.");
+        });
         return;
     }
     if let Some(error) = error {
-        ui.colored_label(ui.visuals().error_fg_color, format!("⚠ {error}"));
+        ui.horizontal(|ui| {
+            ui.add(finder_widgets::icons::Glyph::Alert.image(ui.visuals().error_fg_color, 14.0));
+            ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+        });
         return;
     }
     let floating = crate::notes::floating_toc() && !p.outline_open && !p.grid;

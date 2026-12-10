@@ -657,7 +657,7 @@ fn paint_page(ui: &egui::Ui, doc: &Arc<Doc>, page: usize, geo: Geo, dark: bool, 
             painter.add(egui::Shape::mesh(mesh));
         }
         (None, Some(why)) => {
-            painter.text(rect.center(), Align2::CENTER_CENTER, format!("⚠ {why}"), FontId::proportional(14.0), sign);
+            painter.text(rect.center(), Align2::CENTER_CENTER, why.to_string(), FontId::proportional(14.0), sign);
         }
         (None, None) => {
             painter.text(rect.center(), Align2::CENTER_CENTER, "…", FontId::proportional(20.0), sign);

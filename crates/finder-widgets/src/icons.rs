@@ -304,6 +304,51 @@ pub fn svg_with_stroke(source: &str, color: egui::Color32) -> Option<egui::Image
     })
 }
 
+/// The small SVG marks of the interface (`assets/icons`, white strokes tinted at the drawing): used where a glyph of
+/// the text ("✉", "📅", "⚠") would depend on the fonts
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Glyph {
+    Mail,
+    External,
+    Phone,
+    Calendar,
+    Alert,
+    Lock,
+    Pin,
+    Search,
+    Check,
+    Folder,
+    Document,
+    ChevronLeft,
+    ChevronRight,
+}
+
+impl Glyph {
+    fn source(self) -> (&'static str, &'static [u8]) {
+        match self {
+            Glyph::Mail => ("bytes://glyph/mail.svg", include_bytes!("../../../assets/icons/mail.svg")),
+            Glyph::External => ("bytes://glyph/external-link.svg", include_bytes!("../../../assets/icons/external-link.svg")),
+            Glyph::Phone => ("bytes://glyph/phone.svg", include_bytes!("../../../assets/icons/phone.svg")),
+            Glyph::Calendar => ("bytes://glyph/calendar.svg", include_bytes!("../../../assets/icons/calendar.svg")),
+            Glyph::Alert => ("bytes://glyph/alert.svg", include_bytes!("../../../assets/icons/alert.svg")),
+            Glyph::Lock => ("bytes://glyph/lock.svg", include_bytes!("../../../assets/icons/lock.svg")),
+            Glyph::Pin => ("bytes://glyph/pin.svg", include_bytes!("../../../assets/icons/pin.svg")),
+            Glyph::Search => ("bytes://glyph/search.svg", include_bytes!("../../../assets/icons/search.svg")),
+            Glyph::Check => ("bytes://glyph/check.svg", include_bytes!("../../../assets/icons/check.svg")),
+            Glyph::Folder => ("bytes://glyph/folder.svg", include_bytes!("../../../assets/icons/folder.svg")),
+            Glyph::Document => ("bytes://glyph/document.svg", include_bytes!("../../../assets/icons/document.svg")),
+            Glyph::ChevronLeft => ("bytes://glyph/chevron-left.svg", include_bytes!("../../../assets/icons/chevron-left.svg")),
+            Glyph::ChevronRight => ("bytes://glyph/chevron-right.svg", include_bytes!("../../../assets/icons/chevron-right.svg")),
+        }
+    }
+
+    /// The image, square of `size` points, drawn in `tint`
+    pub fn image(self, tint: egui::Color32, size: f32) -> egui::Image<'static> {
+        let (uri, bytes) = self.source();
+        egui::Image::from_bytes(uri, bytes).tint(tint).fit_to_exact_size(egui::vec2(size, size))
+    }
+}
+
 const CLOSE_ICON: &[u8] = include_bytes!("../../../assets/icons/close.svg");
 
 /// A small flat button with a cross (`assets/icons/close.svg`, tinted like the text): to remove a line, a criterion, a

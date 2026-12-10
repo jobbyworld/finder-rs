@@ -506,7 +506,7 @@ impl FinderApp {
             text += &format!(" — {} sélectionné(s)", self.selected.len());
         }
         if let Some(error) = lock(&self.core).error() {
-            text += &format!(" — ⚠ surveillance indisponible: {error}");
+            text += &format!(" — surveillance indisponible : {error}");
         }
         self.info_text(ui, text);
         if let Some((paths, cut)) = &self.clipboard {

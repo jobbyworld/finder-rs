@@ -27,8 +27,12 @@ const CHEVRON_RIGHT: &[u8] = include_bytes!("../../../assets/icons/chevron-right
 /// The height of a row and of the header
 const ROW: f32 = 28.0;
 const HEADER: f32 = 40.0;
-/// The width of the names on the left
+/// The width of the names on the left to start with, and the least and the most (a share of the width) it is dragged to
 const NAMES: f32 = 220.0;
+const NAMES_MIN: f32 = 100.0;
+const NAMES_MAX_SHARE: f32 = 0.7;
+/// The width of the place that is grabbed to resize the names
+const GRIP: f32 = 8.0;
 /// The part of the right end of a bar that changes its end
 const HANDLE: f32 = 7.0;
 
@@ -74,6 +78,10 @@ pub struct GanttViewState {
     selected: Option<String>,
     /// the pixels of a wheel turn not yet a whole day
     pan: f32,
+    /// the width of the column of the names, dragged by its right edge (None: `NAMES`; kept for the session, not in the file)
+    names: Option<f32>,
+    /// the groups folded, by label
+    collapsed: std::collections::HashSet<String>,
 }
 
 impl GanttViewState {
@@ -130,7 +138,8 @@ pub fn gantt_view(ui: &mut Ui, state: &mut GanttViewState, input: &CalendarInput
 
     // the header: previous, today, next, the scale
     let width = ui.available_width();
-    let shown_days = (((width - NAMES).max(dw * 7.0)) / dw).floor() as i64;
+    let names = state.names.unwrap_or(NAMES).clamp(NAMES_MIN, (width * NAMES_MAX_SHARE).max(NAMES_MIN));
+    let shown_days = (((width - names).max(dw * 7.0)) / dw).floor() as i64;
     let origin = *state.origin.get_or_insert_with(|| {
         // today a fifth into the time line, or the first bar if every bar is in the future
         let first = state.events.iter().map(|e| e.start).min();
@@ -180,7 +189,9 @@ pub fn gantt_view(ui: &mut Ui, state: &mut GanttViewState, input: &CalendarInput
                 continue;
             }
             lines.push(Line::Group(g));
-            lines.extend(bars.into_iter().map(Line::Bar));
+            if !state.collapsed.contains(&group.label) {
+                lines.extend(bars.into_iter().map(Line::Bar));
+            }
         }
     }
 
@@ -197,7 +208,7 @@ pub fn gantt_view(ui: &mut Ui, state: &mut GanttViewState, input: &CalendarInput
     let (head, _) = ui.allocate_exact_size(vec2(width, HEADER), Sense::hover());
     let x_of = |d: NaiveDate, left: f32| left + (d - origin).num_days() as f32 * dw;
     let painter = ui.painter_at(head);
-    let left = head.left() + NAMES;
+    let left = head.left() + names;
     painter.rect_filled(head, 0.0, v.faint_bg_color);
     painter.text(pos2(head.left() + 8.0, head.center().y), Align2::LEFT_CENTER, input.vues.title_of(&layout.title), small.clone(), v.weak_text_color());
     let mid = head.top() + HEADER / 2.0;
@@ -222,6 +233,22 @@ pub fn gantt_view(ui: &mut Ui, state: &mut GanttViewState, input: &CalendarInput
         }
     }
     painter.hline(head.x_range(), head.bottom(), Stroke::new(1.0, grid));
+    // the right edge of the names is dragged to give them more or less room (the grip goes down the lines too)
+    let mut grip = |ui: &mut Ui, rect: Rect, id: &str| {
+        let r = ui.interact(rect, egui::Id::unique(("gantt-names-grip", input.id, input.view, id)), Sense::drag());
+        if r.hovered() || r.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        }
+        if r.dragged() {
+            let next = (names + r.drag_delta().x).clamp(NAMES_MIN, (width * NAMES_MAX_SHARE).max(NAMES_MIN));
+            state.names = Some(next);
+            ui.ctx().request_repaint();
+        }
+        if r.double_clicked() {
+            state.names = None;
+        }
+    };
+    grip(ui, Rect::from_min_max(pos2(left - GRIP / 2.0, head.top()), pos2(left + GRIP / 2.0, head.bottom())), "head");
 
     // the lines, in a vertical scroll; a horizontal wheel (or shift + wheel) moves the time line
     let room = input.max_height.map(|h| (h - HEADER - 40.0 - if state.undated > 0 { 20.0 } else { 0.0 }).max(80.0));
@@ -234,7 +261,7 @@ pub fn gantt_view(ui: &mut Ui, state: &mut GanttViewState, input: &CalendarInput
     scroll.show(ui, |ui| {
         let (area, _) = ui.allocate_exact_size(vec2(width, (lines.len().max(1)) as f32 * ROW), Sense::hover());
         let painter = ui.painter_at(area);
-        let left = area.left() + NAMES;
+        let left = area.left() + names;
         let right = area.right();
         // the weekends (day scale), the weeks or the months, and today
         for n in 0..=shown_days {
@@ -257,6 +284,7 @@ pub fn gantt_view(ui: &mut Ui, state: &mut GanttViewState, input: &CalendarInput
             painter.vline(tx, area.y_range(), Stroke::new(1.5, accent));
         }
         painter.vline(left, area.y_range(), Stroke::new(1.0, grid));
+        grip(ui, Rect::from_min_max(pos2(left - GRIP / 2.0, area.top()), pos2(left + GRIP / 2.0, area.bottom())), "body");
         if lines.is_empty() {
             painter.text(area.left_top() + vec2(8.0, ROW / 2.0), Align2::LEFT_CENTER, &input.texts.empty, font.clone(), v.weak_text_color());
         }
@@ -269,8 +297,18 @@ pub fn gantt_view(ui: &mut Ui, state: &mut GanttViewState, input: &CalendarInput
             let e = match line {
                 Line::Group(g) => {
                     let group = &state.groups[*g];
-                    painter.rect_filled(row, 0.0, v.faint_bg_color);
-                    painter.text(pos2(row.left() + 8.0, row.center().y), Align2::LEFT_CENTER, format!("{} ({})", group.label, group.rows.len()), font.clone(), v.strong_text_color());
+                    let folded = state.collapsed.contains(&group.label);
+                    // the header folds and opens its group: a click anywhere on its line but the grip
+                    let header = ui.interact(Rect::from_min_max(row.min, pos2(left - GRIP / 2.0, row.max.y)), egui::Id::unique(("gantt-group", input.id, input.view, &group.label)), Sense::click());
+                    painter.rect_filled(row, 0.0, if header.hovered() { v.widgets.hovered.weak_bg_fill } else { v.faint_bg_color });
+                    // a chevron: pointing right when folded, down when open
+                    let c = pos2(row.left() + 12.0, row.center().y);
+                    let points = if folded { vec![c + vec2(-2.0, -4.0), c + vec2(3.0, 0.0), c + vec2(-2.0, 4.0)] } else { vec![c + vec2(-4.0, -2.0), c + vec2(4.0, -2.0), c + vec2(0.0, 3.0)] };
+                    painter.add(egui::Shape::convex_polygon(points, v.weak_text_color(), Stroke::NONE));
+                    painter.with_clip_rect(Rect::from_min_max(row.min, pos2(left - 6.0, row.max.y))).text(pos2(row.left() + 22.0, row.center().y), Align2::LEFT_CENTER, format!("{} ({})", group.label, group.rows.len()), font.clone(), v.strong_text_color());
+                    if header.clicked() && !state.collapsed.remove(&group.label) {
+                        state.collapsed.insert(group.label.clone());
+                    }
                     continue;
                 }
                 Line::Bar(e) => &state.events[*e],
@@ -282,7 +320,7 @@ pub fn gantt_view(ui: &mut Ui, state: &mut GanttViewState, input: &CalendarInput
                 painter.rect_filled(row, 0.0, v.selection.bg_fill.gamma_multiply(0.25));
             }
             // the name
-            let name_rect = Rect::from_min_max(row.min, pos2(left - 6.0, row.max.y));
+            let name_rect = Rect::from_min_max(row.min, pos2(left - GRIP / 2.0, row.max.y));
             let name = ui.interact(name_rect, egui::Id::unique(("gantt-name", input.id, &e.id)), Sense::click());
             let name_painter = painter.with_clip_rect(name_rect);
             name_painter.text(pos2(row.left() + 8.0 + if state.groups.is_empty() { 0.0 } else { 10.0 }, row.center().y), Align2::LEFT_CENTER, &e.title, font.clone(), v.text_color());
@@ -457,6 +495,16 @@ mod tests {
         let ctx = egui::Context::default();
         let mut state = GanttViewState::new();
         for n in 0..3 {
+            let mut out = GanttViewOutput::default();
+            let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 600.0))), time: Some(n as f64 * 0.1), ..Default::default() };
+            let mut o = ctx.run_ui(raw, |ui| out = gantt_view(ui, &mut state, &input));
+            o.textures_delta.clear();
+            assert!(out.edits.is_empty() && out.config.is_empty() && out.opened.is_empty(), "{out:?}");
+        }
+        // the names resized and the groups folded: still draws, still changes nothing
+        state.names = Some(150.0);
+        state.collapsed.insert("x".into());
+        for n in 3..5 {
             let mut out = GanttViewOutput::default();
             let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 600.0))), time: Some(n as f64 * 0.1), ..Default::default() };
             let mut o = ctx.run_ui(raw, |ui| out = gantt_view(ui, &mut state, &input));

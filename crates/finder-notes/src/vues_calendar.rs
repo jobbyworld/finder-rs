@@ -147,7 +147,7 @@ pub fn events_of(input: &CalendarInput, layout: &CalendarLayout) -> (Vec<CalEven
         let start = from.date();
         let text = |id: &str| match input.ev.value(&note, id) {
             Ok(v) => cell_text(&v, input.vues.format_of(id), input.now, input.texts),
-            Err(e) => format!("⚠ {e}"),
+            Err(e) => e.to_string(),
         };
         let mut title = text(&layout.title);
         if title.is_empty() {

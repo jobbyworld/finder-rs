@@ -95,6 +95,7 @@ pub struct VuesTexts {
     pub shown_columns: String,
     pub all_columns: String,
     pub show_empty: String,
+    pub hide_empty_columns: String,
     pub cover: String,
     pub wip: String,
     pub summaries_title: String,
@@ -185,6 +186,7 @@ impl Default for VuesTexts {
             shown_columns: "Colonnes affichées".into(),
             all_columns: "Toutes".into(),
             show_empty: "Colonne « Sans valeur »".into(),
+            hide_empty_columns: "Masquer les colonnes vides".into(),
             cover: "Vignette des images".into(),
             wip: "Limite".into(),
             summaries_title: "Résumés".into(),
@@ -309,6 +311,30 @@ fn def_index(defs: &[MetaDef], name: &str) -> Option<usize> {
 
 /// The width of the column of the icons
 const ICON_WIDTH: f32 = 56.0;
+
+/// The buttons (SVG marks) at the right edge of a cell, one for each value that is an address of the kind: a click opens it
+/// (above the cell: the click does not select the row nor start an edit)
+fn link_strip(ui: &mut egui::Ui, rect: egui::Rect, kind: meta::LinkKind, values: &[String], salt: (&str, &str, usize)) {
+    let hrefs: Vec<(&String, String)> = values.iter().filter_map(|v| kind.href(v).map(|h| (v, h))).collect();
+    let mut right = rect.right() - 4.0;
+    for (n, (value, href)) in hrefs.iter().enumerate().rev() {
+        let spot = egui::Rect::from_min_max(egui::pos2(right - 18.0, rect.top() + 1.0), egui::pos2(right, rect.bottom() - 1.0));
+        right -= 18.0;
+        let response = ui.interact(spot.intersect(ui.clip_rect()), egui::Id::unique(("vues-link", salt.0, salt.1, salt.2, n)), Sense::click());
+        let color = if response.hovered() { ui.visuals().hyperlink_color } else { ui.visuals().weak_text_color() };
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if let Some(glyph) = kind.glyph() {
+            if spot.intersects(ui.clip_rect()) {
+                glyph.image(color, 14.0).paint_at(ui, egui::Rect::from_center_size(spot.center(), egui::vec2(14.0, 14.0)));
+            }
+        }
+        if response.on_hover_text(format!("Ouvrir {value}")).clicked() {
+            finder_style::links::open_link(ui.ctx(), href);
+        }
+    }
+}
 
 /// The column of a field id
 pub fn column_spec(vues: &Vues, id: &str, defs: &[MetaDef]) -> ColumnSpec {
@@ -558,7 +584,7 @@ fn compute(state: &mut TableState, input: &TableInput, order: &[String]) {
             let v = if spec.unknown { Ok(V::Null) } else { input.ev.value(&note, &spec.id) };
             texts.push(match &v {
                 Ok(v) => cell_text(v, spec.format.as_deref(), input.now, input.texts),
-                Err(e) => format!("⚠ {e}"),
+                Err(e) => e.to_string(),
             });
             values.push(v);
         }
@@ -789,12 +815,21 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
                 Some(ChoiceChange::Clear) => Some(vec![]),
                 _ => None,
             };
+            if def.config.link != meta::LinkKind::None {
+                let labels: Vec<String> = selected.iter().filter_map(|i| i.parse::<i64>().ok()).filter_map(|i| def.config.label_of(i)).map(str::to_owned).collect();
+                link_strip(ui, rect, def.config.link, &labels, (input.id, &row.id, c));
+            }
             if let Some(ids) = ids {
                 let stored = (!ids.is_empty()).then(|| meta::encode_ids(&ids, multiple));
                 let v = stored.as_deref().map_or(V::Null, |s| crate::vues_query::meta_value(def, s));
                 pending.push((row.id.clone(), c, stored, v));
             }
             return true;
+        }
+        if def.ty == MetaType::Text && def.config.link != meta::LinkKind::None {
+            if let Some(V::Str(value)) = &current {
+                link_strip(ui, rect, def.config.link, std::slice::from_ref(value), (input.id, &row.id, c));
+            }
         }
         if !input.editable {
             return false;
