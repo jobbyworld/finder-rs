@@ -159,6 +159,9 @@ pub struct TagStore {
     pub db: Connection,
     /// grows at every change, so a view can tell its cache is stale
     pub version: u64,
+    /// the front matters of notes that a change of a value could not write (`fmimport::write_property`), for the app
+    /// to show ([`TagStore::take_sync_errors`])
+    pub sync_errors: Vec<String>,
 }
 
 /// tags.db in the folder of the user data of the OS; FINDER_TAGS overrides it
@@ -474,7 +477,7 @@ impl TagStore {
             .unwrap_or(true);
         db.execute_batch(SCHEMA)?;
         add_index_columns(&db);
-        let store = TagStore { db, version: 0 };
+        let store = TagStore { db, version: 0, sync_errors: vec![] };
         if !had_favorites && path.is_none_or(|p| p.as_os_str() != ":memory:") {
             for (label, icon, path) in default_favorites() {
                 let position = store.next_favorite_position();

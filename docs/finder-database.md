@@ -172,9 +172,19 @@ Each time a folder is recorded, the `.md` notes in it that are new or changed ar
 front matter is a property of the same name (case ignored), made when it does not exist, with the type of its value: a list
 is an open `choice` with several answers (the items join the list), a boolean `bool`, a number `number`, a date (also a
 quoted `'2027-02-15'`) `date` (with the time for a datetime), else `text`. The values go on the note itself, with the
-source `fm`: they are removed and written again at each reading, and never replace a value that is already there (typed,
-or from a rule). A value that the type does not accept (a word for a number, an option a closed list does not have) is
-left out. The values of a note that is gone are removed with it.
+source `fm`: they are removed and written again at each reading, and **the front matter wins**: a key replaces the value
+that is there (typed, or from a rule). A value whose property has no key in the note stays. A value that the type does not
+accept (a word for a number, an option a closed list does not have) is left out. The values of a note that is gone are
+removed with it. A note shown in the viewer is read when it is opened (whatever `fm_info` says) and again each time its
+size or its date moves (typed in the note, written by another program).
+
+The other way, a value of a note changed in the app (`TagStore::set_meta_value`: a cell of a `.vues`, the properties
+pane; an option of a choice removed) is written in its front matter (`fmimport::write_property`, by the guarded write):
+the key that has the name of the property, whatever its case, or a new key with the name of the property; a choice by its
+labels (a list when it has several answers), a date as `2026-03-12` or `2026-03-12T14:30`, a range as the list of its two
+dates, an empty value removes the key. The note is then read again, so the value has the source `fm`. A note whose front
+matter is not closed is not written, and the app says so (`TagStore::take_sync_errors`). Renaming or deleting a property
+does not change the keys of the notes.
 
 > The old table `notes` (a free text per file) is no longer declared or read: the meta properties replace it. A base
 > that has it keeps it, untouched.

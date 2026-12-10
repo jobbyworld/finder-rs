@@ -445,6 +445,8 @@ pub struct FinderApp {
     pub activity: std::collections::VecDeque<String>,
     select_after: Vec<PathBuf>,
     pub tags: Option<TagStore>,
+    /// the note shown whose front matter was last read into the base, with its size and date (read again when they move)
+    fm_synced: Option<(PathBuf, Option<(u64, Option<std::time::SystemTime>)>)>,
     pub search_state: crate::search::Search,
     pub index_search: crate::indexsearch::IndexSearch,
     /// how many items the Récents pane asks for
@@ -796,6 +798,7 @@ impl FinderApp {
             activity: Default::default(),
             select_after: Vec::new(),
             tags: TagStore::open(None).ok(),
+            fm_synced: None,
             search_state: Default::default(),
             index_search: Default::default(),
             recent_limit: crate::tagsui::RECENT_PAGE,

@@ -257,6 +257,10 @@ fn show_in(b: &mut VuesBody, ui: &mut egui::Ui, opens: &mut Vec<OpenRequest>, he
     } else if !out.edits.is_empty() || !out.tag_moves.is_empty() || !out.tag_edits.is_empty() {
         lines.push("Base des étiquettes introuvable : rien n'est écrit".into());
     }
+    // the notes whose front matter could not take the value
+    if let Some(store) = b.store.as_mut() {
+        lines.extend(store.take_sync_errors());
+    }
     if !out.config.is_empty() {
         let result = finder_store::guarded_write::write_guarded(&b.path, |disk| match vues::apply(&disk.replace("\r\n", "\n"), &out.config) {
             Ok(new) if new == disk.replace("\r\n", "\n") => Ok(None),

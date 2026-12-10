@@ -102,7 +102,31 @@ impl TagStore {
                 );
             }
         }
+        self.write_front_matter(path, def);
         self.changed();
+    }
+
+    /// A markdown note gets the value in its front matter (see `fmimport`); what fails is kept for the app
+    fn write_front_matter(&mut self, path: &Path, def: i64) {
+        if let Err(line) = crate::fmimport::write_property(&mut self.db, path, def) {
+            finder_style::dlog!("sqlite", "front matter not written: {line}");
+            self.sync_errors.push(line);
+        }
+    }
+
+    /// The front matters that could not be written since the last call
+    pub fn take_sync_errors(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.sync_errors)
+    }
+
+    /// Reads the front matter of a note into the base when it changed since the last reading (a note written), or always
+    /// when `force` (a note opened); true when values changed
+    pub fn import_front_matter(&mut self, path: &Path, force: bool) -> bool {
+        let written = crate::fmimport::import_note(&mut self.db, path, force) > 0;
+        if written {
+            self.changed();
+        }
+        written
     }
 
     /// How many items hold a value of a property
@@ -142,6 +166,7 @@ impl TagStore {
     fn replace_choice_option(&mut self, def: i64, from: i64, into: Option<i64>) {
         let Some(mut d) = self.meta_def(def).filter(|d| d.ty == MetaType::Choice) else { return };
         let multiple = d.config.multiple;
+        let mut touched = vec![];
         for (path, mut ids) in self.choice_rows(def) {
             if !ids.contains(&from) {
                 continue;
@@ -154,6 +179,7 @@ impl TagStore {
                 }
             }
             let text = encode_ids(&ids, multiple);
+            touched.push(path.clone());
             if text.is_empty() {
                 let _ = self.db.execute("DELETE FROM meta_values WHERE path = ? AND def_id = ?", params![path, def]);
             } else {
@@ -162,6 +188,10 @@ impl TagStore {
         }
         d.config.remove_option(from);
         self.update_meta(&d);
+        // the notes say the labels that are left
+        for path in touched {
+            self.write_front_matter(Path::new(&path), def);
+        }
     }
 }
 

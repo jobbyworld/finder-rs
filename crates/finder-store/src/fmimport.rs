@@ -1,11 +1,17 @@
-//! The front matter of the markdown notes, read into the meta properties when the files are indexed.
+//! The front matter of the markdown notes and the meta properties, kept the same both ways.
 //!
-//! A key of the front matter is a property of the same name (case ignored); a key without one makes it, with the type of
-//! its value (a list: a choice with several answers and an open list, a boolean: yes / no, a number, a date, else a text).
-//! The values go on the note itself, with the source `fm`. A value typed by the person, or written by a rule of the
-//! folders, is never replaced; the values of `fm` are written again when the note changes (a key that left the front
-//! matter takes its value away). A note is read again only when its size or its date is not the ones of the last reading
-//! (`fm_info`), and only its first bytes are read.
+//! **Markdown → base** ([`import_rows`], [`import_note`]): when the files are indexed and when a note is shown, a key of
+//! the front matter is a property of the same name (case ignored); a key without one makes it, with the type of its value
+//! (a list: a choice with several answers and an open list, a boolean: yes / no, a number, a date, else a text). The
+//! values go on the note itself, with the source `fm`, and the front matter wins: a value typed in the app or written by
+//! a rule is replaced by the one of the key. A key that left the front matter takes its value away; a value of the base
+//! whose property has no key in the note stays. A note is read again only when its size or its date is not the ones of
+//! the last reading (`fm_info`), and only its first bytes are read.
+//!
+//! **Base → markdown** ([`write_property`]): a value changed in the app (a cell of a `.vues`, the properties pane) is
+//! written in the front matter of the note, under the key that has the name of the property (the one already written,
+//! whatever its case), by the guarded write; an empty value removes the key. The note is then read again, so the value
+//! has the source `fm`.
 
 use std::io::Read;
 use std::path::Path;
@@ -73,6 +79,90 @@ pub fn import_rows(db: &mut Connection, rows: &[(String, String, bool, i64, f64)
     written
 }
 
+/// The size and the date of a file as the index keeps them
+fn stat(path: &Path) -> Option<(i64, f64)> {
+    let m = std::fs::metadata(path).ok()?;
+    let modified = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64();
+    Some((m.len() as i64, modified))
+}
+
+/// Reads the front matter of one note into the base if it changed since it was last read, or always when `force` (a
+/// note opened: what the base holds becomes what the note says). Returns the number of values written
+pub fn import_note(db: &mut Connection, path: &Path, force: bool) -> usize {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let Some((size, modified)) = stat(path) else { return 0 };
+    let key = crate::tagstore::key(path);
+    if force {
+        // the table may not exist yet
+        let _ = db.execute("DELETE FROM fm_info WHERE path = ?", params![key]);
+    }
+    import_rows(db, &[(key, name, false, size, modified)])
+}
+
+/// The value of a property as the front matter writes it: a choice by its labels (a list when it has several answers),
+/// a date as `2026-03-12` or `2026-03-12T14:30`, a range as the list of its two dates. None: nothing to write (a formula,
+/// a value that does not read)
+pub fn front_matter_value(def: &MetaDef, stored: &str) -> Option<Value> {
+    Some(match def.ty {
+        MetaType::Text | MetaType::LongText => Value::Text(stored.to_owned()),
+        MetaType::Number => Value::Number(stored.trim().parse::<f64>().ok().filter(|n| n.is_finite())?),
+        MetaType::Bool => Value::Bool(stored.trim() == "1"),
+        MetaType::Date => {
+            let one = |s: f64| {
+                let d = chrono::DateTime::from_timestamp(s.floor() as i64, 0)?.naive_utc();
+                Some(if def.config.time { d.format("%Y-%m-%dT%H:%M").to_string() } else { d.format("%Y-%m-%d").to_string() })
+            };
+            match finder_notes::meta::date_parts(stored) {
+                (Some(a), Some(b)) => Value::List(vec![one(a)?, one(b)?]),
+                (Some(a), None) if def.config.time => Value::DateTime(one(a)?),
+                (Some(a), None) => Value::Date(one(a)?),
+                _ => return None,
+            }
+        }
+        MetaType::Choice => {
+            let labels: Vec<String> = decode_ids(stored).into_iter().filter_map(|id| def.config.label_of(id).map(str::to_owned)).collect();
+            if def.config.multiple {
+                Value::List(labels)
+            } else {
+                Value::Text(labels.into_iter().next()?)
+            }
+        }
+        MetaType::Formula => return None,
+    })
+}
+
+/// Writes the value of the property `def` of the note `path`, as the base holds it, in the front matter of the note (see
+/// the module). Ok(false): nothing written (not a markdown note, a note that is gone, the key already says it)
+pub fn write_property(db: &mut Connection, path: &Path, def: i64) -> Result<bool, String> {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if !is_markdown(&name) || !path.is_file() {
+        return Ok(false);
+    }
+    let Some(def) = defs(db).into_iter().find(|d| d.id == def) else { return Ok(false) };
+    if def.ty == MetaType::Formula {
+        return Ok(false);
+    }
+    let stored: Option<String> = db.query_row("SELECT value FROM meta_values WHERE path = ? AND def_id = ?", params![crate::tagstore::key(path), def.id], |r| r.get(0)).optional().ok().flatten();
+    let value = stored.as_deref().and_then(|s| front_matter_value(&def, s));
+    let written = crate::guarded_write::write_guarded(path, |disk| {
+        if disk.starts_with("---") && frontmatter::split(disk).front.is_none() {
+            return Err("le front matter n'est pas fermé".into());
+        }
+        let fm = frontmatter::read(disk);
+        let entry = fm.entries.iter().find(|e| e.key.trim().to_lowercase() == def.name.to_lowercase());
+        let edit = match (&value, entry) {
+            (None, None) => return Ok(None),
+            (None, Some(e)) => frontmatter::Edit::Remove { key: e.key.clone() },
+            (Some(v), Some(e)) if dated(&e.value) == *v || e.value == *v => return Ok(None),
+            (Some(v), e) => frontmatter::Edit::Set { key: e.map_or_else(|| def.name.clone(), |e| e.key.clone()), value: v.clone() },
+        };
+        frontmatter::apply(disk, &[edit]).map(Some).map_err(|e| format!("propriété « {} » : {e}", def.name))
+    })?;
+    // read again: the value now comes from the front matter
+    import_note(db, path, false);
+    Ok(written == crate::guarded_write::Written::Yes)
+}
+
 fn head(path: &Path) -> Option<String> {
     let mut bytes = Vec::new();
     std::fs::File::open(path).ok()?.take(HEAD).read_to_end(&mut bytes).ok()?;
@@ -111,7 +201,14 @@ fn input_of(def: &MetaDef, value: &Value) -> Vec<String> {
         // a list goes in one text, a choice takes the items one by one
         MetaType::Text | MetaType::LongText if items.len() > 1 => vec![items.join(", ")],
         // the day and the minute: the seconds and the zone are not kept
-        MetaType::Date => items.into_iter().take(1).map(|d| if def.config.time { d.chars().take(16).collect::<String>().replace('T', " ") } else { d.chars().take(10).collect() }).collect(),
+        MetaType::Date => {
+            let one = |d: &String| if def.config.time { d.chars().take(16).collect::<String>().replace('T', " ") } else { d.chars().take(10).collect() };
+            match items.as_slice() {
+                // a range is written as a list of its two dates
+                [a, b, ..] if def.config.range => vec![format!("{} → {}", one(a), one(b))],
+                _ => items.iter().take(1).map(one).collect(),
+            }
+        }
         MetaType::Choice if !def.config.multiple => items.into_iter().take(1).collect(),
         _ => items,
     }
@@ -162,8 +259,15 @@ fn import_text(tx: &Connection, defs: &mut Vec<MetaDef>, path: &str, text: &str,
         }
         let value = if def.ty == MetaType::Choice { Some(encode_ids(&ids, def.config.multiple)).filter(|v| !v.is_empty()) } else { single };
         let Some(value) = value else { continue };
-        // DO NOTHING: a value that is there (typed, or from a rule) stays
-        written += tx.execute("INSERT INTO meta_values (path, def_id, value, source) VALUES (?, ?, ?, ?) ON CONFLICT(path, def_id) DO NOTHING", params![path, def.id, value, SOURCE]).unwrap_or(0);
+        // the front matter wins over a value typed in the app or written by a rule
+        written += tx
+            .execute(
+                "INSERT INTO meta_values (path, def_id, value, source) VALUES (?, ?, ?, ?) \
+                 ON CONFLICT(path, def_id) DO UPDATE SET value = excluded.value, source = excluded.source \
+                 WHERE meta_values.value IS NOT excluded.value OR meta_values.source IS NOT excluded.source",
+                params![path, def.id, value, SOURCE],
+            )
+            .unwrap_or(0);
     }
     written
 }
@@ -214,7 +318,7 @@ mod tests {
     }
 
     #[test]
-    fn an_existing_property_is_used_a_typed_value_stays_and_a_changed_note_is_read_again() {
+    fn an_existing_property_is_used_the_front_matter_wins_and_a_changed_note_is_read_again() {
         let (dir, db) = setup("fmimport2");
         let (a, b) = (dir.join("a.md"), dir.join("b.md"));
         let mut store = TagStore::open(Some(&db)).unwrap();
@@ -227,7 +331,7 @@ mod tests {
         let mut store = TagStore::open(Some(&db)).unwrap();
         assert_eq!(store.meta_defs().iter().filter(|d| d.name.to_lowercase() == "statut").count(), 1, "the name is found whatever its case");
         assert_eq!(value_of(&store, &a, "statut").as_deref(), Some("ouvert"));
-        assert_eq!(value_of(&store, &b, "statut").as_deref(), Some("typé"), "a typed value is never replaced");
+        assert_eq!(value_of(&store, &b, "statut").as_deref(), Some("du fichier"), "the front matter wins over a typed value");
         // a key that leaves the front matter takes its value away (the size changes, so the note is read again)
         drop(store);
         std::fs::write(&a, "---\nstatut: fermé\n---\ncorps plus long\n").unwrap();
@@ -241,6 +345,92 @@ mod tests {
         index_children(Some(&db), &dir).unwrap();
         let store = TagStore::open(Some(&db)).unwrap();
         assert_eq!(value_of(&store, &a, "statut"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_value_changed_in_the_app_is_written_in_the_front_matter() {
+        let (dir, db) = setup("fmimport_write");
+        let note = dir.join("a.md");
+        std::fs::write(&note, "---\nSTATUT: ouvert\ntitre: garde\n---\n# Corps\n").unwrap();
+        index_children(Some(&db), &dir).unwrap();
+        let mut store = TagStore::open(Some(&db)).unwrap();
+        let def = |store: &TagStore, n: &str| store.meta_defs().into_iter().find(|d| d.name.to_lowercase() == n).unwrap().id;
+        // the key keeps its case and its place; the body and the other keys stay
+        store.set_meta_value(&note, def(&store, "statut"), Some("fermé"));
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), "---\nSTATUT: fermé\ntitre: garde\n---\n# Corps\n");
+        assert_eq!(value_of(&store, &note, "statut").as_deref(), Some("fermé"));
+        // a property the note does not have is added, a number, a date, a choice of several answers
+        let prix = store.create_meta("Prix", MetaType::Number).unwrap();
+        store.set_meta_value(&note, prix, Some("12.5"));
+        let quand = store.create_meta("Quand", MetaType::Date).unwrap();
+        store.set_meta_value(&note, quand, Some(&chrono::NaiveDate::from_ymd_opt(2026, 3, 12).unwrap().and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp().to_string()));
+        let tags = store.create_meta("Thèmes", MetaType::Choice).unwrap();
+        let mut d = store.meta_def(tags).unwrap();
+        d.config.multiple = true;
+        let (x, y) = (d.config.add_option("x").unwrap(), d.config.add_option("y z").unwrap());
+        store.update_meta(&d);
+        store.set_meta_value(&note, tags, Some(&encode_ids(&[x, y], true)));
+        let fm = frontmatter::read(&std::fs::read_to_string(&note).unwrap());
+        assert_eq!(fm.get("Prix").map(|e| e.value.clone()), Some(Value::Number(12.5)));
+        assert_eq!(fm.get("Quand").map(|e| dated(&e.value)), Some(Value::Date("2026-03-12".into())));
+        assert_eq!(fm.get("Thèmes").map(|e| e.value.clone()), Some(Value::List(vec!["x".into(), "y z".into()])));
+        // removing an option takes it out of the note too
+        store.remove_choice_option(tags, x);
+        let fm = frontmatter::read(&std::fs::read_to_string(&note).unwrap());
+        assert_eq!(fm.get("Thèmes").map(|e| e.value.clone()), Some(Value::List(vec!["y z".into()])));
+        // an empty value removes the key; the values read back from the note are the same
+        store.set_meta_value(&note, def(&store, "statut"), None);
+        assert!(!std::fs::read_to_string(&note).unwrap().contains("STATUT"));
+        drop(store);
+        index_children(Some(&db), &dir).unwrap();
+        let store = TagStore::open(Some(&db)).unwrap();
+        assert_eq!(value_of(&store, &note, "statut"), None);
+        assert_eq!(value_of(&store, &note, "prix").as_deref(), Some("12.50"));
+        assert_eq!(store.meta_value(&note, quand).as_deref(), Some("1773273600"), "12/03/2026");
+        // a front matter that is not closed is not written: the app is told
+        let mut store = store;
+        std::fs::write(&note, "---\nstatut: x\n# pas fermé\n").unwrap();
+        store.set_meta_value(&note, prix, Some("3"));
+        assert_eq!(store.take_sync_errors().len(), 1);
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), "---\nstatut: x\n# pas fermé\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_note_opened_is_read_again_even_when_unchanged() {
+        let (dir, db) = setup("fmimport_open");
+        let note = dir.join("a.md");
+        std::fs::write(&note, "---\nstatut: du fichier\n---\n").unwrap();
+        index_children(Some(&db), &dir).unwrap();
+        let mut store = TagStore::open(Some(&db)).unwrap();
+        let def = store.meta_defs().into_iter().find(|d| d.name == "statut").unwrap().id;
+        // a value of the base that differs from the note (written before the notes were kept in step)
+        store.db.execute("UPDATE meta_values SET value = 'ancien', source = 'user' WHERE def_id = ?", params![def]).unwrap();
+        assert!(!store.import_front_matter(&note, false), "unchanged note: not read");
+        assert_eq!(store.meta_value(&note, def).as_deref(), Some("ancien"));
+        assert!(store.import_front_matter(&note, true), "opened: read");
+        assert_eq!(store.meta_value(&note, def).as_deref(), Some("du fichier"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_range_of_dates_goes_to_the_front_matter_and_back() {
+        let (dir, db) = setup("fmimport_range");
+        let note = dir.join("a.md");
+        std::fs::write(&note, "# Corps\n").unwrap();
+        let mut store = TagStore::open(Some(&db)).unwrap();
+        let p = store.create_meta("Période", MetaType::Date).unwrap();
+        let mut d = store.meta_def(p).unwrap();
+        d.config.range = true;
+        store.update_meta(&d);
+        let at = |m, day| chrono::NaiveDate::from_ymd_opt(2026, m, day).unwrap().and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp();
+        let stored = finder_notes::meta::encode_date(at(3, 12), Some(at(3, 20)));
+        store.set_meta_value(&note, p, Some(&stored));
+        let text = std::fs::read_to_string(&note).unwrap();
+        assert!(text.starts_with("---\n") && text.ends_with("# Corps\n"), "{text}");
+        assert_eq!(frontmatter::read(&text).get("Période").map(|e| e.value.clone()), Some(Value::List(vec!["2026-03-12".into(), "2026-03-20".into()])));
+        assert_eq!(store.meta_value(&note, p).as_deref(), Some(stored.as_str()), "read back the same");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
