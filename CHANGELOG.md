@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`.vues`: a double click on a tab renames the view in place.** The title becomes a field in the tab, selected whole: Enter or a click elsewhere keeps the name (`VuesEdit::RenameView`, written like the other changes of the file), Escape gives it up; an empty name or the same one changes nothing. The widget has the option `TabViewOptions::renamable` and tells the new title in `TabEvents::renamed`; only the `.vues` opened by itself uses it (not a block in a note).
+
 - **Kanban: keyboard navigation.** With the pointer over the board and no field in focus, ↓ ↑ move to the next and the previous card of the column, → ← to the same line of the next and of the previous column that has cards, Home and End to the first and the last card of the column; the card is scrolled into view and selected like a click (`KanbanOutput::clicked`). With nothing selected a key selects the first card.
 
 - **Properties pane: the button of an address comes before the value** (text and list flagged e-mail, URL or phone), in the pane and in the cells.

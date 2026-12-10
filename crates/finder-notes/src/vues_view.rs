@@ -525,7 +525,7 @@ pub fn vues_view(ui: &mut Ui, state: &mut VuesViewState, input: &VuesViewInput) 
     let view = state.view;
     let titles: Vec<String> = model.views.iter().map(|v| v.name.clone()).collect();
     let configurable = editable && input.mode == VuesMode::Edit;
-    let opts = TabViewOptions { add_button: configurable, reorderable: configurable && count > 1, margin: PANE_MARGIN, given: TabSet { title_spacing: Some(14.0), bar_height: Some(30.0), ..Default::default() }, ..Default::default() };
+    let opts = TabViewOptions { add_button: configurable, reorderable: configurable && count > 1, renamable: configurable, margin: PANE_MARGIN, given: TabSet { title_spacing: Some(14.0), bar_height: Some(30.0), ..Default::default() }, ..Default::default() };
     let mut config: Vec<VuesEdit> = vec![];
     let mut content_out = VuesViewOutput::default();
     ui.push_id(("finder-vues-view", input.id), |ui| {
@@ -552,6 +552,9 @@ pub fn vues_view(ui: &mut Ui, state: &mut VuesViewState, input: &VuesViewInput) 
                 state.view
             };
             out.view_changed = true;
+        }
+        if let Some((i, name)) = events.renamed.filter(|_| configurable) {
+            config.push(VuesEdit::RenameView { view: i, name });
         }
         if events.added && configurable {
             config.push(VuesEdit::AddView { kind: "table".into(), name: format!("{} {}", t.toolbar.new_view_name, model.views.len() + 1) });

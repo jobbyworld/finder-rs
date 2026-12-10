@@ -159,7 +159,7 @@ pub fn reset_tokens() {
 }
 
 /// What the user did in a tab view during the frame
-#[derive(Default, Clone, Copy, Debug, PartialEq)]
+#[derive(Default, Clone, Debug, PartialEq)]
 pub struct TabEvents {
     /// a tab was clicked (the index of the tab)
     pub selected: Option<usize>,
@@ -170,6 +170,9 @@ pub struct TabEvents {
     /// a tab was dragged to another place and dropped (`TabViewOptions::reorderable`): its index, and the index it has
     /// once moved (the other tabs shift)
     pub moved: Option<(usize, usize)>,
+    /// a tab was renamed in place (`TabViewOptions::renamable`): its index and the new title, trimmed, not empty and
+    /// not the old one
+    pub renamed: Option<(usize, String)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -179,6 +182,9 @@ pub struct TabViewOptions {
     pub add_button: bool,
     /// the tabs can be dragged to another place (told in `TabEvents::moved`, the caller reorders its titles)
     pub reorderable: bool,
+    /// a double click on a tab edits its title in the tab: Enter or a click elsewhere keeps it, Escape gives it up (told
+    /// in `TabEvents::renamed`, the caller changes its titles)
+    pub renamable: bool,
     /// the options of the call, that win over the tokens
     pub given: TabSet,
     /// space inside the pane around the content
@@ -214,17 +220,36 @@ pub fn tab_view(ui: &mut Ui, titles: &[String], active: usize, opts: &TabViewOpt
     let mut active_rect = None;
     let mut rects: Vec<Rect> = Vec::with_capacity(titles.len());
     let drag_id = ui.auto_id_with("tab-drag");
+    // the tab whose title is being typed: (its index, the text typed, the field has had the focus)
+    let rename_id = ui.auto_id_with("tab-rename");
+    let mut renaming: Option<(usize, String, bool)> = if opts.renamable { ui.data(|d| d.get_temp(rename_id)) } else { None };
+    if renaming.as_ref().is_some_and(|r| r.0 >= titles.len()) {
+        renaming = None;
+    }
+    // a rename started or ended in the loop, applied after it (the field borrows `renaming` while it is drawn)
+    let mut start_rename: Option<usize> = None;
+    let mut end_rename = false;
     for (i, title) in titles.iter().enumerate() {
         let is_active = i == active;
         let style = |hovered: bool| if is_active { &selected } else if hovered { &hover } else { &idle };
         let color = style(false).text;
-        let galley = painter.layout_no_wrap(title.clone(), font.clone(), color);
-        let w = galley.size().x + 2.0 * x_margin + if opts.closable { 4.0 + cross } else { 0.0 };
+        let editing = renaming.as_mut().filter(|r| r.0 == i);
+        let shown = editing.as_ref().map_or(title.as_str(), |r| r.1.as_str());
+        let galley = painter.layout_no_wrap(shown.to_owned(), font.clone(), color);
+        // the field being typed in keeps room for the cursor and for a short title
+        let text_w = if editing.is_some() { galley.size().x.max(40.0) + 6.0 } else { galley.size().x };
+        let w = text_w + 2.0 * x_margin + if opts.closable { 4.0 + cross } else { 0.0 };
         let tab = Rect::from_min_size(egui::pos2(x, bar.top()), Vec2::new(w, bar.height()));
         x += w + idle.spacing;
         rects.push(tab);
-        let response = ui.interact(tab, ui.auto_id_with(("tab", i)), if opts.reorderable { Sense::click_and_drag() } else { Sense::click() });
-        if opts.reorderable && response.drag_started() {
+        let sense = if editing.is_some() { Sense::hover() } else if opts.reorderable { Sense::click_and_drag() } else { Sense::click() };
+        let response = ui.interact(tab, ui.auto_id_with(("tab", i)), sense);
+        if opts.renamable && editing.is_none() && response.double_clicked() {
+            start_rename = Some(i);
+            ui.data_mut(|d| d.remove::<usize>(drag_id));
+            ui.ctx().request_repaint();
+        }
+        if opts.reorderable && editing.is_none() && response.drag_started() {
             ui.data_mut(|d| d.insert_temp(drag_id, i));
         }
         let hovered = response.hovered();
@@ -247,7 +272,28 @@ pub fn tab_view(ui: &mut Ui, titles: &[String], active: usize, opts: &TabViewOpt
             }
         }
         let text_pos = egui::Align2::LEFT_CENTER.align_size_within_rect(galley.size(), tab.shrink(x_margin)).min;
-        painter.galley(text_pos, galley, color);
+        if let Some((_, text, focused)) = editing {
+            let field = Rect::from_min_size(egui::pos2(text_pos.x, text_pos.y - 1.0), Vec2::new(text_w, galley.size().y + 2.0));
+            let edit = ui.put(field, egui::TextEdit::singleline(text).font(font.clone()).text_color(color).frame(egui::Frame::NONE).margin(Vec2::ZERO).desired_width(text_w).id(ui.auto_id_with(("tab-title", i))));
+            if !*focused {
+                // the focus and the whole title selected, once the field has a state to hold the selection
+                edit.request_focus();
+                if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), edit.id) {
+                    st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()))));
+                    st.store(ui.ctx(), edit.id);
+                    *focused = true;
+                }
+                ui.ctx().request_repaint();
+            } else if edit.lost_focus() || !edit.has_focus() {
+                let name = text.trim();
+                if !ui.input(|inp| inp.key_pressed(egui::Key::Escape)) && !name.is_empty() && name != title {
+                    events.renamed = Some((i, name.to_owned()));
+                }
+                end_rename = true;
+            }
+        } else {
+            painter.galley(text_pos, galley, color);
+        }
         if opts.closable {
             let c = egui::Align2::RIGHT_CENTER.align_size_within_rect(Vec2::splat(cross), tab.shrink(x_margin));
             let hit = ui.interact(c, ui.auto_id_with(("close", i)), Sense::click());
@@ -286,6 +332,18 @@ pub fn tab_view(ui: &mut Ui, titles: &[String], active: usize, opts: &TabViewOpt
                 ui.data_mut(|d| d.remove::<usize>(drag_id));
             }
         }
+    }
+    if end_rename {
+        renaming = None;
+    }
+    if let Some(i) = start_rename {
+        renaming = Some((i, titles[i].clone(), false));
+    }
+    if opts.renamable {
+        ui.data_mut(|d| match &renaming {
+            Some(r) => { d.insert_temp(rename_id, r.clone()); }
+            None => d.remove::<(usize, String, bool)>(rename_id),
+        });
     }
     if opts.add_button {
         let size = idle.bar_height - 6.0;
@@ -368,6 +426,39 @@ mod tests {
             let out = step(vec![button(far, false)]);
             assert_eq!(out.moved, reorderable.then_some((0, 2)), "reorderable: {reorderable}");
             assert!(step(vec![]).moved.is_none(), "told once");
+        }
+    }
+
+    #[test]
+    fn a_double_click_renames_a_tab_in_place() {
+        let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        reset_tokens();
+        let key = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+        for (renamable, cancel) in [(true, false), (true, true), (false, false)] {
+            let opts = TabViewOptions { renamable, reorderable: true, ..Default::default() };
+            let ctx = egui::Context::default();
+            let second = egui::pos2(70.0, 12.0);
+            let mut t = 0.0;
+            let mut step = |events: Vec<egui::Event>| {
+                t += 0.05;
+                run(&ctx, &opts, t, events)
+            };
+            step(vec![]);
+            let mut renamed = None;
+            for _ in 0..2 {
+                renamed = renamed.or(step(vec![egui::Event::PointerMoved(second), button(second, true)]).renamed);
+                renamed = renamed.or(step(vec![button(second, false)]).renamed);
+            }
+            for _ in 0..3 {
+                renamed = renamed.or(step(vec![]).renamed);
+            }
+            // the title is selected: what is typed replaces it
+            renamed = renamed.or(step(vec![egui::Event::Text("Quatre".into())]).renamed);
+            let end = if cancel { egui::Key::Escape } else { egui::Key::Enter };
+            renamed = renamed.or(step(vec![key(end, true), key(end, false)]).renamed);
+            renamed = renamed.or(step(vec![]).renamed);
+            let want = (renamable && !cancel).then(|| (1, "Quatre".to_owned()));
+            assert_eq!(renamed, want, "renamable: {renamable}, cancel: {cancel}");
         }
     }
 
