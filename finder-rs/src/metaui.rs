@@ -278,7 +278,14 @@ fn edit_cell(ui: &mut egui::Ui, app: &FinderApp, def: &MetaDef, path: &std::path
             };
             let id = egui::Id::unique(("meta-cell", def.id, path));
             let mut buffer = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| stored.clone());
-            let response = ui.add(egui::TextEdit::singleline(&mut buffer).frame(egui::Frame::NONE).hint_text(RichText::new(hint).italics()).desired_width(f32::INFINITY));
+            // a text flagged as an address: a button after the field opens it (room kept for it only when there is one to open)
+            let link = if def.ty == MetaType::Text { def.config.link } else { finder_notes::meta::LinkKind::None };
+            let linked = link.href(&stored).is_some();
+            let width = if linked { (ui.available_width() - 22.0).max(40.0) } else { f32::INFINITY };
+            if linked {
+                finder_notes::property_set::link_buttons(ui, link, std::slice::from_ref(&stored));
+            }
+            let response = ui.add(egui::TextEdit::singleline(&mut buffer).frame(egui::Frame::NONE).hint_text(RichText::new(hint).italics()).desired_width(width));
             if def.ty == MetaType::Date {
                 // the calendar of the type under the cell, opened by a click in it: a day chosen is written at once
                 use finder_widgets::date_pick::{date_picker_at, parse_label, DatePickOptions, DateTimeRange};
@@ -346,8 +353,12 @@ fn choice_cell(ui: &mut egui::Ui, app: &FinderApp, def: &MetaDef, path: &std::pa
         let options: Vec<PropOption> = def.config.options.iter().map(|o| PropOption { id: o.id.to_string(), label: o.label.clone(), color: (!o.color.is_empty()).then(|| parse_color(&o.color)) }).collect();
         let selected: Vec<String> = shown.iter().map(|i| i.to_string()).collect();
         let salt = egui::Id::unique(("meta-multi-cell", def.id, path));
+        // the buttons of the addresses come before the values
+        let labels: Vec<String> = if def.config.link == finder_notes::meta::LinkKind::None { vec![] } else { shown.iter().filter_map(|id| def.config.label_of(*id)).map(str::to_owned).collect() };
+        let opened = labels.iter().filter(|l| def.config.link.href(l).is_some()).count();
+        finder_notes::property_set::link_buttons(ui, def.config.link, &labels);
         let mut typed: String = ui.data(|d| d.get_temp(salt.with("new"))).unwrap_or_default();
-        let spec = ChoiceSpec { salt, options: &options, selected: &selected, multiple: def.config.multiple, open: def.config.mode == ListMode::Open, editable: true, width: ui.available_width(), add_hint: "Nouvelle valeur", note: None, flat: true, muted: !matches!(resolved, Resolved::Own(_)) };
+        let spec = ChoiceSpec { salt, options: &options, selected: &selected, multiple: def.config.multiple, open: def.config.mode == ListMode::Open, editable: true, width: (ui.available_width() - 22.0 * opened as f32).max(40.0), add_hint: "Nouvelle valeur", note: None, flat: true, muted: !matches!(resolved, Resolved::Own(_)) };
         let change = choice_combo(ui, &spec, &mut typed);
         ui.data_mut(|d| d.insert_temp(salt.with("new"), typed));
         let edit = match change {
@@ -430,6 +441,7 @@ fn property_of(app: &FinderApp, def: &MetaDef, resolved: &Resolved, stored: Opti
     let mut p = Property::new(&def.id.to_string(), &def.name, kind);
     p.group = def.config.group.clone();
     p.description = def.description.clone();
+    p.link = if matches!(def.ty, MetaType::Text | MetaType::Choice) { def.config.link } else { Default::default() };
     p.date = finder_widgets::date_pick::DatePickOptions { range: def.config.range, time: def.config.time };
     p.hint = match def.ty {
         MetaType::Date => "jj/mm/aaaa, demain, 12 mars…".into(),
@@ -654,6 +666,19 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
                     }
                     ui.weak("{nom} : filename, stem, ext, parent, path, size, modified, ou une autre propriété. {nom:upper}, :lower, :title, :.2f, :03d.");
                 });
+                ui.end_row();
+            }
+            if matches!(draft.ty, MetaType::Text | MetaType::Choice) {
+                ui.label("Lien");
+                ui.horizontal(|ui| {
+                    for kind in finder_notes::meta::LinkKind::ALL {
+                        if ui.radio_value(&mut draft.config.link, kind, kind.label()).changed() {
+                            save = true;
+                        }
+                    }
+                })
+                .response
+                .on_hover_text("Les valeurs de cette propriété sont des adresses e-mail, des URL ou des numéros de téléphone : un bouton à côté les ouvre");
                 ui.end_row();
             }
             if draft.ty == MetaType::Date {

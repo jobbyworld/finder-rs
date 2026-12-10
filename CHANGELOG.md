@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Kanban: keyboard navigation.** With the pointer over the board and no field in focus, ↓ ↑ move to the next and the previous card of the column, → ← to the same line of the next and of the previous column that has cards, Home and End to the first and the last card of the column; the card is scrolled into view and selected like a click (`KanbanOutput::clicked`). With nothing selected a key selects the first card.
+
+- **Properties pane: the button of an address comes before the value** (text and list flagged e-mail, URL or phone), in the pane and in the cells.
+
+- **`.vues` kanban: the addresses on the cards are links.** A field of a card that is a web address (`http://`, `https://`), or a value of a property flagged e-mail, URL or phone, is underlined as a link and a click opens it, the card neither selecting nor dragging (`KanbanCard::links`); the values of a list get a mark after their chips. The lists of choices stay chips.
+
+- **Properties: a "Lien" flag (E-mail, URL, Téléphone) for the types text and list.** Set in the definition of the property (`Config::link`, kept in `meta_defs.config`, old bases read it as none). A value that is an address of the kind gets a button (✉ ↗ ☎) next to it, in the properties pane and in the cells, that opens it with the application of the system (`mailto:`, `tel:`, the browser); for a list, one button per chosen label. A text that is not an address (a space in an e-mail, a phone number of two digits) has no button. The cells of a `.vues` table have it too, at the right edge of the cell. The marks are SVG (`mail`, `external-link`, `phone`, `calendar`, `alert`, `lock` in `assets/icons`, `icons::Glyph`): they replace the glyphs of the text that were drawn with the fonts (📅 of the date buttons, ⚠ of the errors of the kanban and of the viewer, 🔒 of the PDF, 📌 of the watched folders, 🔍 of the search hint, 📁 📄 of the entries without a system icon, ✓ of the breadcrumb menu, ◂ ▸ of the pinned columns; the search field of the lists has its magnifier; the ⚠ in front of the error texts of the cells is dropped, the color says it).
+
 - **`.vues`: the tabs of the views are dragged to reorder them.** Drag a tab to another place (a mark shows where it goes): the views change places in the file (`VuesEdit::MoveView`, the lines of each view and its comments move whole) and the view that was shown stays shown. The widget has the option `TabViewOptions::reorderable` and tells the move in `TabEvents::moved`; only the `.vues` uses it for now.
 
 - **`.vues` gantt: the column of the names is resized and the groups fold.** Drag the right edge of the names (a double click gives back the width of 220 points; kept while the file is open, not written in it). With a `groupBy` each group header has a chevron and a click folds the group. The groups of a table and the lanes of a kanban already folded; the calendar hides a group from its legend.

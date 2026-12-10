@@ -905,9 +905,9 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
                     let pin_color = if at_left || at_right { accent } else if pin_response.hovered() { ink } else { weak };
                     paint_svg(ui, "bytes://finder-columns-pin.svg", ICON_PIN, Rect::from_center_size(pin.center(), vec2(14.0, 14.0)), pin_color);
                     if at_left || at_right {
-                        let mark = if at_left { "◂" } else { "▸" };
+                        let glyph = if at_left { crate::icons::Glyph::ChevronLeft } else { crate::icons::Glyph::ChevronRight };
                         let at = pin.center() + vec2(if at_left { -10.0 } else { 10.0 }, 0.0);
-                        ui.painter().text(at, egui::Align2::CENTER_CENTER, mark, egui::FontId::proportional(10.0), accent);
+                        glyph.image(accent, 10.0).paint_at(ui, Rect::from_center_size(at, vec2(10.0, 10.0)));
                     }
                     pin_response.on_hover_text(if at_left {
                         "Épinglée à gauche : cliquer pour épingler à droite"

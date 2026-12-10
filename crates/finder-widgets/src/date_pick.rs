@@ -220,7 +220,7 @@ fn body(ui: &mut Ui, id: Id, st: &mut PickState, value: &mut DateTimeRange, o: &
 /// The button of the value and its calendar under it. `changed()` on the response when the value changed.
 pub fn date_picker(ui: &mut Ui, id: &str, value: &mut DateTimeRange, o: &DatePickOptions) -> Response {
     let id = Id::unique(("date_picker", id));
-    let mut response = ui.button(format!("📅 {}", value.label(o)));
+    let mut response = ui.add(egui::Button::image_and_text(crate::icons::Glyph::Calendar.image(ui.visuals().text_color(), 14.0), value.label(o)));
     let open_id = id.with("open");
     if response.clicked() {
         let open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);

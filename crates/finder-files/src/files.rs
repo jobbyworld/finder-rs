@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use egui::{
-    self, pos2, vec2, Align, Align2, Color32, FontId, Id, Key, Pos2, Rect, Response, Sense,
+    self, pos2, vec2, Align, Color32, FontId, Id, Key, Pos2, Rect, Response, Sense,
     Stroke, TextStyle, TextWrapMode,
 };
 use egui_ltreeview::{Action, NodeBuilder, TreeViewBuilder, TreeViewState};
@@ -163,11 +163,12 @@ pub const HUMAN_DATES: &str = "human";
 /// How much of its color a hidden item keeps in the views
 pub const HIDDEN_OPACITY: f32 = 0.5;
 
-pub fn emoji(e: &Entry) -> &'static str {
+/// The SVG mark drawn where the platform gives no icon for the entry
+pub fn fallback_glyph(e: &Entry) -> finder_widgets::icons::Glyph {
     if e.is_dir {
-        "📁"
+        finder_widgets::icons::Glyph::Folder
     } else {
-        "📄"
+        finder_widgets::icons::Glyph::Document
     }
 }
 
@@ -176,13 +177,8 @@ pub fn paint_icon(ui: &egui::Ui, e: &Entry, rect: Rect) {
     match finder_widgets::icons::entry_icon_uri(ui.ctx(), &e.path, e.is_dir, rect.width()) {
         Some(uri) => egui::Image::new(uri).paint_at(ui, rect),
         None => {
-            ui.painter().text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                emoji(e),
-                FontId::proportional(rect.height() * 0.8),
-                ui.visuals().text_color(),
-            );
+            let side = rect.height() * 0.8;
+            fallback_glyph(e).image(ui.visuals().text_color(), side).paint_at(ui, Rect::from_center_size(rect.center(), egui::vec2(side, side)));
         }
     }
 }
@@ -1773,7 +1769,7 @@ pub fn add_tree_nodes<'a>(
         let uri = finder_widgets::icons::entry_icon_uri(ctx, &node.entry.path, node.entry.is_dir, side);
         let label = match uri {
             Some(_) => node.entry.name.clone(),
-            None => format!("{}  {}", emoji(&node.entry), node.entry.name),
+            None => node.entry.name.clone(),
         };
         // a hidden item: its name faded and in italics, like its icon
         let label = if node.entry.hidden {
@@ -2287,7 +2283,7 @@ fn grid_rows(nodes: &[Node], parent: Option<&str>, ctx: &egui::Context, columns:
     for node in nodes {
         let e = &node.entry;
         let uri = finder_widgets::icons::entry_icon_uri(ctx, &e.path, e.is_dir, tree_icon_size(ctx.theme() == egui::Theme::Dark));
-        let name = if uri.is_some() { e.name.clone() } else { format!("{}  {}", emoji(e), e.name) };
+        let name = e.name.clone();
         let mut cells = vec![name];
         for (column, _) in columns {
             cells.push(match column {

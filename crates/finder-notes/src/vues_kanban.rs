@@ -213,6 +213,20 @@ fn file_uri(path: &str) -> String {
     }
 }
 
+/// The address a field of a card opens: a property flagged e-mail, URL or phone (`Config::link`), or any value that is
+/// a web address with its scheme
+fn links_of(id: &str, text: &str, chips: &[(String, Color32, bool)], defs: &[MetaDef]) -> Vec<String> {
+    if let Field::Meta(name) = field(id) {
+        let def = defs.iter().find(|d| d.name == name).or_else(|| defs.iter().find(|d| d.name.to_lowercase() == name.to_lowercase()));
+        if let Some(def) = def.filter(|d| matches!(d.ty, MetaType::Text | MetaType::Choice) && d.config.link != meta::LinkKind::None) {
+            // a list: one address for each value (its chip); a text: its own
+            return if chips.is_empty() { def.config.link.href(text).into_iter().collect() } else { chips.iter().filter_map(|c| def.config.link.href(&c.0)).collect() };
+        }
+    }
+    let lower = text.trim().to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") { meta::LinkKind::Url.href(text).into_iter().collect() } else { vec![] }
+}
+
 fn cards_of(input: &KanbanInput, layout: &KanbanLayout, board: &Board) -> Vec<KanbanCard> {
     let tag_colors = crate::vues_table::tag_colors(input.tags);
     let shown: Vec<&String> = layout.card.fields.iter().filter(|id| id.as_str() != "file.icon").collect();
@@ -223,20 +237,22 @@ fn cards_of(input: &KanbanInput, layout: &KanbanLayout, board: &Board) -> Vec<Ka
             let note = input.ev.note(row);
             let text = |id: &str| match input.ev.value(&note, id) {
                 Ok(v) => cell_text(&v, input.vues.format_of(id), input.now, input.texts),
-                Err(e) => format!("⚠ {e}"),
+                Err(e) => e.to_string(),
             };
             let mut title = text(&layout.card.title);
             if title.is_empty() {
                 title = row.name.clone();
             }
             let image = (layout.card.cover.as_deref() == Some("thumbnail") && IMAGES.contains(&row.ext().as_str())).then(|| file_uri(&row.path));
+            let chips: Vec<Vec<(String, Color32, bool)>> = shown.iter().map(|id| input.ev.value(&note, id).map(|v| crate::vues_table::value_chips(id, &v, input.defs, &tag_colors)).unwrap_or_default()).collect();
             KanbanCard {
                 id: row.path.clone(),
                 column: column_of(board, row, input.defs),
                 title,
                 // the field "icon" is not a line: it draws the icon of the file before the title
                 fields: shown.iter().map(|id| (input.vues.title_of(id), text(id))).collect(),
-                chips: shown.iter().map(|id| input.ev.value(&note, id).map(|v| crate::vues_table::value_chips(id, &v, input.defs, &tag_colors)).unwrap_or_default()).collect(),
+                chips: chips.clone(),
+                links: shown.iter().zip(&chips).map(|(id, c)| links_of(id, &text(id), c, input.defs)).collect(),
                 image,
                 color: input.row_colors.and_then(|m| m.get(&row.path)).copied(),
                 icon: layout.card.fields.iter().any(|id| id == "file.icon").then(|| (row.path.clone(), row.is_dir)),
@@ -365,6 +381,21 @@ mod tests {
             Layout::Kanban(k) => k.clone(),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn a_url_or_a_flagged_property_is_a_link_on_the_card() {
+        let defs = vec![
+            MetaDef { id: 1, name: "Mail".into(), ty: MetaType::Text, description: String::new(), config: meta::Config { link: meta::LinkKind::Email, ..Default::default() } },
+            MetaDef { id: 2, name: "Notes".into(), ty: MetaType::Text, description: String::new(), config: meta::Config::default() },
+        ];
+        assert_eq!(links_of("Mail", "a@ex.fr", &[], &defs), ["mailto:a@ex.fr"]);
+        assert!(links_of("meta.Mail", "pas une adresse", &[], &defs).is_empty());
+        assert_eq!(links_of("Notes", "https://ex.fr/a", &[], &defs), ["https://ex.fr/a"]);
+        assert!(links_of("Notes", "www.ex.fr", &[], &defs).is_empty(), "without the flag only a scheme makes a link");
+        assert!(links_of("Notes", "texte libre", &[], &defs).is_empty());
+        let chips = vec![("a@ex.fr".to_owned(), Color32::GRAY, false), ("rien".to_owned(), Color32::GRAY, false), ("b@ex.fr".to_owned(), Color32::GRAY, false)];
+        assert_eq!(links_of("Mail", "a@ex.fr, rien, b@ex.fr", &chips, &defs), ["mailto:a@ex.fr", "mailto:b@ex.fr"], "one for each value of a list");
     }
 
     #[test]

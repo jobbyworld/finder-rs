@@ -214,13 +214,9 @@ fn paint_icon(ui: &egui::Ui, painter: &egui::Painter, path: &Path, rect: Rect) {
             }
         }
         None => {
-            painter.text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                if path.is_dir() { "📁" } else { "📄" },
-                FontId::proportional(rect.height() * 0.8),
-                ui.visuals().text_color(),
-            );
+            let side = rect.height() * 0.8;
+            let glyph = if path.is_dir() { finder_widgets::icons::Glyph::Folder } else { finder_widgets::icons::Glyph::Document };
+            glyph.image(ui.visuals().text_color(), side).paint_at(ui, Rect::from_center_size(rect.center(), vec2(side, side)));
         }
     }
 }
@@ -484,7 +480,7 @@ pub fn combo(ui: &mut egui::Ui, path: &Path, options: &ComboOptions) -> Elements
                 ui.painter().rect_filled(row, finder_style::style::fit_radius(ui.visuals(), 6.0), ui.visuals().selection.bg_fill);
             }
             if i == 0 {
-                ui.painter().text(pos2(row.left() + 11.0, row.center().y), Align2::CENTER_CENTER, "✓", body.clone(), color);
+                finder_widgets::icons::Glyph::Check.image(color, 12.0).paint_at(ui, Rect::from_center_size(pos2(row.left() + 11.0, row.center().y), vec2(12.0, 12.0)));
             }
             let icon = Rect::from_center_size(pos2(row.left() + 22.0 + 9.0, row.center().y), vec2(18.0, 18.0));
             paint_icon(ui, ui.painter(), step, icon);

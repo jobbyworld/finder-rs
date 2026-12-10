@@ -269,6 +269,8 @@ moved (its own value is written), but moving it to *Sans valeur* leaves it where
 says so). The order of the cards inside a column comes from `sort` and is not stored: a card cannot be dropped
 between two others.
 
+A value of a card that is a web address (`http://`, `https://`), or of a property flagged e-mail, URL or phone, is an underlined link: a click opens it and does not select the card. With the pointer over the board, ↓ ↑ move to the next and the previous card of the column, → ← to the same line of the next and of the previous column that has cards, Home and End to the first and the last card of the column.
+
 ### 6.4 Quick filters and color rules
 
 ```yaml
