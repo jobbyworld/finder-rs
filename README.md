@@ -10,7 +10,8 @@ A file manager in pure Rust, built on [egui](https://github.com/emilk/egui): one
 - **`.vues` files**: views of the database as a table, a calendar or a kanban, embedded in notes
   ([docs/vues-format.md](docs/vues-format.md)).
 - **PDF viewer** (search, selection, links), image and code viewers, a **terminal** (a shell, and a Python prompt) in the dock.
-- **Look**: light and dark themes, native glass and blur, style sheets (`assets/style_sheets`).
+- **Look**: light and dark themes, native glass and blur, style sheets (`assets/style_sheets`), a settings window
+  (Cmd+,) with a search over every setting and three dispositions of the window (unified, split, disjoint).
 
 ## Build and run
 
@@ -26,7 +27,8 @@ cargo test --workspace
 
 `--debug` (or `FINDER_DEBUG=1`, `--log FILE`) logs the events of the app (files added, updated or removed in the SQL base,
 PDF metadata read, mermaid diagrams drawn) to the terminal and to `~/.local/share/finder-rs/debug.log`.
-`FINDER_TAGS=/path/tags.db` changes the database.
+`FINDER_TAGS=/path/tags.db` changes the database. For the checks of the look: `FINDER_OPEN=file`,
+`FINDER_APPEARANCE=1` (opens the settings window), `FINDER_DISPOSITION=unified|split|disjoint`, `FINDER_WINDOW2=1`.
 
 ## Cargo features
 
@@ -40,6 +42,7 @@ All are in `default`; a smaller build drops what it does not need.
 | `python` | the Python prompt pane of the dock (needs `terminal`; it looks for a Python on the system when the pane opens) |
 | `wgpu` | the GPU renderer (without it the window uses OpenGL) |
 | `http-images` | images shown from an http(s) url |
+| `heic` | the HEIC / HEIF pictures (pure Rust decoder) |
 
 ```bash
 cargo build --profile dist -p finder-rs --no-default-features        # no PDF, no mermaid, no terminal, no wgpu, no http
@@ -54,7 +57,7 @@ cargo build --profile dist -p finder-rs --no-default-features --features pdf
 Cmd+Left and Cmd+Right back and forward, Cmd+Up parent, Cmd+Down or Enter open, Backspace parent (or closes the file
 open in the viewer), Cmd+A, Cmd+C / X / V, Cmd+D duplicate, Cmd+Backspace trash, F2 rename, Cmd+Shift+N new folder,
 Cmd+N new window, Cmd+1 / 2 / 3 tree, list, icons, Cmd+7 / 8 / 9 light, dark, system theme, Cmd+Shift+. hidden files,
-Cmd+B sidebar, Cmd+J panes, Cmd+T terminal, Cmd+L type a path (Ctrl on Windows and Linux).
+Cmd+B sidebar, Cmd+J panes, Cmd+T terminal, Cmd+L type a path, Cmd+, settings (Ctrl on Windows and Linux).
 Every action is also in the palette.
 
 ## Layout of the repository

@@ -18,7 +18,7 @@ Claude** (pas de capture possible dans la session) : tout le rendu reste à vali
 | Page Apparence : 3 pictogrammes, schéma cliquable des zones, réglages par zone | fait, à valider | `finder-rs/src/app/zones.rs` |
 | 5. Deux arrondis | **partiel** : préréglages Sans/Petit/Moyen/Grand (0/6/12/20) pour la fenêtre, le dock + onglets, les boîtes | `appearance.rs` (`ROUND_PRESETS`, `window.round`, `dock.round`, `box.round`) |
 | 6. Fond : source Système / Manuel | fait, **non vérifié** ; matériaux de l'autre OS grisés | `zones.rs` (`window_zone`) |
-| 7. Nettoyage | à faire | voir ci-dessous |
+| 7. Nettoyage | fait | `docs/architecture.md`, `README.md`, `CHANGELOG.md` |
 
 ### Mise à jour (session 2)
 
@@ -28,31 +28,18 @@ autour). Les points 1 et 2 ci-dessous sont remplacés par ce modèle (plus de pr
 
 ### Reste à faire
 
-1. **Valider à l'écran** les trois dispositions (unifié : cadre translucide + contenu opaque ; découpé : barre latérale
-   translucide + corps opaque joint, coins carrés aux jonctions ; disjoint : comme avant) et les couleurs par zone.
-2. **Arrondis (étape 5)** : les deux jetons de feuille `shell.rounding.window` / `shell.rounding.inner` ne sont pas
-   créés. Aujourd'hui `window.round` est gardé dans `Saved.window_rounding` (process global
-   `layout::set_window_rounding`) et les boîtes d'un coin de fenêtre sont arrondies au moins autant ; ça ne change pas
-   les coins arrondis de Windows 11. Les anciennes lignes (`box.rounding`, `dock.rounding`, `dock.tab_radius`) restent
-   dans « Tous les réglages d'apparence ». Décider : fusionner en deux jetons avec repli sur les anciens, ou garder
-   les préréglages.
-3. **Fond (étape 6)** : vérifier sur Windows le passage Système → Manuel (l'effet précédent est effacé par
-   `clear_backdrop`, qui n'était fait que sur macOS) et l'ombre de la fenêtre (`set_window_shadow` Windows =
-   `DwmExtendFrameIntoClientArea` d'1 px, comme winit ; jamais testé). macOS et Linux non lancés.
-4. **Liste déroulante (`Kind::Choice`) dans la fenêtre de réglages** : l'utilisateur n'a pas pu changer le mode de
-   fond avec elle ; cause non trouvée (remplacée par des boutons pour le fond). À vérifier pour les autres choix
-   (police, feuille de style, grouper par, filtrer par type…). Un défaut de l'étape 3 a été corrigé : les cartes
-   partageaient un état `property_set` avec des clés différentes qui vidaient les champs à chaque frame (une seule
-   clé maintenant).
-5. **Nettoyage (étape 7)** : mettre à jour `docs/architecture.md` et `README.md` (fenêtre de réglages, dispositions,
-   `FINDER_DISPOSITION`, `FINDER_APPEARANCE` qui ouvre la fenêtre de réglages), retirer `appearance_menu` s'il reste
-   du code mort, relire `CHANGELOG.md` (une ligne par changement est déjà écrite), fusionner les lignes
-   « Settings window » en une.
-6. **Recherche** : la barre latérale ne grise pas les pages sans résultat (éviter de recalculer `appearance_rows`
+Clos (vérifiés par l'utilisateur, 2026-12-10) : la validation à l'écran des trois dispositions et des couleurs par
+zone, le passage Système → Manuel du fond et l'ombre de la fenêtre sous Windows, la liste déroulante (`Kind::Choice`).
+Clos le 2026-12-10 : les arrondis (le modèle de la session 2 les remplace : `set_block_round` et `set_dock_round`, l'arrondi
+de la fenêtre dérivé ; plus de préréglages ni de `set_window_rounding` dans le code) et le nettoyage de l'étape 7
+(`appearance_menu` n'existait plus ; `architecture.md` et `README.md` décrivent la fenêtre de réglages et les variables
+`FINDER_*` ; les lignes « Settings window » du CHANGELOG n'en font plus qu'une).
+
+1. **Recherche** : la barre latérale ne grise pas les pages sans résultat (éviter de recalculer `appearance_rows`
    à chaque frame, qui lit les polices installées) ; envisager un cache.
-7. **Maquette vs réalité** : la maquette montrait des cartes pour la disposition ; c'est fait avec des pictogrammes
+2. **Maquette vs réalité** : la maquette montrait des cartes pour la disposition ; c'est fait avec des pictogrammes
    peints. Le « Voile » d'une zone est la couleur avec transparence du jeton `layout.<région>.sheet`.
-8. Les fenêtres secondaires de l'application partagent la même fenêtre de réglages (une seule, ouverte depuis la
+3. Les fenêtres secondaires de l'application partagent la même fenêtre de réglages (une seule, ouverte depuis la
    première fenêtre) ; les changements s'appliquent à la première fenêtre.
 
 ### Pour reprendre

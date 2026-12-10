@@ -32,6 +32,7 @@ A new module goes in the crate of its theme and must not import a crate above it
 | `main.rs` | arguments, debug log, the window |
 | `app/mod.rs` | the state (`FinderApp`, `Saved`, `Look`), construction, saving, the frame |
 | `app/*.rs` | the methods of `FinderApp` by theme: `tabs`, `navigation`, `indexing`, `file_ops`, `appearance`, `bars`, `tags_ui`, `preview`, `dialogs`, `docks` |
+| `app/settings.rs`, `app/zones.rs`, `app/appearance.rs` | the settings window ("Réglages…", Ctrl/Cmd+,): a viewport of its own with pages, a search over every setting and cards by group; the Appearance page (the disposition Unified / Split / Disjoint, the schema of the zones, the background System / Manual); the rows of the settings and the `Look` saved to a sheet |
 | `actions.rs` | one registry of actions, read by the pane, the context menu, the palette and the shortcuts |
 | `dock.rs` | the dock (`egui_tiles`): folders, files and terminals in tabs, layout saved; `side_content` draws the pane of a section |
 | `sidepanel.rs` | the panel on the right: the other panes as sections that fold (`SidePanel`: sections and width saved; the folding is `closed_sections` under `volet:<title>`) |
@@ -44,9 +45,15 @@ A new module goes in the crate of its theme and must not import a crate above it
 
 ## Features
 
-`pdf`, `mermaid`, `terminal`, `python`, `wgpu` and `http-images`, all in `default` (see the README). Without `terminal`
+`pdf`, `mermaid`, `terminal`, `python`, `wgpu`, `http-images` and `heic`, all in `default` (see the README). Without `terminal`
 the dock has no Shell pane, no toggle, no actions and no settings; a dock layout saved with the panes drops them.
 `notes` and `files` are not features: tags, properties, `.vues` and the file views run through the whole application.
+
+## Environment variables for the checks of the look
+
+`FINDER_OPEN=file` opens a file at the start, `FINDER_APPEARANCE=1` opens the settings window by itself,
+`FINDER_DISPOSITION=unified|split|disjoint` forces the disposition, `FINDER_WINDOW2=1` opens a second window,
+`FINDER_SHEETS=dir` adds style sheets, `FINDER_TAGS=path` changes the database.
 
 ## Resources and tooling
 
