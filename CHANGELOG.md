@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Toolbar: the tooltips of *Précédent* and *Suivant* give their real shortcuts**, ⌘← and ⌘→ (they said ⌘[ and ⌘], bound to nothing). The spec of the `.vues` no longer promises a button *Indexer les racines* nor a date of the last scan in the view: the action *Indexer le dossier* indexes a root.
+
 - **Help in the application.** The action *Afficher l'aide* (palette, F1) opens a pane *Aide* in the dock: the list of the pages at the left, the page drawn read only by egui-md at the right. The first pages, in French, sum up the bar of the file views (*Lignes*, *Champs*, *Filtre*, *Tri*, *Couleur*, the chips, the pinned filters, the icon view), the filters and quick filters, the advanced conditions (expressions) and the `.vues`; each says which section of `docs/` it sums up. The pages are `assets/help/*.md`, compiled into the executable (`include_str!`, no file beside the bundle). A link `help:<page>#<chapitre>` opens that page and scrolls to the chapter (the heading, accents left out); a web link opens in the browser. `finder-rs/src/help.rs` (`PAGES`, `HelpState`, `pane`), `Pane::Help`, `FinderApp::show_help`, `assets/icons/help.svg`, the sheet values `help_list_width` and `help_text_width` (section `"app"`).
 
 - **Icon view: the bar of the view.** The icon view has the bar of the list (*Filtre*, *Tri*, *Couleur*, the chips, the pinned filters that open their value only), on the columns of the list: the files and the properties. A rule of color tints the tile with a frame of its color. Its groups stay those of the icon view (no *Lignes*, no *Champs*); its filters are kept between two runs (`"icons"` in `view_filters`), and the action *Barre de vue* works in it too. `Shape::Icons::{catalog, headers}`, `view_bar::paint_tile_color`.

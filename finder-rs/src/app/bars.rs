@@ -39,8 +39,8 @@ impl FinderApp {
             let parent = self.folder().parent().map(Path::to_path_buf);
             let reading = self.viewer.is_some();
             let nav = glyphs::segmented(ui, "nav", 16.0, &[
-                glyphs::Cell { glyph: glyphs::CHEVRON_LEFT, on: false, enabled: self.history.can_back(), tip: "Précédent (⌘[)" },
-                glyphs::Cell { glyph: glyphs::CHEVRON_RIGHT, on: false, enabled: self.history.can_forward(), tip: "Suivant (⌘])" },
+                glyphs::Cell { glyph: glyphs::CHEVRON_LEFT, on: false, enabled: self.history.can_back(), tip: "Précédent (⌘←)" },
+                glyphs::Cell { glyph: glyphs::CHEVRON_RIGHT, on: false, enabled: self.history.can_forward(), tip: "Suivant (⌘→)" },
                 if reading {
                     // in the viewer the button that goes up a folder closes the file
                     glyphs::Cell { glyph: glyphs::CLOSE, on: false, enabled: true, tip: "Fermer (Échap)" }

@@ -67,8 +67,9 @@ Things that bite:
   empty or the front matter is not closed, atomic write, written only if the disk body is the one the typing started
   from, else a conflict choice; when the note is left the typing goes to `<nom> (saisie non enregistrée HHMMSS).md`).
   Links ask the SQLite database (`notelinks::with_index`), never walk the disk; a missing link asks before creating.
-- The modes of a note are Vue / Édition / Source (a segmented control of three icons in the topbar): the click only
-  asks (`Viewer::requested`), the viewer applies it at the start of its frame, with the guarded write.
+- The modes of a note are Édition (WYSIWYG, shown rendered until the caret goes in) and Source; a `.vues` has Vue and
+  Source (a segmented control of icons in the topbar): the click only asks (`Viewer::requested`), the viewer applies
+  it at the start of its frame, with the guarded write.
 - A `.vues` in the viewer (`vuesbody.rs`): the query is compiled by `finder_notes::vues_query` and run on its own read
   connection, read again when the file, the view or the database changes (`data_version` included); cells go to the
   meta store, tag moves to the tag store, the configuration to the file by `basewrite::write_guarded`.
