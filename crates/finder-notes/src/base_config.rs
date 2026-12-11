@@ -68,12 +68,14 @@ pub struct ToolbarInput<'a> {
     pub epoch: u64,
     /// the types a view can have, as (type, label); None: table, cards and list of the texts
     pub kinds: Option<&'a [(String, String)]>,
+    /// the meta properties, for the groups of the lists of properties (empty for a base)
+    pub defs: &'a [crate::meta::MetaDef],
 }
 
 impl<'a> ToolbarInput<'a> {
     /// The toolbar of a base: the three types of Obsidian, every menu
     pub fn new(base: &'a Base, view: usize, result: Option<&'a ViewResult>, texts: &'a BaseTexts, epoch: u64) -> Self {
-        ToolbarInput { base, view, result, texts, epoch, kinds: None }
+        ToolbarInput { base, view, result, texts, epoch, kinds: None, defs: &[] }
     }
 }
 
@@ -89,19 +91,21 @@ fn error_text(ui: &Ui, text: &str) -> RichText {
     RichText::new(text).color(ui.visuals().error_fg_color)
 }
 
-pub(crate) fn property_combo(ui: &mut Ui, id: egui::Id, current: &str, available: &[String], base: &Base, hint: &str) -> Option<String> {
+pub(crate) fn property_combo(ui: &mut Ui, id: egui::Id, current: &str, available: &[String], i: &ToolbarInput, hint: &str) -> Option<String> {
     let mut picked = None;
-    MenuCombo::new(id).selected_text(base.title_of(current)).width(220.0).show_ui(ui, |ui| {
+    MenuCombo::new(id).selected_text(i.base.title_of(current)).width(220.0).show_ui(ui, |ui| {
         let q = search_box(ui, id, hint);
         ScrollArea::vertical().id_salt((id, "list")).max_height(list_height(ui)).min_scrolled_height(list_height(ui)).auto_shrink([false, true]).show(ui, |ui| {
-            for p in available.iter().filter(|p| matches_search(&q, &base.title_of(p), p)) {
-                if ui.selectable_label(p == current, base.title_of(p)).clicked() && p != current {
-                    picked = Some(p.clone());
-                }
-            }
+            picked = pick_property(ui, &q, available, i, Some(current)).filter(|p| p != current);
         });
     });
     picked
+}
+
+/// The properties under their sections (the fields of the file, the groups of the properties, the formulas), as in the
+/// other lists of fields; the property clicked
+fn pick_property(ui: &mut Ui, q: &str, available: &[String], i: &ToolbarInput, selected: Option<&str>) -> Option<String> {
+    crate::vues_view::pick_sections(ui, q, available, &|p| i.base.title_of(p), i.defs, selected)
 }
 
 fn available_with(result: Option<&ViewResult>, extra: &[String]) -> Vec<String> {
@@ -134,7 +138,7 @@ pub(crate) fn sort_menu(ui: &mut Ui, i: &ToolbarInput, out: &mut ToolbarOutput) 
     let mut remove = None;
     for (n, s) in sort.iter_mut().enumerate() {
         ui.horizontal(|ui| {
-            if let Some(p) = property_combo(ui, egui::Id::unique(("base-sort", n)), &s.property, &available, i.base, &i.texts.search_property) {
+            if let Some(p) = property_combo(ui, egui::Id::unique(("base-sort", n)), &s.property, &available, i, &i.texts.search_property) {
                 s.property = p;
                 changed = true;
             }
@@ -154,11 +158,9 @@ pub(crate) fn sort_menu(ui: &mut Ui, i: &ToolbarInput, out: &mut ToolbarOutput) 
     MenuCombo::new("base-sort-add").selected_text(&i.texts.add_sort).width(220.0).show_ui(ui, |ui| {
         let q = search_box(ui, "base-sort-add", &i.texts.search_property);
         ScrollArea::vertical().id_salt("base-sort-add-list").max_height(list_height(ui)).min_scrolled_height(list_height(ui)).auto_shrink([false, true]).show(ui, |ui| {
-            for p in available.iter().filter(|p| matches_search(&q, &i.base.title_of(p), p)) {
-                if ui.selectable_label(false, i.base.title_of(p)).clicked() {
-                    sort.push(SortKey { property: p.clone(), descending: false });
-                    changed = true;
-                }
+            if let Some(p) = pick_property(ui, &q, &available, i, None) {
+                sort.push(SortKey { property: p, descending: false });
+                changed = true;
             }
         });
     });
@@ -180,10 +182,8 @@ pub(crate) fn group_menu(ui: &mut Ui, i: &ToolbarInput, out: &mut ToolbarOutput)
                 picked = Some(None);
             }
             ScrollArea::vertical().id_salt("base-group-list").max_height(list_height(ui)).min_scrolled_height(list_height(ui)).auto_shrink([false, true]).show(ui, |ui| {
-                for p in available.iter().filter(|p| matches_search(&q, &i.base.title_of(p), p)) {
-                    if ui.selectable_label(current.as_ref().is_some_and(|g| g.property == *p), i.base.title_of(p)).clicked() {
-                        picked = Some(Some(p.clone()));
-                    }
+                if let Some(p) = pick_property(ui, &q, &available, i, current.as_ref().map(|g| g.property.as_str())) {
+                    picked = Some(Some(p));
                 }
             });
         });

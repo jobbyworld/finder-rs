@@ -190,7 +190,7 @@ pub static ACTIONS: &[Action] = &[
     Action { label: "Thème clair", icon: "sun", shortcut: cmd(Key::Num7), enabled: always, run: |app, ctx| { app.theme = ThemeChoice::Light; app.apply_theme(ctx) } },
     Action { label: "Thème sombre", icon: "moon", shortcut: cmd(Key::Num8), enabled: always, run: |app, ctx| { app.theme = ThemeChoice::Dark; app.apply_theme(ctx) } },
     Action { label: "Thème du système", icon: "theme-system", shortcut: cmd(Key::Num9), enabled: always, run: |app, ctx| { app.theme = ThemeChoice::System; app.apply_theme(ctx) } },
-    Action { label: "Barre de vue (filtres, tri, couleurs)", icon: "sliders", shortcut: None, enabled: |a| a.view != ViewMode::Icons, run: |app, _| app.view_bar = !app.view_bar },
+    Action { label: "Barre de vue (filtres, tri, couleurs)", icon: "sliders", shortcut: None, enabled: |_| true, run: |app, _| app.view_bar = !app.view_bar },
     Action { label: "Fichiers cachés", icon: "eye", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Period)), enabled: always, run: |app, _| app.show_hidden = !app.show_hidden },
     Action { label: "Barre latérale", icon: "sidebar", shortcut: cmd(Key::B), enabled: always, run: |app, _| app.toggle_sidebar() },
     #[cfg(feature = "terminal")]

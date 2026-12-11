@@ -227,7 +227,7 @@ pub fn extras<'a>(app: &'a FinderApp, reserved: &[&str]) -> Vec<finder_files::fi
 }
 
 /// The section of a property among the columns: its group, *Divers* without one (as in the panel of the properties)
-fn section_of(def: &MetaDef) -> String {
+pub(crate) fn section_of(def: &MetaDef) -> String {
     let group = def.config.group.trim();
     if group.is_empty() { "Divers".to_owned() } else { group.to_owned() }
 }
@@ -736,7 +736,7 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
     let mut close = false;
     let mut save = false;
     let mut created: Option<i64> = None;
-    let items: Vec<SettingsItem> = defs.iter().map(|d| SettingsItem { id: d.id.to_string(), label: d.name.clone(), hint: d.ty.label().to_owned() }).collect();
+    let items: Vec<SettingsItem> = defs.iter().map(|d| SettingsItem { id: d.id.to_string(), label: d.name.clone(), hint: d.ty.label().to_owned(), section: d.config.group.trim().to_owned() }).collect();
     let selected = manager.selected.map(|id| id.to_string());
     let adding = manager.adding;
     let mut options = SettingsOptions::new(egui::Id::unique("meta-manager"));
@@ -745,6 +745,8 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
     options.list_title = "Propriétés".into();
     options.add_label = "Nouvelle propriété".into();
     options.empty_text = "Aucune propriété".into();
+    options.search_hint = "Chercher ou créer une propriété…".into();
+    options.create_from_search = true;
     options.width = 780.0;
     options.height = 430.0;
     options.adding = adding;
@@ -1098,6 +1100,23 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
                 manager.adding = true;
                 manager.new_fresh = true;
             }
+            // a property dropped in another section: it takes that group (the draft too, or saving it would put the
+            // old one back)
+            SettingsEvent::Regroup { id, section } => {
+                if let Some(mut def) = id.parse::<i64>().ok().and_then(|id| defs.iter().find(|d| d.id == id).cloned()) {
+                    def.config.group = section.clone();
+                    store.update_meta(&def);
+                    if let Some(draft) = manager.draft.as_mut().filter(|d| d.id == def.id) {
+                        draft.config.group = section;
+                    }
+                }
+            }
+            // the search names no property: the form of a new one, with that name
+            SettingsEvent::Create(name) => {
+                manager.adding = true;
+                manager.new_fresh = true;
+                manager.new_name = name;
+            }
             SettingsEvent::Close => close = true,
         }
     }
@@ -1291,6 +1310,7 @@ pub fn rules_modal(app: &mut FinderApp, ctx: &egui::Context) {
             id: r.id.to_string(),
             label: r.title().to_owned(),
             hint: if r.enabled { String::new() } else { "désactivée".to_owned() },
+            section: String::new(),
         })
         .collect();
     let selected = ui_state.selected.map(|id| id.to_string());
@@ -1301,6 +1321,7 @@ pub fn rules_modal(app: &mut FinderApp, ctx: &egui::Context) {
     options.list_title = "Règles".into();
     options.add_label = "Nouvelle règle".into();
     options.empty_text = "Aucune règle".into();
+    options.search_hint = "Chercher une règle…".into();
     options.width = 780.0;
     options.height = 430.0;
     options.reorderable = false;
@@ -1409,7 +1430,7 @@ pub fn rules_modal(app: &mut FinderApp, ctx: &egui::Context) {
                 ui_state.adding = false;
                 ui_state.confirm_delete = false;
             }
-            SettingsEvent::Move { .. } => {}
+            SettingsEvent::Move { .. } | SettingsEvent::Create(_) | SettingsEvent::Regroup { .. } => {}
             SettingsEvent::Add => ui_state.adding = true,
             SettingsEvent::Close => close = true,
         }

@@ -858,6 +858,10 @@ pub enum Shape {
         icon: f32,
         tile: Vec2Size,
         per_row: usize,
+        /// the columns the bar of the view filters, sorts and colors by (those of the list), with the titles of the
+        /// columns of sort
+        catalog: Vec<Column>,
+        headers: [String; 4],
         /// the groups of the items, with a title row before each (empty: no groups)
         groups: Vec<IconGroup>,
     },
@@ -1106,6 +1110,22 @@ pub fn list_header(ui: &mut egui::Ui, view: &mut FolderView, shape: &Shape, hook
     view.values = values;
 }
 
+/// The bar of the view over the icons: its filters, sort and colors (the icon view has its own groups, and no columns
+/// to show or hide)
+fn icon_bar(ui: &mut egui::Ui, view: &mut FolderView, hooks: &Hooks<'_>, id: Id, opts: HeaderOptions) {
+    let band_h = view_bar::band_height(&view.columns);
+    if band_h <= 0.0 {
+        return;
+    }
+    let (band, _) = ui.allocate_exact_size(vec2(ui.available_width(), band_h), Sense::hover());
+    let (listing, show_hidden) = (view.listing.clone(), view.show_hidden);
+    let mut values = std::mem::take(&mut view.values);
+    let mut choices = |key: &str| distinct_values(listing.iter().filter(|e| show_hidden || !e.hidden), key, hooks, &mut values);
+    let opts = HeaderOptions { groups: &[], settings: false, ..opts };
+    view_bar::band(ui, id, band, &mut view.columns, opts, &mut choices);
+    view.values = values;
+}
+
 /// The zones (pinned at the left, scrolling, pinned at the right) of the columns of a list
 pub fn list_zones(state: &ColumnsState, columns: &[(Column, f32)], hooks: &Hooks<'_>, width: f32) -> Zones {
     let keys: Vec<String> = columns.iter().map(|(c, _)| c.key(hooks)).collect();
@@ -1289,11 +1309,14 @@ pub fn draw_folder_in(
     }
     let wanted: Vec<Column> = match &shape {
         Shape::List { columns, .. } => columns.iter().map(|(c, _)| *c).collect(),
-        Shape::Icons { .. } => vec![],
+        Shape::Icons { catalog, .. } => catalog.clone(),
     };
-    if let Shape::List { columns, headers, .. } = &mut shape {
-        set_catalog(&mut view.columns, &wanted, headers, hooks);
-        *columns = resolve_columns(&view.columns, &wanted, hooks, width);
+    match &mut shape {
+        Shape::List { columns, headers, .. } => {
+            set_catalog(&mut view.columns, &wanted, headers, hooks);
+            *columns = resolve_columns(&view.columns, &wanted, hooks, width);
+        }
+        Shape::Icons { headers, .. } => set_catalog(&mut view.columns, &wanted, headers, hooks),
     }
 
     match view.focus.take() {
@@ -1311,6 +1334,8 @@ pub fn draw_folder_in(
         if let Shape::List { columns, .. } = &mut shape {
             *columns = resolve_columns(&view.columns, &wanted, hooks, width);
         }
+    } else {
+        icon_bar(ui, view, hooks, id, opts);
     }
     // the header may have changed the sort or the filters
     let mut entries = view.entries(&ctx, hooks);
@@ -1493,6 +1518,11 @@ pub fn draw_folder_in(
                         paint_list_row(ui, e, rect, &shape, hooks, &badges, selected.then_some(selected_text), &zones, scroll);
                     }
                     Shape::Icons { icon, .. } => {
+                        if !selected {
+                            if let Some(color) = row_color(e, &view.columns, hooks, &mut view.values) {
+                                view_bar::paint_tile_color(ui.painter(), rect, finder_style::style::fit_radius(ui.visuals(), 6.0), color);
+                            }
+                        }
                         if e.hidden {
                             ui.multiply_opacity(HIDDEN_OPACITY);
                         }

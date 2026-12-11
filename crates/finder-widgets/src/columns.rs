@@ -1024,22 +1024,27 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
                         ui.label(egui::RichText::new("Aucune colonne ne correspond.").weak());
                     }
                 });
-                // the menus of the bar of the view, opened where this popup is
+                // the menus of the bar of the view, opened where this popup is: the grouping, and while the bar is
+                // hidden its filter, sort and colors (the bar shows them otherwise)
                 ui.separator();
                 let mut asked = None;
                 if !opts.groups.is_empty() && ui.button("Grouper par…").clicked() {
                     asked = Some(crate::view_bar::BarMenu::Lines);
                 }
-                if ui.button("Filtrer…").clicked() {
-                    asked = Some(crate::view_bar::BarMenu::Filter);
+                if !state.bar {
+                    if ui.button("Filtrer…").clicked() {
+                        asked = Some(crate::view_bar::BarMenu::Filter);
+                    }
+                    if ui.button("Trier par plusieurs colonnes…").clicked() {
+                        asked = Some(crate::view_bar::BarMenu::Sort);
+                    }
+                    if ui.button("Colorer…").clicked() {
+                        asked = Some(crate::view_bar::BarMenu::Color);
+                    }
                 }
-                if ui.button("Trier par plusieurs colonnes…").clicked() {
-                    asked = Some(crate::view_bar::BarMenu::Sort);
+                if !opts.groups.is_empty() || !state.bar {
+                    ui.separator();
                 }
-                if ui.button("Colorer…").clicked() {
-                    asked = Some(crate::view_bar::BarMenu::Color);
-                }
-                ui.separator();
                 if ui.button(if state.bar { "Masquer la barre de vue" } else { "Afficher la barre de vue" }).clicked() {
                     state.bar = !state.bar;
                     close_all = true;
