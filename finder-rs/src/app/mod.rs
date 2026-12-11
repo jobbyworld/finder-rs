@@ -229,6 +229,8 @@ struct Saved {
     meta_columns: Vec<i64>,
     /// the columns hidden with the settings of the header, by view and column key
     hidden_columns: std::collections::BTreeMap<String, Vec<String>>,
+    /// the filters of the list and of the tree (the bar and the funnels of the header), by view
+    view_filters: std::collections::BTreeMap<String, crate::views::SavedFilters>,
     /// the bar of the list and of the tree (filters, sort, colors) is shown even when nothing applies
     view_bar: bool,
     /// the properties already seen: a new one is hidden in the views until the settings show it
@@ -300,6 +302,7 @@ impl Default for Saved {
             column_widths: Default::default(),
             meta_columns: Vec::new(),
             hidden_columns: Default::default(),
+            view_filters: Default::default(),
             view_bar: false,
             meta_seen: Vec::new(),
             looks: Default::default(),
@@ -674,6 +677,7 @@ impl FinderApp {
             meta_columns: self.meta_columns.clone(),
             meta_seen: self.meta_seen.clone(),
             hidden_columns: self.views.hidden_columns(),
+            view_filters: self.views.filters(),
             view_bar: self.view_bar,
             ..Saved::default()
         };
@@ -718,6 +722,7 @@ impl FinderApp {
         let mut views = Views::new(&core, &folder, saved.show_hidden);
         views.set_column_widths(&saved.column_widths);
         views.set_hidden_columns(&saved.hidden_columns);
+        views.set_filters(&saved.view_filters);
         views.open_in_tree(&saved.open_folders);
         let mut app = FinderApp {
             core,
@@ -895,6 +900,7 @@ impl eframe::App for FinderApp {
             meta_columns: self.meta_columns.clone(),
             meta_seen: self.meta_seen.clone(),
             hidden_columns: self.views.hidden_columns(),
+            view_filters: self.views.filters(),
             view_bar: self.view_bar,
             looks: self.looks.clone(),
             accent_custom: self.accent_custom,

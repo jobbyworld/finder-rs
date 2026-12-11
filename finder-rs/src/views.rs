@@ -92,6 +92,27 @@ impl Views {
         self.tree.borrow_mut().columns.hidden = hidden.get("tree").cloned().unwrap_or_default();
     }
 
+    /// The filters of the list and of the tree (those of the bar and those of the funnels of the header), by view
+    pub fn filters(&self) -> BTreeMap<String, SavedFilters> {
+        let mut out = BTreeMap::new();
+        if let Some(list) = &self.list {
+            out.insert("list".to_owned(), SavedFilters::of(&list.columns));
+        }
+        out.insert("tree".to_owned(), SavedFilters::of(&self.tree.borrow().columns));
+        out.retain(|_, f| !f.is_empty());
+        out
+    }
+
+    /// Gives the list and the tree the filters kept between two runs
+    pub fn set_filters(&mut self, filters: &BTreeMap<String, SavedFilters>) {
+        if let (Some(list), Some(f)) = (&mut self.list, filters.get("list")) {
+            f.apply(&mut list.columns);
+        }
+        if let Some(f) = filters.get("tree") {
+            f.apply(&mut self.tree.borrow_mut().columns);
+        }
+    }
+
     /// Hides columns in the list and in the tree
     pub fn hide_columns(&mut self, keys: &[String]) {
         for state in self.list.iter_mut().map(|l| &mut l.columns).chain(std::iter::once(&mut self.tree.borrow_mut().columns)) {
@@ -122,6 +143,92 @@ impl Views {
         self.tree.borrow_mut().scroll_to = Some(path.to_string_lossy().into_owned());
         for view in [&mut self.list, &mut self.icons].into_iter().flatten() {
             view.scroll_to = Some(path.to_path_buf());
+        }
+    }
+}
+
+/// A filter of the bar of a view, as kept between two runs
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SavedQuick {
+    pub key: String,
+    /// `Op::key`
+    pub op: String,
+    #[serde(default)]
+    pub value: String,
+    #[serde(default = "yes")]
+    pub active: bool,
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// A filter of the funnel of a column, as kept between two runs
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct SavedHeaderFilter {
+    pub text: String,
+    pub min: String,
+    pub max: String,
+    pub choices: Option<Vec<String>>,
+}
+
+/// The filters of a view (the list or the tree), as kept between two runs
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct SavedFilters {
+    pub quick: Vec<SavedQuick>,
+    /// by column key; the filter of the name is the search field and is not kept
+    pub header: BTreeMap<String, SavedHeaderFilter>,
+}
+
+impl SavedFilters {
+    fn of(state: &finder_widgets::columns::ColumnsState) -> Self {
+        SavedFilters {
+            quick: state
+                .quick
+                .iter()
+                .map(|q| SavedQuick { key: q.cond.key.clone(), op: q.cond.op.key().to_owned(), value: q.cond.value.clone(), active: q.active, pinned: q.pinned })
+                .collect(),
+            header: state
+                .filters
+                .iter()
+                .filter(|(k, f)| k.as_str() != "name" && !f.is_empty())
+                .map(|(k, f)| {
+                    let choices = f.choices.as_ref().map(|c| c.iter().cloned().collect());
+                    (k.clone(), SavedHeaderFilter { text: f.text.clone(), min: f.min.clone(), max: f.max.clone(), choices })
+                })
+                .collect(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.quick.is_empty() && self.header.is_empty()
+    }
+
+    fn apply(&self, state: &mut finder_widgets::columns::ColumnsState) {
+        use finder_widgets::view_bar::{Condition, Op, QuickFilter};
+        state.quick = self
+            .quick
+            .iter()
+            .filter_map(|q| {
+                let cond = Condition { key: q.key.clone(), op: Op::from_key(&q.op)?, value: q.value.clone() };
+                Some(QuickFilter { cond, active: q.active, pinned: q.pinned })
+            })
+            .collect();
+        state.filters.retain(|k, _| k == "name");
+        for (key, f) in self.header.iter().filter(|(k, _)| k.as_str() != "name") {
+            let filter = finder_widgets::columns::Filter {
+                text: f.text.clone(),
+                min: f.min.clone(),
+                max: f.max.clone(),
+                choices: f.choices.as_ref().map(|c| c.iter().cloned().collect()),
+            };
+            if !filter.is_empty() {
+                state.filters.insert(key.clone(), filter);
+            }
         }
     }
 }
@@ -176,6 +283,7 @@ fn hooks(app: &FinderApp) -> Hooks<'_> {
             Value::Text(ranks.iter().map(|r| format!("{r:05}")).collect::<Vec<_>>().join(" "))
         })),
         options: None,
+        group: None,
     };
     let opened = Extra {
         title: "Dernière ouverture".into(),
@@ -191,6 +299,7 @@ fn hooks(app: &FinderApp) -> Hooks<'_> {
         })),
         sort: None,
         options: None,
+        group: None,
     };
     let mut extras = vec![tags, opened];
     extras.extend(crate::metaui::extras(app, crate::metaui::RESERVED));
@@ -452,5 +561,34 @@ impl Views {
         let items: Vec<Entry> = shown.iter().filter_map(|p| index.get(p.as_path()).map(|e| (*e).clone())).collect();
         self.shown_key = Some((shown, version));
         Some(items)
+    }
+}
+
+#[cfg(test)]
+mod filters_tests {
+    use super::*;
+    use finder_widgets::columns::{ColumnsState, Filter};
+    use finder_widgets::view_bar::{Condition, Op, QuickFilter};
+
+    #[test]
+    fn the_filters_of_a_view_come_back_from_their_json() {
+        let mut state = ColumnsState::new("name");
+        let cond = Condition { key: "size".into(), op: Op::Ge, value: "1 Mo".into() };
+        state.quick = vec![QuickFilter { cond, active: false, pinned: true }];
+        state.filters.insert("kind".into(), Filter { choices: Some(["PDF".to_owned()].into()), ..Default::default() });
+        state.filters.insert("name".into(), Filter { text: "rapport".into(), ..Default::default() });
+        let json = serde_json::to_string(&SavedFilters::of(&state)).unwrap();
+        let saved: SavedFilters = serde_json::from_str(&json).unwrap();
+        assert!(!saved.header.contains_key("name"), "the search field is not kept");
+        let mut back = ColumnsState::new("name");
+        saved.apply(&mut back);
+        assert_eq!(back.quick, state.quick);
+        assert_eq!(back.filters.get("kind"), state.filters.get("kind"));
+        assert!(!back.filters.contains_key("name"));
+        // an operator that no longer exists drops its filter, not the others
+        let old: SavedFilters = serde_json::from_str(r#"{"quick":[{"key":"a","op":"autre"},{"key":"b","op":"empty"}]}"#).unwrap();
+        old.apply(&mut back);
+        assert_eq!(back.quick.len(), 1);
+        assert!(back.quick[0].active);
     }
 }

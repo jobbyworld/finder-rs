@@ -6,7 +6,7 @@
 //!
 //! * Nothing applies and the bar was not asked for: no band at all, the header does what it does (a click sorts, the
 //!   funnel filters, a right click opens the columns).
-//! * Something applies (a filter, a second key of sort, a group, a color) or a filter is pinned: a thin band under the
+//! * Something applies (a filter, a second key of sort, a group, a color) or a filter is pinned: a thin band above the
 //!   header shows it as chips (the icon of the type of the column, the condition). A click on a chip opens its menu, a
 //!   cross shows under the pointer that removes it, a pinned filter has a small switch at its left that turns it on or
 //!   off (a pinned filter switched off is grey); the band goes once nothing applies.
@@ -86,6 +86,33 @@ impl Op {
             (Gt, _) => "est supérieur à",
             (Ge, _) => "est au moins",
         }
+    }
+
+    /// Every operator, in the order of [`Op::key`]
+    pub const ALL: [Op; 12] =
+        [Op::Contains, Op::NotContains, Op::Is, Op::IsNot, Op::Lt, Op::Le, Op::Gt, Op::Ge, Op::AnyOf, Op::NoneOf, Op::Empty, Op::NotEmpty];
+
+    /// The name of the operator kept between two runs
+    pub fn key(self) -> &'static str {
+        use Op::*;
+        match self {
+            Contains => "contains",
+            NotContains => "not_contains",
+            Is => "is",
+            IsNot => "is_not",
+            Lt => "lt",
+            Le => "le",
+            Gt => "gt",
+            Ge => "ge",
+            AnyOf => "any_of",
+            NoneOf => "none_of",
+            Empty => "empty",
+            NotEmpty => "not_empty",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Op> {
+        Op::ALL.into_iter().find(|op| op.key() == key)
     }
 
     pub fn needs_value(self) -> bool {
@@ -226,12 +253,12 @@ impl Condition {
     }
 }
 
-/// A filter of the bar: a condition, switched on or off, pinned under the header or not
+/// A filter of the bar: a condition, switched on or off, pinned above the header or not
 #[derive(Clone, Debug, PartialEq)]
 pub struct QuickFilter {
     pub cond: Condition,
     pub active: bool,
-    /// shown as a chip under the header even when it is off
+    /// shown as a chip above the header even when it is off
     pub pinned: bool,
 }
 
@@ -261,7 +288,7 @@ pub const PALETTE: [Color32; 8] = [
     Color32::from_rgb(0xd9, 0x5b, 0xa6),
 ];
 
-/// The height of the band under the header
+/// The height of the band above the header
 pub const BAND_H: f32 = 30.0;
 
 /// Something of the bar applies to the view (a filter, a second key of sort, a group, a color) or a filter is pinned
@@ -278,7 +305,7 @@ pub fn shown(state: &ColumnsState) -> bool {
     state.bar || active(state)
 }
 
-/// The room of the band under the header (0 when it is not shown)
+/// The room of the band above the header (0 when it is not shown)
 pub fn band_height(state: &ColumnsState) -> f32 {
     if shown(state) {
         BAND_H
@@ -512,7 +539,7 @@ fn bar_button(ui: &mut egui::Ui, icon: Icon, title: &str, active: bool, open: bo
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// The band under the header (in `rect`, when it is shown) and the menu of the bar that is open. Called at every frame
+/// The band above the header (in `rect`, when it is shown) and the menu of the bar that is open. Called at every frame
 /// by the views, after the header; `choices` gives the values of a column of choices.
 ///
 /// The chips of what applies are at the left; when the bar is asked for, its buttons (Lignes, Champs, Filtre, Tri,
@@ -803,7 +830,7 @@ fn rule_row(
             let side = ui.text_style_height(&egui::TextStyle::Body);
             let tint = if *pin { ui.visuals().hyperlink_color } else { ui.visuals().weak_text_color() };
             let image = egui::Image::from_bytes("bytes://finder-columns-pin.svg", ICON_PIN).tint(tint).fit_to_exact_size(vec2(side, side));
-            if ui.add(egui::Button::image(image).frame(false)).on_hover_text(if *pin { "Désépingler (ne plus montrer sous l’en-tête)" } else { "Épingler sous l’en-tête" }).clicked() {
+            if ui.add(egui::Button::image(image).frame(false)).on_hover_text(if *pin { "Désépingler (ne plus montrer au-dessus du tableau)" } else { "Épingler au-dessus du tableau" }).clicked() {
                 *pin = !*pin;
             }
         }
@@ -881,7 +908,7 @@ fn group_title(state: &ColumnsState, opts: HeaderOptions) -> String {
 fn filter_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, choices: &mut dyn FnMut(&str) -> Vec<String>) {
     ui.set_min_width(520.0);
     let cols = columns(state);
-    let tip = "Les filtres ne gardent que les lignes qui y répondent. Un filtre épinglé reste sous l’en-tête : un clic sur son interrupteur l’active ou le désactive";
+    let tip = "Les filtres ne gardent que les lignes qui y répondent. Un filtre épinglé reste au-dessus du tableau : un clic sur son interrupteur l’active ou le désactive";
     if let Some(key) = section_head(ui, id.with("filters"), "Filtres", tip, &cols) {
         let ty = col(&cols, &key).map_or(DataType::Text, |c| c.ty);
         state.quick.push(QuickFilter { cond: Condition::new(&key, ty), active: true, pinned: false });
@@ -1010,6 +1037,14 @@ mod tests {
         assert!(!cond(Op::NoneOf, "client").matches(DataType::Choice, &tags));
         assert!(cond(Op::Empty, "").matches(DataType::Choice, &Value::None));
         assert!(cond(Op::NotEmpty, "").matches(DataType::Choice, &tags));
+    }
+
+    #[test]
+    fn every_operator_reads_back_from_its_key() {
+        for op in Op::ALL {
+            assert_eq!(Op::from_key(op.key()), Some(op));
+        }
+        assert_eq!(Op::from_key("autre"), None);
     }
 
     #[test]

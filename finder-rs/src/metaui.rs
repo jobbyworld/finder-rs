@@ -207,6 +207,7 @@ pub fn extras<'a>(app: &'a FinderApp, reserved: &[&str]) -> Vec<finder_files::fi
                     })),
                     sort: None,
                     options: None,
+                    group: Some(section_of(&d)),
                 };
             }
             finder_files::files::Extra {
@@ -219,9 +220,16 @@ pub fn extras<'a>(app: &'a FinderApp, reserved: &[&str]) -> Vec<finder_files::fi
                 sort: None,
                 // the options of a list, in their order: what the filters offer, as in the `.vues`
                 options: (d.ty == MetaType::Choice).then(|| d.config.options.iter().map(|o| o.label.clone()).collect()),
+                group: Some(section_of(&d)),
             }
         })
         .collect()
+}
+
+/// The section of a property among the columns: its group, *Divers* without one (as in the panel of the properties)
+fn section_of(def: &MetaDef) -> String {
+    let group = def.config.group.trim();
+    if group.is_empty() { "Divers".to_owned() } else { group.to_owned() }
 }
 
 /// The cell of a row: the own value as it is, an inherited one or a summary in weak italics

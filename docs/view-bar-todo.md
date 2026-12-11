@@ -7,9 +7,11 @@ sur l'en-tête).
 
 ## La mémorisation (à approfondir)
 
-Aujourd'hui, seule l'option « barre affichée » est gardée entre deux lancements (`Saved::view_bar`). Les filtres, les
-critères de tri suivants, le groupement et les couleurs vivent dans l'état de la vue (`ColumnsState`) jusqu'à la
-fermeture de l'application, sans être enregistrés.
+Gardés entre deux lancements : l'option « barre affichée » (`Saved::view_bar`) et les filtres de la liste et de
+l'arbre, ceux de la barre (avec leur interrupteur et leur épingle) et ceux des entonnoirs de l'en-tête, sauf celui du
+nom qui est le champ de recherche (`Saved::view_filters`, `views::SavedFilters`), ceux de l'onglet affiché à la
+fermeture. Les critères de tri suivants, le groupement et les couleurs vivent dans l'état de la vue (`ColumnsState`)
+jusqu'à la fermeture de l'application, sans être enregistrés.
 
 Recommandation, à discuter avant de l'implémenter :
 
@@ -19,8 +21,8 @@ Recommandation, à discuter avant de l'implémenter :
 - **Une mémorisation globale, par type de vue (liste, arbre)**, comme les largeurs et les colonnes masquées :
   - gardés entre deux lancements : le tri suivant, le groupement, les règles de couleur, les filtres épinglés (éteints
     ou non) ;
-  - temporaires : les filtres non épinglés. Un filtre oublié et gardé masquerait des fichiers à la session suivante ;
-    l'épingle dit « je veux le retrouver ».
+  - les filtres non épinglés sont gardés aussi (demandé) : un filtre oublié masque des fichiers à la session suivante,
+    la puce sous l'en-tête le signale.
 - **Un pont vers les `.vues`** : une action « Enregistrer comme vue… » qui écrit un `.vues` du dossier avec les
   filtres, le tri et les couleurs de la barre (les opérateurs de `view_bar::Op` ont leur pendant dans
   `finder_notes::vues_rules`).

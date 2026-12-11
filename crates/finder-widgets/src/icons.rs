@@ -321,6 +321,7 @@ pub enum Glyph {
     Document,
     ChevronLeft,
     ChevronRight,
+    ChevronDown,
 }
 
 impl Glyph {
@@ -339,6 +340,7 @@ impl Glyph {
             Glyph::Document => ("bytes://glyph/document.svg", include_bytes!("../../../assets/icons/document.svg")),
             Glyph::ChevronLeft => ("bytes://glyph/chevron-left.svg", include_bytes!("../../../assets/icons/chevron-left.svg")),
             Glyph::ChevronRight => ("bytes://glyph/chevron-right.svg", include_bytes!("../../../assets/icons/chevron-right.svg")),
+            Glyph::ChevronDown => ("bytes://glyph/chevron-down.svg", include_bytes!("../../../assets/icons/chevron-down.svg")),
         }
     }
 

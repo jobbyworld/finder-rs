@@ -191,6 +191,12 @@ pub struct ColumnsState {
     pub(crate) settings_at: Option<Pos2>,
     /// the column being moved in the popup of the settings
     settings_drag: Option<String>,
+    /// the section of a column of the catalog in the settings (the group of a property), by key; a column without one
+    /// is in the first section, *Fichier*
+    pub catalog_groups: HashMap<String, String>,
+    /// the search typed in the settings, and the sections folded there
+    pub(crate) settings_search: String,
+    pub(crate) settings_folded: Vec<String>,
     /// the type of every column of the catalog that has a value (it can sort, filter and color), by key
     pub catalog_types: HashMap<String, DataType>,
     /// the keys that sort the items after `sort_key`, each with its order (true: ascending)
@@ -233,6 +239,9 @@ impl ColumnsState {
             settings_at: None,
             settings_drag: None,
             catalog_types: HashMap::new(),
+            catalog_groups: HashMap::new(),
+            settings_search: String::new(),
+            settings_folded: vec![],
             then_by: vec![],
             colors: vec![],
             group: String::new(),
@@ -860,10 +869,22 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
     let Some(at) = state.settings_at else { return };
     let keys: Vec<String> = state.catalog.iter().map(|(k, _)| k.clone()).collect();
     let mut order = state.ordered(&keys);
-    let title_of = |key: &str| state.catalog.iter().find(|(k, _)| k == key).map(|(_, t)| t.clone()).unwrap_or_else(|| key.to_owned());
-    let titles: Vec<String> = order.iter().map(|k| title_of(k)).collect();
+    let titles: HashMap<String, String> = state.catalog.iter().cloned().collect();
+    let title_of = |key: &str| titles.get(key).cloned().unwrap_or_else(|| key.to_owned());
+    let groups = state.catalog_groups.clone();
+    // the sections: the columns without a group first (*Fichier*), then the groups of the properties in the order of
+    // their first column; inside a section, the order of the columns
+    let section_of = |key: &str| groups.get(key).cloned().unwrap_or_default();
+    let mut sections: Vec<String> = vec![];
+    for key in &order {
+        let s = section_of(key);
+        if !sections.contains(&s) {
+            sections.push(s);
+        }
+    }
+    sections.sort_by_key(|s| !s.is_empty());
     let (row_h, width) = (26.0, 260.0);
-    let mut rows: Vec<Rect> = vec![];
+    let mut rows: Vec<(Rect, String)> = vec![];
     let mut close_all = false;
     let area = egui::Area::new(id.with("settings-popup"))
         .order(egui::Order::Foreground)
@@ -877,79 +898,132 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
                 let accent = ui.visuals().selection.bg_fill;
                 let ink = ui.visuals().text_color();
                 let weak = ink.gamma_multiply(0.45);
-                for (index, key) in order.iter().enumerate() {
-                    let (row, _) = ui.allocate_exact_size(vec2(width, row_h), Sense::hover());
-                    rows.push(row);
-                    let hidden = state.hidden.contains(key);
-                    let dragged = state.settings_drag.as_deref() == Some(key.as_str());
-                    if dragged {
-                        ui.painter().rect_filled(row, finder_style::style::fit_radius(ui.visuals(), 5.0), accent.gamma_multiply(0.35));
-                    } else if ui.rect_contains_pointer(row) && state.settings_drag.is_none() {
-                        ui.painter().rect_filled(row, finder_style::style::fit_radius(ui.visuals(), 5.0), ui.visuals().widgets.hovered.weak_bg_fill);
-                    }
-                    // the grip: six dots, the handle of the drag and drop
-                    let grip = Rect::from_min_size(row.min, vec2(22.0, row_h));
-                    let grip_response = ui.interact(grip, id.with(("settings-grip", key)), Sense::drag());
-                    if grip_response.drag_started() {
-                        state.settings_drag = Some(key.clone());
-                    }
-                    if grip_response.hovered() || dragged {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-                    }
-                    for dx in [-2.5f32, 2.5] {
-                        for dy in [-4.0f32, 0.0, 4.0] {
-                            ui.painter().circle_filled(grip.center() + vec2(dx, dy), 1.2, weak);
-                        }
-                    }
-                    // the eye: the name always stays
-                    let eye = Rect::from_center_size(pos2(row.right() - 18.0, row.center().y), vec2(22.0, 22.0));
-                    let can_hide = key != "name";
-                    let eye_response = ui.interact(eye, id.with(("settings-eye", key)), if can_hide { Sense::click() } else { Sense::hover() });
-                    if eye_response.clicked() {
-                        if hidden {
-                            state.hidden.retain(|k| k != key);
-                        } else {
-                            state.hidden.push(key.clone());
-                        }
-                    }
-                    let (uri, bytes) = if hidden { ("bytes://finder-columns-eye-off.svg", ICON_EYE_OFF) } else { ("bytes://finder-columns-eye.svg", ICON_EYE) };
-                    let eye_color = if !can_hide { weak.gamma_multiply(0.6) } else if hidden { weak } else { ink };
-                    paint_svg(ui, uri, bytes, Rect::from_center_size(eye.center(), vec2(15.0, 15.0)), eye_color);
-                    eye_response.on_hover_text(if !can_hide { "Toujours visible" } else if hidden { "Afficher la colonne" } else { "Masquer la colonne" });
-                    // the pin: not pinned, then at the left, then at the right
-                    let pin = Rect::from_center_size(pos2(eye.left() - 16.0, row.center().y), vec2(22.0, 22.0));
-                    let at_left = state.pinned_left.contains(key);
-                    let at_right = state.pinned_right.contains(key);
-                    let pin_response = ui.interact(pin, id.with(("settings-pin", key)), Sense::click());
-                    if pin_response.clicked() {
-                        state.pinned_left.retain(|k| k != key);
-                        state.pinned_right.retain(|k| k != key);
-                        if !at_left && !at_right {
-                            state.pinned_left.push(key.clone());
-                        } else if at_left {
-                            state.pinned_right.push(key.clone());
-                        }
-                    }
-                    let pin_color = if at_left || at_right { accent } else if pin_response.hovered() { ink } else { weak };
-                    paint_svg(ui, "bytes://finder-columns-pin.svg", ICON_PIN, Rect::from_center_size(pin.center(), vec2(14.0, 14.0)), pin_color);
-                    if at_left || at_right {
-                        let glyph = if at_left { crate::icons::Glyph::ChevronLeft } else { crate::icons::Glyph::ChevronRight };
-                        let at = pin.center() + vec2(if at_left { -10.0 } else { 10.0 }, 0.0);
-                        glyph.image(accent, 10.0).paint_at(ui, Rect::from_center_size(at, vec2(10.0, 10.0)));
-                    }
-                    pin_response.on_hover_text(if at_left {
-                        "Épinglée à gauche : cliquer pour épingler à droite"
-                    } else if at_right {
-                        "Épinglée à droite : cliquer pour détacher"
-                    } else {
-                        "Épingler à gauche"
-                    });
-                    // the title
-                    let text_rect = Rect::from_min_max(pos2(grip.right() + 2.0, row.top()), pos2(pin.left() - 14.0, row.bottom()));
-                    let color = if hidden { weak } else { ink };
-                    let galley = ui.painter().layout(titles[index].clone(), egui::FontId::proportional(13.5), color, text_rect.width());
-                    ui.painter().with_clip_rect(text_rect).galley(pos2(text_rect.left(), row.center().y - galley.size().y / 2.0), galley, color);
+                // the search: the titles that contain it, every section open
+                let search = ui
+                    .horizontal(|ui| {
+                        ui.add(crate::icons::Glyph::Search.image(weak, 14.0));
+                        ui.add(egui::TextEdit::singleline(&mut state.settings_search).hint_text("Chercher une colonne…").desired_width(width - 24.0))
+                    })
+                    .inner;
+                if opened {
+                    search.request_focus();
                 }
+                let query = state.settings_search.trim().to_lowercase();
+                let shown = |key: &str| query.is_empty() || title_of(key).to_lowercase().contains(&query);
+                ui.add_space(2.0);
+                let room = (ui.ctx().content_rect().bottom() - ui.next_widget_position().y - 190.0).max(160.0);
+                egui::ScrollArea::vertical().id_salt(id.with("settings-list")).max_height(room).auto_shrink([false, true]).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    let titled = sections.len() > 1;
+                    let mut any = false;
+                    for section in &sections {
+                        let keys: Vec<&String> = order.iter().filter(|k| section_of(k) == *section && shown(k)).collect();
+                        if keys.is_empty() {
+                            continue;
+                        }
+                        any = true;
+                        let folded = query.is_empty() && state.settings_folded.contains(section);
+                        if titled {
+                            // the title of a section: a click folds it, its count says how many columns are shown
+                            let (row, response) = ui.allocate_exact_size(vec2(width, 24.0), Sense::click());
+                            if response.hovered() {
+                                ui.painter().rect_filled(row, finder_style::style::fit_radius(ui.visuals(), 5.0), ui.visuals().widgets.hovered.weak_bg_fill);
+                            }
+                            let glyph = if folded { crate::icons::Glyph::ChevronRight } else { crate::icons::Glyph::ChevronDown };
+                            glyph.image(weak, 10.0).paint_at(ui, Rect::from_center_size(pos2(row.left() + 11.0, row.center().y), vec2(10.0, 10.0)));
+                            let name = if section.is_empty() { "Fichier" } else { section.as_str() };
+                            let visible = keys.iter().filter(|k| !state.hidden.contains(k)).count();
+                            ui.painter().text(pos2(row.left() + 24.0, row.center().y), egui::Align2::LEFT_CENTER, name, egui::FontId::proportional(12.5), weak);
+                            ui.painter().text(pos2(row.right() - 8.0, row.center().y), egui::Align2::RIGHT_CENTER, format!("{visible}/{}", keys.len()), egui::FontId::proportional(11.5), weak);
+                            if response.on_hover_text(if folded { "Déplier" } else { "Replier" }).clicked() && query.is_empty() {
+                                if folded {
+                                    state.settings_folded.retain(|s| s != section);
+                                } else {
+                                    state.settings_folded.push(section.clone());
+                                }
+                            }
+                        }
+                        if folded {
+                            continue;
+                        }
+                        for key in keys {
+                            let (row, _) = ui.allocate_exact_size(vec2(width, row_h), Sense::hover());
+                            rows.push((row, key.clone()));
+                            let hidden = state.hidden.contains(key);
+                            let dragged = state.settings_drag.as_deref() == Some(key.as_str());
+                            if dragged {
+                                ui.painter().rect_filled(row, finder_style::style::fit_radius(ui.visuals(), 5.0), accent.gamma_multiply(0.35));
+                            } else if ui.rect_contains_pointer(row) && state.settings_drag.is_none() {
+                                ui.painter().rect_filled(row, finder_style::style::fit_radius(ui.visuals(), 5.0), ui.visuals().widgets.hovered.weak_bg_fill);
+                            }
+                            // the grip: six dots, the handle of the drag and drop
+                            let grip = Rect::from_min_size(row.min, vec2(22.0, row_h));
+                            let grip_response = ui.interact(grip, id.with(("settings-grip", key)), Sense::drag());
+                            if grip_response.drag_started() {
+                                state.settings_drag = Some(key.clone());
+                            }
+                            if grip_response.hovered() || dragged {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                            }
+                            for dx in [-2.5f32, 2.5] {
+                                for dy in [-4.0f32, 0.0, 4.0] {
+                                    ui.painter().circle_filled(grip.center() + vec2(dx, dy), 1.2, weak);
+                                }
+                            }
+                            // the eye: the name always stays
+                            let eye = Rect::from_center_size(pos2(row.right() - 18.0, row.center().y), vec2(22.0, 22.0));
+                            let can_hide = key != "name";
+                            let eye_response = ui.interact(eye, id.with(("settings-eye", key)), if can_hide { Sense::click() } else { Sense::hover() });
+                            if eye_response.clicked() {
+                                if hidden {
+                                    state.hidden.retain(|k| k != key);
+                                } else {
+                                    state.hidden.push(key.clone());
+                                }
+                            }
+                            let (uri, bytes) = if hidden { ("bytes://finder-columns-eye-off.svg", ICON_EYE_OFF) } else { ("bytes://finder-columns-eye.svg", ICON_EYE) };
+                            let eye_color = if !can_hide { weak.gamma_multiply(0.6) } else if hidden { weak } else { ink };
+                            paint_svg(ui, uri, bytes, Rect::from_center_size(eye.center(), vec2(15.0, 15.0)), eye_color);
+                            eye_response.on_hover_text(if !can_hide { "Toujours visible" } else if hidden { "Afficher la colonne" } else { "Masquer la colonne" });
+                            // the pin: not pinned, then at the left, then at the right
+                            let pin = Rect::from_center_size(pos2(eye.left() - 16.0, row.center().y), vec2(22.0, 22.0));
+                            let at_left = state.pinned_left.contains(key);
+                            let at_right = state.pinned_right.contains(key);
+                            let pin_response = ui.interact(pin, id.with(("settings-pin", key)), Sense::click());
+                            if pin_response.clicked() {
+                                state.pinned_left.retain(|k| k != key);
+                                state.pinned_right.retain(|k| k != key);
+                                if !at_left && !at_right {
+                                    state.pinned_left.push(key.clone());
+                                } else if at_left {
+                                    state.pinned_right.push(key.clone());
+                                }
+                            }
+                            let pin_color = if at_left || at_right { accent } else if pin_response.hovered() { ink } else { weak };
+                            paint_svg(ui, "bytes://finder-columns-pin.svg", ICON_PIN, Rect::from_center_size(pin.center(), vec2(14.0, 14.0)), pin_color);
+                            if at_left || at_right {
+                                let glyph = if at_left { crate::icons::Glyph::ChevronLeft } else { crate::icons::Glyph::ChevronRight };
+                                let at = pin.center() + vec2(if at_left { -10.0 } else { 10.0 }, 0.0);
+                                glyph.image(accent, 10.0).paint_at(ui, Rect::from_center_size(at, vec2(10.0, 10.0)));
+                            }
+                            pin_response.on_hover_text(if at_left {
+                                "Épinglée à gauche : cliquer pour épingler à droite"
+                            } else if at_right {
+                                "Épinglée à droite : cliquer pour détacher"
+                            } else {
+                                "Épingler à gauche"
+                            });
+                            // the title
+                            let text_rect = Rect::from_min_max(pos2(grip.right() + 2.0, row.top()), pos2(pin.left() - 14.0, row.bottom()));
+                            let color = if hidden { weak } else { ink };
+                            let galley = ui.painter().layout(title_of(key), egui::FontId::proportional(13.5), color, text_rect.width());
+                            ui.painter().with_clip_rect(text_rect).galley(pos2(text_rect.left(), row.center().y - galley.size().y / 2.0), galley, color);
+                                        }
+                    }
+                    if !any {
+                        ui.label(egui::RichText::new("Aucune colonne ne correspond.").weak());
+                    }
+                });
                 // the menus of the bar of the view, opened where this popup is
                 ui.separator();
                 let mut asked = None;
@@ -981,14 +1055,16 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
     if let Some(key) = state.settings_drag.clone() {
         if ui.input(|i| i.pointer.any_down()) {
             if let Some(p) = ui.input(|i| i.pointer.interact_pos()) {
-                let under = if p.y < rows.first().map_or(0.0, |r| r.top()) {
-                    Some(0)
-                } else if p.y > rows.last().map_or(0.0, |r| r.bottom()) {
-                    Some(order.len().saturating_sub(1))
+                // the row under the mouse (the first or the last one above or below the list); the column takes its place
+                let under = if p.y < rows.first().map_or(0.0, |(r, _)| r.top()) {
+                    rows.first()
+                } else if p.y > rows.last().map_or(0.0, |(r, _)| r.bottom()) {
+                    rows.last()
                 } else {
-                    rows.iter().position(|r| r.y_range().contains(p.y))
+                    rows.iter().find(|(r, _)| r.y_range().contains(p.y))
                 };
-                if let (Some(to), Some(from)) = (under, order.iter().position(|k| *k == key)) {
+                let to = under.and_then(|(_, k)| order.iter().position(|o| o == k));
+                if let (Some(to), Some(from)) = (to, order.iter().position(|k| *k == key)) {
                     if to != from {
                         let moved = order.remove(from);
                         order.insert(to, moved);
@@ -1004,6 +1080,7 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
     let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
     if close_all || escape || (!opened && state.settings_drag.is_none() && area.response.clicked_elsewhere()) {
         state.settings_at = None;
+        state.settings_search.clear();
     }
 }
 

@@ -236,6 +236,8 @@ pub struct Extra<'a> {
     /// the values a column of choices can take, in their order (the options of a property): the filters offer them,
     /// rather than the values found in the folder
     pub options: Option<Vec<String>>,
+    /// the section of the column in the settings of the columns (the group of a property); None: *Fichier*
+    pub group: Option<String>,
 }
 
 impl Hooks<'_> {
@@ -1023,6 +1025,13 @@ pub fn set_catalog(state: &mut ColumnsState, wanted: &[Column], headers: &[Strin
     // the meta properties of choices group the rows of a list too
     state.group_columns =
         wanted.iter().filter(|c| matches!(c, Column::Extra(_)) && c.has_value(hooks) && c.data_type(hooks) == DataType::Choice).map(|c| c.key(hooks)).collect();
+    state.catalog_groups = wanted
+        .iter()
+        .filter_map(|c| match c {
+            Column::Extra(k) => hooks.extras[*k].group.clone().map(|g| (c.key(hooks), g)),
+            Column::Sort(_) => None,
+        })
+        .collect();
     state.catalog_types = std::iter::once(("name".to_owned(), DataType::Text))
         .chain(wanted.iter().filter(|c| c.has_value(hooks)).map(|c| (c.key(hooks), c.data_type(hooks))))
         .collect();
@@ -1055,6 +1064,9 @@ pub fn resolve_columns(state: &ColumnsState, wanted: &[Column], hooks: &Hooks<'_
 pub fn list_header(ui: &mut egui::Ui, view: &mut FolderView, shape: &Shape, hooks: &Hooks<'_>, id: Id, opts: HeaderOptions) {
     let Shape::List { columns, headers, row_height, .. } = shape else { return };
     let _ = row_height;
+    // the band of the bar of the view, above the header, when something applies or the bar is asked for
+    let band_h = view_bar::band_height(&view.columns);
+    let band = if band_h > 0.0 { ui.allocate_exact_size(vec2(ui.available_width(), band_h), Sense::hover()).0 } else { Rect::NOTHING };
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), columns::HEADER_H), Sense::hover());
     let zones = list_zones(&view.columns, columns, hooks, rect.width());
     hscroll_wheel(ui, &mut view.columns, &zones, Rect::from_min_max(rect.min, ui.max_rect().max));
@@ -1090,9 +1102,6 @@ pub fn list_header(ui: &mut egui::Ui, view: &mut FolderView, shape: &Shape, hook
         rect.bottom(),
         Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color),
     );
-    // the band of the bar of the view, under the header, when something applies or the bar is asked for
-    let band_h = view_bar::band_height(&view.columns);
-    let band = if band_h > 0.0 { ui.allocate_exact_size(vec2(ui.available_width(), band_h), Sense::hover()).0 } else { Rect::NOTHING };
     view_bar::band(ui, id, band, &mut view.columns, opts, &mut choices);
     view.values = values;
 }
@@ -1839,9 +1848,9 @@ pub fn tree_header(
     if shift > 0.5 && !opts.tinted {
         ui.painter().rect_filled(whole, finder_style::style::fit_radius(ui.visuals(), 0.0), ui.visuals().panel_fill);
     }
-    // the header, then the band of the bar of the view under it
-    let rect = Rect::from_min_size(whole.min, vec2(whole.width(), columns::HEADER_H));
-    let band = Rect::from_min_max(pos2(whole.left(), rect.bottom()), whole.max);
+    // the band of the bar of the view, then the header under it
+    let rect = Rect::from_min_max(pos2(whole.left(), whole.bottom() - columns::HEADER_H), whole.max);
+    let band = Rect::from_min_max(whole.min, pos2(whole.right(), rect.top()));
     let mut cells: Vec<Cell> = vec![Cell {
         key: "name".into(),
         title: headers[0].clone(),
