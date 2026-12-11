@@ -13,8 +13,8 @@ Une ligne du menu **Filtre** se lit comme une phrase :
 
 `[interrupteur] Où [champ] [opérateur] [valeur] [épingle] [×]`
 
-- **le champ** : une colonne de la vue (le nom, la date, la taille, une propriété, une donnée du PDF…), choisie dans
-  une liste par sections — *Fichier*, les groupes des propriétés, *PDF*, *Formules* — avec une recherche ;
+- **le champ** : une colonne de la vue (le nom, la date, la taille, une propriété…), choisie dans une liste par
+  sections — *Fichier*, puis les groupes des propriétés, et dans un `.vues` *PDF* et *Formules* — avec une recherche ;
 - **l’opérateur** : dépend du type du champ (voir [les opérateurs](help:filtres#les-operateurs)) ;
 - **la valeur** : tapée, ou cochée dans la liste des valeurs d’un champ à choix (avec une recherche) ;
 - **l’interrupteur** allume ou éteint le filtre sans le perdre ;
