@@ -21,10 +21,19 @@ pub struct Page {
 /// The pages, in the order of the list; the first one is shown first
 pub static PAGES: &[Page] = &[
     Page { key: "accueil", title: "Accueil", text: include_str!("../../assets/help/accueil.md") },
+    Page { key: "barre-d-outils", title: "La barre d’outils", text: include_str!("../../assets/help/barre-d-outils.md") },
+    Page { key: "barre-laterale", title: "La barre latérale", text: include_str!("../../assets/help/barre-laterale.md") },
+    Page { key: "dock", title: "La vue centrale et le dock", text: include_str!("../../assets/help/dock.md") },
+    Page { key: "vues-de-fichiers", title: "Liste, arbre, icônes", text: include_str!("../../assets/help/vues-de-fichiers.md") },
     Page { key: "barre-de-vue", title: "La barre des vues", text: include_str!("../../assets/help/barre-de-vue.md") },
     Page { key: "filtres", title: "Les filtres", text: include_str!("../../assets/help/filtres.md") },
     Page { key: "expressions", title: "Les expressions", text: include_str!("../../assets/help/expressions.md") },
     Page { key: "vues", title: "Les fichiers .vues", text: include_str!("../../assets/help/vues.md") },
+    Page { key: "notes", title: "Les notes Markdown", text: include_str!("../../assets/help/notes.md") },
+    Page { key: "pdf", title: "Les PDF", text: include_str!("../../assets/help/pdf.md") },
+    Page { key: "panneau-de-droite", title: "Le panneau de droite", text: include_str!("../../assets/help/panneau-de-droite.md") },
+    Page { key: "terminal", title: "Le terminal", text: include_str!("../../assets/help/terminal.md") },
+    Page { key: "barre-du-bas", title: "La barre du bas", text: include_str!("../../assets/help/barre-du-bas.md") },
 ];
 
 /// The place of a page in [`PAGES`] by its key
@@ -197,6 +206,10 @@ mod tests {
         for (n, p) in PAGES.iter().enumerate() {
             assert_eq!(page(p.key), Some(n), "the key {} is used twice", p.key);
             assert!(p.text.starts_with("# "), "the page {} starts with its title", p.key);
+        }
+        // the first page leads to every other one
+        for p in &PAGES[1..] {
+            assert!(PAGES[0].text.contains(&format!("(help:{})", p.key)), "{} links to {}", PAGES[0].key, p.key);
         }
         // every link `help:` of a page names a page that exists, and a chapter that is one of its headings
         for p in PAGES {

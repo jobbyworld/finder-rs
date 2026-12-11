@@ -31,8 +31,8 @@ De gauche à droite :
 
 Un bouton dont quelque chose s’applique est dans la couleur d’accent, avec un point.
 
-Les colonnes se choisissent dans des listes **par sections** — *Fichier* (nom, date, taille, type), puis les groupes
-des propriétés (*Divers* pour celles sans groupe), *PDF* et *Formules* — avec un champ *Chercher une colonne…* en tête.
+Les colonnes se choisissent dans des listes **par sections** — *Fichier* (nom, date, taille, type, étiquettes, dernière
+ouverture), puis les groupes des propriétés (*Divers* pour celles sans groupe) — avec un champ *Chercher une colonne…* en tête.
 
 ## La vue en icônes
 

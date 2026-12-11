@@ -8,11 +8,20 @@ read with `include_str!`; no file next to the bundle, the help works offline). T
 
 | Page | Sums up |
 |---|---|
-| `accueil` | the list of the pages |
+| `accueil` | the list of the pages (a test checks that it links every page) |
+| `barre-d-outils` | `finder-rs/src/app/bars.rs` (`toolbar`), the palette (`app/palette.rs`), `actions.rs` |
+| `barre-laterale` | `app/bars.rs` (`sidebar`, `favorites_section`), `app/tags_ui.rs` (`tag_tree`) |
+| `dock` | `dock.rs`, `app/tabs.rs`, `sidepanel.rs` |
+| `vues-de-fichiers` | `crates/finder-files/src/files.rs`, `crates/finder-widgets/src/columns.rs`, `views.rs` |
 | `barre-de-vue` | `crates/finder-widgets/src/view_bar.rs`, [view-bar-todo.md](view-bar-todo.md) |
 | `filtres` | § 6.4 and § 10 of [vues-format.md](vues-format.md), the filters of `view_bar.rs` |
 | `expressions` | § 3 and § 4 of [vues-format.md](vues-format.md) |
 | `vues` | § 1, 2, 6, 7 and 10 of [vues-format.md](vues-format.md) |
+| `notes` | `notes.rs`, `viewer.rs`, `crates/finder-notes/src/note_view.rs`, `embed.rs` |
+| `pdf` | `viewer.rs` (`pdf_bar`, `pdf_body`), `crates/finder-pdf` |
+| `panneau-de-droite` | `sidepanel.rs`, `app/preview.rs`, `tagsui.rs`, `metaui.rs`, `search.rs`, `indexsearch.rs`, `dock.rs` (`activity_pane`) |
+| `terminal` | `terminals.rs`, `crates/finder-terminal` |
+| `barre-du-bas` | `app/bars.rs` (`bottom_bar`, `path_bar`, `status_bar`), `app/appearance.rs` (`theme_control`) |
 
 Each page says at its top which section it sums up: **a change of that section or of that code changes the page
 too.** A new page is a file of `assets/help/` and a line of `PAGES`.
@@ -31,7 +40,9 @@ Nothing.
 - **Links in the tooltips**: the tooltip of a button (the menus of the bar of a `.vues`, *Conditions avancées
   (expressions)*, the bar of the file views…) gets a link to the chapter of the help about it, which opens the pane at
   that chapter (`FinderApp::show_help`).
-- **More pages**: the tags, the meta properties, the notes (modes, links, embeds), the Index pane, the PDF viewer, the
-  terminals, the appearance and the style sheets, the shortcuts (the table can be built from `ACTIONS`).
+- **More pages**: the settings window, the appearance and the style sheets, the `.base` files of Obsidian, a page of all
+  the shortcuts (the table can be built from `ACTIONS`).
+- **A tooltip that disagrees**: *Précédent (⌘[)* / *Suivant (⌘])* in the toolbar, while the actions are ⌘← / ⌘→ (the
+  page `barre-d-outils` says ⌘← / ⌘→).
 - **A search in the help**: a field above the list that keeps the pages, and the headings, whose text contains it.
 - **The page and the scroll kept** between two runs (today the pane opens on the first page).
