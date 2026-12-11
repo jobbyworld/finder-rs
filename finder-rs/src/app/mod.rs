@@ -443,6 +443,8 @@ pub struct FinderApp {
     pub(crate) palette_pane: PaletteState,
     /// the Base SQL pane
     pub sql: crate::sqlpane::SqlState,
+    /// the page of the help shown in its pane
+    pub help: crate::help::HelpState,
     pub notice: Option<String>,
     /// the note a link points at, asked to create: nothing is created before the person confirms
     pub note_create: Option<NoteCreate>,
@@ -805,6 +807,7 @@ impl FinderApp {
             palette: None,
             palette_pane: PaletteState::default(),
             sql: Default::default(),
+            help: Default::default(),
             notice: None,
             note_create: None,
             indexing: None,

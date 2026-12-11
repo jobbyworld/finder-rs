@@ -165,6 +165,7 @@ pub static ACTIONS: &[Action] = &[
             app.set_background_image(ctx, &path);
         }
     } },
+    Action { label: "Afficher l'aide", icon: "help", shortcut: Some(KeyboardShortcut::new(Modifiers::NONE, Key::F1)), enabled: always, run: |app, _| app.show_help("", None) },
     Action { label: "Réglages…", icon: "gear", shortcut: cmd(Key::Comma), enabled: always, run: |_, ctx| crate::app::settings::request_open(ctx) },
     Action { label: "Vérifier la base (fichiers déplacés ou disparus)", icon: "search", shortcut: None, enabled: |a| a.tags.is_some(), run: |app, _| app.check_base() },
     Action { label: "Dossiers ignorés par l'indexation…", icon: "gear", shortcut: None, enabled: always, run: |app, _| app.index_ignore_edit = Some(String::new()) },

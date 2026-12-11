@@ -39,6 +39,7 @@ A new module goes in the crate of its theme and must not import a crate above it
 | `views.rs`, `viewer.rs` | the file views fed with the folder, selection and sort; the viewer (markdown, code, image, PDF) |
 | `notes.rs`, `notelinks.rs` | the notes: properties, body edited through a guarded queue, links asked of the database (the watcher and the sheet around `finder_store::notelinks`) |
 | `tagsui.rs`, `metaui.rs`, `search.rs`, `indexsearch.rs`, `sqlpane.rs`, `vuesbody.rs` | the panes of tags, properties, search, index, SQL, and a `.vues` in the viewer (the criteria and queries are in `finder-store`) |
+| `help.rs` | the help: the pages of `assets/help/*.md` compiled in (`PAGES`), the pane *Aide* of the dock (`Pane::Help`) and its links `help:<page>#<chapitre>` ([help-todo.md](help-todo.md)) |
 | `terminals.rs`, `terminals_off.rs` | the shell and Python panes; the same names doing nothing without the feature |
 | `sheets.rs`, `cards.rs`, `glyphs.rs` | style sheets, the cards of the look, the icons of the bars |
 | `model.rs`, `openapps.rs` | folder, history and note modes; opening a file with another app |
