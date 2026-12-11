@@ -1,16 +1,18 @@
 //! The bar of a file view (the list, the tree): the rules of the view that the header does not show.
 //!
 //! ```text
-//! [Lignes] [Champs] [Filtre •] [Tri] [Couleur]  │  (● Taille ≥ 1 Mo ×)  (Tri : Type ↑, Nom ↑ ×)  (■ Couleur : 2 règles ×)   ×
+//! (# Taille est au moins 1 Mo)  (⇅ Type ↑, Nom ↑)  (● Couleur : 2 règles)     [≡ Lignes] [◐ Champs] [⏷ Filtre •] [⇅ Tri] [🎨 Couleur]  ×
 //! ```
 //!
 //! * Nothing applies and the bar was not asked for: no band at all, the header does what it does (a click sorts, the
 //!   funnel filters, a right click opens the columns).
 //! * Something applies (a filter, a second key of sort, a group, a color) or a filter is pinned: a thin band under the
-//!   header shows it as chips. A click on a chip opens its menu, its cross removes it, the switch of a filter turns it
-//!   on or off; the band goes once nothing applies.
+//!   header shows it as chips (the icon of the type of the column, the condition). A click on a chip opens its menu, a
+//!   cross shows under the pointer that removes it, a pinned filter has a small switch at its left that turns it on or
+//!   off (a pinned filter switched off is grey); the band goes once nothing applies.
 //! * The bar asked for (`ColumnsState::bar`, the action *Barre de vue* or the right click on the header): the buttons
-//!   of the menus come before the chips, and a cross at the right end hides it.
+//!   of the menus (an SVG icon and a title, in the accent with a dot when something of theirs applies) are at the
+//!   right, and a cross at the right end hides it.
 //!
 //! The filters and the colors are written like the quick filters of a `.vues`: *Où [colonne] [opérateur] [valeur]*, a
 //! switch and a pin for a filter, a color for a rule of color. The menus are menus of egui: the lists of columns, of
@@ -375,119 +377,198 @@ fn arrow(ascending: bool) -> &'static str {
     }
 }
 
+/// An icon of the bar (`assets/icons`, white strokes tinted at the drawing)
+type Icon = (&'static str, &'static [u8]);
+
+const ICON_ROWS: Icon = ("bytes://view-bar/rows.svg", include_bytes!("../../../assets/icons/rows.svg"));
+const ICON_FIELDS: Icon = ("bytes://view-bar/toggle.svg", include_bytes!("../../../assets/icons/toggle.svg"));
+const ICON_FILTER: Icon = ("bytes://view-bar/filter.svg", include_bytes!("../../../assets/icons/filter.svg"));
+const ICON_SORT: Icon = ("bytes://view-bar/sort.svg", include_bytes!("../../../assets/icons/sort.svg"));
+const ICON_COLOR: Icon = ("bytes://view-bar/palette.svg", include_bytes!("../../../assets/icons/palette.svg"));
+const ICON_GROUP: Icon = ("bytes://view-bar/group.svg", include_bytes!("../../../assets/icons/group.svg"));
+const ICON_TEXT: Icon = ("bytes://view-bar/text-type.svg", include_bytes!("../../../assets/icons/text-type.svg"));
+const ICON_NUMBER: Icon = ("bytes://view-bar/hash.svg", include_bytes!("../../../assets/icons/hash.svg"));
+const ICON_DATE: Icon = ("bytes://view-bar/calendar.svg", include_bytes!("../../../assets/icons/calendar.svg"));
+const ICON_CHOICE: Icon = ("bytes://view-bar/select.svg", include_bytes!("../../../assets/icons/select.svg"));
+const ICON_CLOSE: Icon = ("bytes://view-bar/close.svg", include_bytes!("../../../assets/icons/close.svg"));
+
+/// The icon of a type of column: Tt, #, a calendar, a list of choices
+fn type_icon(ty: DataType) -> Icon {
+    match ty {
+        DataType::Text => ICON_TEXT,
+        DataType::Number => ICON_NUMBER,
+        DataType::Date => ICON_DATE,
+        DataType::Choice => ICON_CHOICE,
+    }
+}
+
+fn paint_icon(ui: &egui::Ui, icon: Icon, center: Pos2, side: f32, tint: Color32) {
+    let rect = Rect::from_center_size(center, vec2(side, side));
+    egui::Image::from_bytes(icon.0, icon.1).tint(tint).fit_to_exact_size(rect.size()).paint_at(ui, rect);
+}
+
+/// What leads the text of a chip
+enum Lead {
+    Icon(Icon),
+    Swatch(Color32),
+}
+
 /// What was done on a chip
 struct ChipOut {
     clicked: bool,
     removed: bool,
+    /// its switch was clicked
     switched: bool,
     rect: Rect,
 }
 
-/// A chip of the band: a switch (a filter), a swatch (a color), its text, a cross
-fn chip(ui: &mut egui::Ui, id: Id, switch: Option<bool>, swatch: Option<Color32>, text: &str, tip: &str) -> ChipOut {
-    let font = egui::TextStyle::Small.resolve(ui.style());
-    let on = switch.unwrap_or(true);
-    let ink = if on { ui.visuals().text_color() } else { ui.visuals().weak_text_color() };
+/// A chip of the band: `[icone] Nom contient test`, framed in the accent when it applies, grey when it is off (a
+/// pinned filter switched off). `switch`: a pinned filter has a small switch at its left that turns it on or off. Under
+/// the pointer a cross at its right removes it
+fn chip(ui: &mut egui::Ui, id: Id, switch: Option<bool>, lead: Lead, text: &str, on: bool, tip: &str) -> ChipOut {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let accent = ui.visuals().hyperlink_color;
+    let ink = if on { accent } else { ui.visuals().weak_text_color() };
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font, ink);
-    let lead = if switch.is_some() { 26.0 } else if swatch.is_some() { 14.0 } else { 0.0 };
-    let size = vec2(8.0 + lead + galley.size().x + 6.0 + 14.0 + 6.0, 22.0);
+    let (pad, icon, gap, end) = (8.0, 14.0, 5.0, 14.0);
+    let knob_w = if switch.is_some() { 18.0 + gap } else { 0.0 };
+    let size = vec2(pad + knob_w + icon + gap + galley.size().x + gap + end + pad - 2.0, 24.0);
     let (rect, body) = ui.allocate_exact_size(size, Sense::click());
-    let cross = Rect::from_center_size(pos2(rect.right() - 6.0 - 7.0, rect.center().y), vec2(14.0, 14.0));
+    let cross = Rect::from_center_size(pos2(rect.right() - pad + 2.0 - end / 2.0, rect.center().y), vec2(end + 2.0, end + 2.0));
     let cross_hit = ui.interact(cross, id.with("cross"), Sense::click());
-    let knob = Rect::from_min_size(pos2(rect.left() + 8.0, rect.center().y - 6.0), vec2(21.0, 12.0));
-    let knob_hit = switch.map(|_| ui.interact(knob.expand(2.0), id.with("switch"), Sense::click()));
-    let accent = ui.visuals().selection.bg_fill;
+    let knob = Rect::from_min_size(pos2(rect.left() + pad, rect.center().y - 5.0), vec2(18.0, 10.0));
+    let knob_hit = switch.map(|_| ui.interact(knob.expand(3.0), id.with("switch"), Sense::click()));
     let over_part = cross_hit.hovered() || knob_hit.as_ref().is_some_and(|k| k.hovered());
+    let over = ui.rect_contains_pointer(rect);
+    let v = ui.visuals();
     let (fill, stroke) = if on {
-        (if body.hovered() && !over_part { accent.gamma_multiply(0.28) } else { accent.gamma_multiply(0.16) }, accent.gamma_multiply(0.45))
+        (accent.gamma_multiply(if over && !over_part { 0.18 } else { 0.10 }), accent.gamma_multiply(0.75))
     } else {
-        (if body.hovered() && !over_part { ui.visuals().widgets.hovered.weak_bg_fill } else { Color32::TRANSPARENT }, ui.visuals().widgets.noninteractive.bg_stroke.color)
+        (if over { v.widgets.hovered.weak_bg_fill } else { Color32::TRANSPARENT }, v.widgets.noninteractive.bg_stroke.color)
     };
-    ui.painter().rect(rect, rect.height() / 2.0, fill, Stroke::new(1.0, stroke), egui::StrokeKind::Inside);
-    let mut x = rect.left() + 8.0;
-    if switch.is_some() {
-        let v = ui.visuals();
+    let radius = finder_style::style::fit_radius(v, 8.0);
+    ui.painter().rect(rect, radius, fill, Stroke::new(1.0, stroke), egui::StrokeKind::Inside);
+    let mut x = rect.left() + pad;
+    if let Some(active) = switch {
         let r = knob.height() / 2.0;
-        ui.painter().rect_filled(knob, r, if on { v.selection.bg_fill } else { v.widgets.inactive.bg_fill });
-        let cx = if on { knob.right() - r } else { knob.left() + r };
-        ui.painter().circle_filled(pos2(cx, knob.center().y), r - 2.0, Color32::WHITE);
-        x += lead;
-    } else if let Some(color) = swatch {
-        ui.painter().circle_filled(pos2(x + 4.0, rect.center().y), 4.0, color);
-        x += lead;
+        let track = if active { accent } else { v.widgets.inactive.bg_fill };
+        ui.painter().rect_filled(knob, r, track);
+        let cx = if active { knob.right() - r } else { knob.left() + r };
+        ui.painter().circle_filled(pos2(cx, knob.center().y), r - 1.5, Color32::WHITE);
+        x += knob_w;
     }
+    match lead {
+        Lead::Icon(i) => paint_icon(ui, i, pos2(x + icon / 2.0, rect.center().y), icon, ink),
+        Lead::Swatch(color) => {
+            ui.painter().circle_filled(pos2(x + icon / 2.0, rect.center().y), 4.5, color);
+        }
+    }
+    x += icon + gap;
     ui.painter().galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, ink);
-    let cross_ink = if cross_hit.hovered() { ui.visuals().text_color() } else { ui.visuals().weak_text_color() };
-    if cross_hit.hovered() {
-        ui.painter().circle_filled(cross.center(), 7.0, ui.visuals().text_color().gamma_multiply(0.12));
+    if over {
+        if cross_hit.hovered() {
+            ui.painter().rect_filled(cross, radius.min(4.0), ink.gamma_multiply(0.15));
+        }
+        paint_icon(ui, ICON_CLOSE, cross.center(), 11.0, ink);
     }
-    let (d, c) = (3.0, cross.center());
-    ui.painter().line_segment([c + vec2(-d, -d), c + vec2(d, d)], Stroke::new(1.2, cross_ink));
-    ui.painter().line_segment([c + vec2(-d, d), c + vec2(d, -d)], Stroke::new(1.2, cross_ink));
     let removed = cross_hit.on_hover_text("Retirer").clicked();
-    let switched = knob_hit.is_some_and(|k| k.on_hover_text(if on { "Désactiver" } else { "Activer" }).clicked());
+    let switched = knob_hit.is_some_and(|k| k.on_hover_text(if switch == Some(true) { "Désactiver" } else { "Activer" }).clicked());
     let body = body.on_hover_text(tip);
-    if body.hovered() {
+    if over {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     ChipOut { clicked: body.clicked() && !over_part, removed, switched, rect }
 }
 
-/// A flat button of the bar; `active`: something of its menu applies
-fn bar_button(ui: &mut egui::Ui, title: &str, active: bool, open: bool) -> egui::Response {
-    let color = if active { ui.visuals().hyperlink_color } else { ui.visuals().text_color() };
-    let text = RichText::new(if active { format!("{title} •") } else { title.to_owned() }).color(color);
-    ui.add(egui::Button::new(text).frame(open).small())
+/// A flat button of the bar: `[icone] Filtre`. `active`: something of its menu applies (the accent and a dot);
+/// `open`: its menu is open (a light fill)
+fn bar_button(ui: &mut egui::Ui, icon: Icon, title: &str, active: bool, open: bool) -> egui::Response {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let v = ui.visuals();
+    let ink = if active { v.hyperlink_color } else { v.text_color() };
+    let galley = ui.painter().layout_no_wrap(title.to_owned(), font, ink);
+    let (pad, side, gap, dot) = (7.0, 15.0, 5.0, if active { 9.0 } else { 0.0 });
+    let size = vec2(pad + side + gap + galley.size().x + dot + pad, 24.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let v = ui.visuals();
+    let radius = finder_style::style::fit_radius(v, 6.0);
+    if active || open || response.hovered() {
+        let fill = if active {
+            v.hyperlink_color.gamma_multiply(if response.hovered() || open { 0.20 } else { 0.12 })
+        } else {
+            v.widgets.hovered.weak_bg_fill
+        };
+        ui.painter().rect_filled(rect, radius, fill);
+    }
+    let mut x = rect.left() + pad;
+    paint_icon(ui, icon, pos2(x + side / 2.0, rect.center().y), side, ink);
+    x += side + gap;
+    let text_w = galley.size().x;
+    ui.painter().galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, ink);
+    if active {
+        ui.painter().circle_filled(pos2(x + text_w + 5.0, rect.center().y), 2.0, ink);
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// The band under the header (in `rect`, when it is shown) and the menu of the bar that is open. Called at every frame
-/// by the views, after the header; `choices` gives the values of a column of choices
+/// by the views, after the header; `choices` gives the values of a column of choices.
+///
+/// The chips of what applies are at the left; when the bar is asked for, its buttons (Lignes, Champs, Filtre, Tri,
+/// Couleur) and a cross that hides it are at the right
 pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opts: HeaderOptions, choices: &mut dyn FnMut(&str) -> Vec<String>) {
     let id = id.with("view-bar");
     let mut toggle_menu: Option<(BarMenu, Pos2)> = None;
     let open = state.bar_popup.map(|(m, _)| m);
     if shown(state) && rect.height() > 0.0 {
-        let mut band_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(8.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
-        band_ui.shrink_clip_rect(rect);
-        let ui = &mut band_ui;
-        ui.spacing_mut().item_spacing.x = 6.0;
+        let inner = rect.shrink2(vec2(8.0, 0.0));
+        let mut chips_right = inner.right();
         if state.bar {
-            if !opts.groups.is_empty() {
-                let b = bar_button(ui, "Lignes", !state.group.is_empty(), open == Some(BarMenu::Lines));
-                if b.clicked() {
-                    toggle_menu = Some((BarMenu::Lines, b.rect.left_bottom()));
-                }
+            let mut buttons = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::right_to_left(Align::Center)));
+            buttons.shrink_clip_rect(rect);
+            let ui = &mut buttons;
+            ui.spacing_mut().item_spacing.x = 2.0;
+            if crate::icons::close_button(ui).on_hover_text("Masquer la barre de vue").clicked() {
+                state.bar = false;
+            }
+            ui.add_space(4.0);
+            let b = bar_button(ui, ICON_COLOR, "Couleur", !state.colors.is_empty(), open == Some(BarMenu::Color));
+            if b.clicked() {
+                toggle_menu = Some((BarMenu::Color, b.rect.left_bottom()));
+            }
+            let b = bar_button(ui, ICON_SORT, "Tri", !state.then_by.is_empty(), open == Some(BarMenu::Sort));
+            if b.clicked() {
+                toggle_menu = Some((BarMenu::Sort, b.rect.left_bottom()));
+            }
+            let filters = state.filters.values().any(|f| !f.is_empty()) || state.quick.iter().any(|q| q.applies());
+            let b = bar_button(ui, ICON_FILTER, "Filtre", filters, open == Some(BarMenu::Filter));
+            if b.clicked() {
+                toggle_menu = Some((BarMenu::Filter, b.rect.left_bottom()));
             }
             if opts.settings && !state.catalog.is_empty() {
-                let b = bar_button(ui, "Champs", false, state.settings_at.is_some());
+                let b = bar_button(ui, ICON_FIELDS, "Champs", false, state.settings_at.is_some());
                 if b.clicked() {
                     state.settings_at = Some(b.rect.left_bottom() + vec2(0.0, 2.0));
                 }
             }
-            let filters = state.filters.values().any(|f| !f.is_empty()) || state.quick.iter().any(|q| q.applies());
-            let b = bar_button(ui, "Filtre", filters, open == Some(BarMenu::Filter));
-            if b.clicked() {
-                toggle_menu = Some((BarMenu::Filter, b.rect.left_bottom()));
+            if !opts.groups.is_empty() {
+                let b = bar_button(ui, ICON_ROWS, "Lignes", !state.group.is_empty(), open == Some(BarMenu::Lines));
+                if b.clicked() {
+                    toggle_menu = Some((BarMenu::Lines, b.rect.left_bottom()));
+                }
             }
-            let b = bar_button(ui, "Tri", !state.then_by.is_empty(), open == Some(BarMenu::Sort));
-            if b.clicked() {
-                toggle_menu = Some((BarMenu::Sort, b.rect.left_bottom()));
-            }
-            let b = bar_button(ui, "Couleur", !state.colors.is_empty(), open == Some(BarMenu::Color));
-            if b.clicked() {
-                toggle_menu = Some((BarMenu::Color, b.rect.left_bottom()));
-            }
-            if active(state) {
-                ui.add_space(2.0);
-                let x = ui.cursor().left();
-                ui.painter().vline(x, rect.y_range().shrink(8.0), Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color));
-                ui.add_space(6.0);
-            }
+            chips_right = ui.min_rect().left() - 8.0;
         }
+        let chips_rect = Rect::from_min_max(inner.min, pos2(chips_right.max(inner.left()), inner.bottom()));
+        let mut band_ui = ui.new_child(egui::UiBuilder::new().max_rect(chips_rect).layout(Layout::left_to_right(Align::Center)));
+        band_ui.shrink_clip_rect(chips_rect.with_min_x(rect.left()).with_min_y(rect.top()).with_max_y(rect.bottom()));
+        let ui = &mut band_ui;
+        ui.spacing_mut().item_spacing.x = 6.0;
         // the chips: what applies, and the filters pinned
         if !state.group.is_empty() {
-            let title = opts.groups.iter().find(|(k, _)| *k == state.group).map_or(state.group.as_str(), |(_, t)| t).to_owned();
-            let c = chip(ui, id.with("chip-group"), None, None, &format!("Groupé par {}", title.to_lowercase()), "Grouper les lignes");
+            let title = group_title(state, opts);
+            let c = chip(ui, id.with("chip-group"), None, Lead::Icon(ICON_GROUP), &format!("Groupé par {}", title.to_lowercase()), true, "Grouper les lignes");
             if c.clicked {
                 toggle_menu = Some((BarMenu::Lines, c.rect.left_bottom()));
             }
@@ -503,7 +584,7 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
             }
             let ty = state.catalog_types.get(&q.cond.key).copied().unwrap_or(DataType::Text);
             let text = q.cond.describe(&title_of(state, &q.cond.key), ty);
-            let c = chip(ui, id.with(("chip-quick", n)), Some(q.active), None, &text, "Modifier les filtres");
+            let c = chip(ui, id.with(("chip-quick", n)), q.pinned.then_some(q.active), Lead::Icon(type_icon(ty)), &text, q.applies(), "Modifier les filtres");
             if c.clicked {
                 toggle_menu = Some((BarMenu::Filter, c.rect.left_bottom()));
             }
@@ -521,7 +602,7 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
         for key in keys {
             let ty = state.catalog_types.get(&key).copied().unwrap_or(DataType::Text);
             let text = format!("{} : {}", title_of(state, &key), summary(ty, &state.filters[&key]));
-            let c = chip(ui, id.with(("chip-filter", &key)), None, None, &text, "Filtre de l’en-tête : modifiable par l’entonnoir de la colonne");
+            let c = chip(ui, id.with(("chip-filter", &key)), None, Lead::Icon(type_icon(ty)), &text, true, "Filtre de l’en-tête : modifiable par l’entonnoir de la colonne");
             if c.clicked {
                 toggle_menu = Some((BarMenu::Filter, c.rect.left_bottom()));
             }
@@ -533,7 +614,7 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
             let first = if state.sort_key.is_empty() { "name".to_owned() } else { state.sort_key.clone() };
             let mut parts = vec![format!("{} {}", title_of(state, &first), arrow(state.ascending))];
             parts.extend(state.then_by.iter().map(|(k, asc)| format!("{} {}", title_of(state, k), arrow(*asc))));
-            let c = chip(ui, id.with("chip-sort"), None, None, &format!("Tri : {}", parts.join(", ")), "Modifier le tri");
+            let c = chip(ui, id.with("chip-sort"), None, Lead::Icon(ICON_SORT), &parts.join(", "), true, "Modifier le tri");
             if c.clicked {
                 toggle_menu = Some((BarMenu::Sort, c.rect.left_bottom()));
             }
@@ -549,20 +630,13 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
             } else {
                 format!("Couleur : {n} règles")
             };
-            let c = chip(ui, id.with("chip-color"), None, Some(state.colors[0].color), &text, "Modifier les couleurs");
+            let c = chip(ui, id.with("chip-color"), None, Lead::Swatch(state.colors[0].color), &text, true, "Modifier les couleurs");
             if c.clicked {
                 toggle_menu = Some((BarMenu::Color, c.rect.left_bottom()));
             }
             if c.removed {
                 state.colors.clear();
             }
-        }
-        if state.bar {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if crate::icons::close_button(ui).on_hover_text("Masquer la barre de vue").clicked() {
-                    state.bar = false;
-                }
-            });
         }
         ui.painter().hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color));
     }
@@ -772,6 +846,35 @@ fn lines_menu(ui: &mut egui::Ui, state: &mut ColumnsState, opts: HeaderOptions) 
     ui.selectable_value(&mut state.group, String::new(), "Aucun groupe");
     for (key, title) in opts.groups {
         ui.selectable_value(&mut state.group, (*key).to_owned(), *title);
+    }
+    // the meta properties of choices
+    let props: Vec<(String, String)> =
+        state.group_columns.iter().filter(|k| !opts.groups.iter().any(|(g, _)| g == *k)).map(|k| (k.clone(), title_of(state, k))).collect();
+    if !props.is_empty() {
+        ui.separator();
+        ui.label(RichText::new("Propriétés").weak().small());
+        for (key, title) in props {
+            ui.selectable_value(&mut state.group, key, title);
+        }
+    }
+    if !state.group.is_empty() {
+        ui.separator();
+        ui.horizontal(|ui| {
+            toggle(ui, &mut state.group_hide_empty);
+            if ui.add(egui::Label::new("Masquer les sans valeur").sense(Sense::click())).clicked() {
+                state.group_hide_empty = !state.group_hide_empty;
+            }
+        })
+        .response
+        .on_hover_text("Les lignes sans valeur dans ce qui les groupe (« Sans valeur », « Sans date ») ne sont pas montrées");
+    }
+}
+
+/// The title of a group of the rows: a group of the view or a meta property
+fn group_title(state: &ColumnsState, opts: HeaderOptions) -> String {
+    match opts.groups.iter().find(|(k, _)| *k == state.group) {
+        Some((_, t)) => (*t).to_owned(),
+        None => title_of(state, &state.group),
     }
 }
 

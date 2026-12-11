@@ -197,8 +197,12 @@ pub struct ColumnsState {
     pub then_by: Vec<(String, bool)>,
     /// the rules that color the rows: the first one that matches gives its color
     pub colors: Vec<crate::view_bar::ColorRule>,
-    /// how the rows are grouped: a key of `HeaderOptions::groups`, empty for no groups
+    /// how the rows are grouped: a key of `HeaderOptions::groups` or of `group_columns`, empty for no groups
     pub group: String,
+    /// the columns that can group the rows besides `HeaderOptions::groups` (the meta properties of choices), by key
+    pub group_columns: Vec<String>,
+    /// the rows without a value in what groups them ("Sans valeur", "Sans date") are hidden
+    pub group_hide_empty: bool,
     /// the bar of the view (Lignes, Champs, Filtre, Tri, Couleur) is shown, whether something applies or not
     pub bar: bool,
     /// the filters of the bar: *Où [colonne] [opérateur] [valeur]*, each switched on or off, pinned or not
@@ -232,6 +236,8 @@ impl ColumnsState {
             then_by: vec![],
             colors: vec![],
             group: String::new(),
+            group_columns: vec![],
+            group_hide_empty: false,
             bar: false,
             quick: vec![],
             bar_popup: None,

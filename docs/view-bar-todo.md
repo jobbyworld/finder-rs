@@ -32,3 +32,18 @@ Questions ouvertes :
   ou la barre de chemin devraient-ils signaler qu'un filtre cache des fichiers ?
 - Les filtres des entonnoirs de l'en-tête et ceux de la barre : faut-il les fondre en un seul modèle (les entonnoirs
   écriraient des conditions de la barre) ?
+
+## Le menu d'une puce de filtre (à faire)
+
+Aujourd'hui un clic sur une puce de filtre ouvre le menu *Filtre* entier (toutes les conditions). Pour un filtre
+épinglé, on pourra le remplacer par un petit menu d'édition propre au type de la colonne, qui ne touche que ce filtre :
+
+- **liste** (une colonne de choix, une méta-propriété à options) : les options à cocher, avec une recherche, et
+  l'opérateur (*est l'un de*, *n'est aucun de*, *est vide*…) ;
+- **texte** : l'opérateur (*contient*, *est*…) et un champ de saisie qui filtre pendant la frappe ;
+- **date** : l'opérateur (*à partir du*, *avant le*, *est le*…) et la date (saisie libre ou raccourcis : aujourd'hui,
+  cette semaine, ce mois) ;
+- **nombre** : l'opérateur et la valeur (avec les unités : 10 Ko, 1,5 Mo).
+
+L'interrupteur, l'épingle et la suppression restent sur la puce ; le menu *Filtre* de la barre garde la vue
+d'ensemble de toutes les conditions.

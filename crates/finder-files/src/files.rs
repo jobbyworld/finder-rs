@@ -712,6 +712,14 @@ impl FolderView {
         }
     }
 
+    /// The column of a meta property that groups the rows of the list (`ColumnsState::group` names it), if any
+    pub fn group_column(&self, hooks: &Hooks<'_>) -> Option<Column> {
+        if self.effective_group() != crate::kinds::GroupBy::None || !self.columns.group_columns.contains(&self.columns.group) {
+            return None;
+        }
+        Column::of_key(&self.columns.group, hooks).filter(|c| matches!(c, Column::Extra(_)))
+    }
+
     /// The items of the folder as the view shows them: filtered and sorted
     pub fn entries(&mut self, ctx: &egui::Context, hooks: &Hooks<'_>) -> Vec<Entry> {
         let all = match &self.paths {
@@ -748,6 +756,12 @@ impl FolderView {
             crate::kinds::filter_and_group(entries, &self.kind_filter, group_by, std::time::SystemTime::now())
         } else {
             entries
+        };
+        let entries = match self.group_column(hooks) {
+            Some(column) => group_by_column(entries, column, hooks, &mut self.values, self.columns.group_hide_empty),
+            // the date of change: the items without one
+            None if self.columns.group_hide_empty && group_by == crate::kinds::GroupBy::Modified => entries.into_iter().filter(|e| e.modified.is_some()).collect(),
+            None => entries,
         };
         self.shown = entries.iter().map(|e| e.path.clone()).collect();
         entries
@@ -860,6 +874,49 @@ pub struct IconGroup {
     pub top: f32,
 }
 
+/// The title of the group of an item in a column of choices: its value, "Sans valeur" when it has none
+fn group_label(e: &Entry, column: Column, hooks: &Hooks<'_>, values: &mut Values) -> String {
+    match value_of(e, column, hooks, values) {
+        Value::Text(t) if !t.trim().is_empty() => t.trim().to_owned(),
+        Value::Num(n) => n.to_string(),
+        _ => "Sans valeur".to_owned(),
+    }
+}
+
+/// The items in the groups of a column of choices, keeping their order inside each: the groups in the order of the
+/// options of the property (by the first of several values), then the other values by name, the items without a value last
+/// (`hide_empty`: the items without a value are left out)
+fn group_by_column(entries: Vec<Entry>, column: Column, hooks: &Hooks<'_>, values: &mut Values, hide_empty: bool) -> Vec<Entry> {
+    let options: &[String] = match column {
+        Column::Extra(i) => hooks.extras[i].options.as_deref().unwrap_or(&[]),
+        Column::Sort(_) => &[],
+    };
+    let mut keyed: Vec<((usize, String), Entry)> = entries
+        .into_iter()
+        .map(|e| {
+            let label = match value_of(&e, column, hooks, values) {
+                Value::Text(t) if !t.trim().is_empty() => Some(t.trim().to_owned()),
+                Value::Num(n) => Some(n.to_string()),
+                _ => None,
+            };
+            let rank = match &label {
+                None => (usize::MAX, String::new()),
+                Some(l) => {
+                    let first = l.split(", ").next().unwrap_or(l);
+                    match options.iter().position(|o| o == first) {
+                        Some(i) => (i, l.to_lowercase()),
+                        None => (options.len(), l.to_lowercase()),
+                    }
+                }
+            };
+            (rank, e)
+        })
+        .filter(|((rank, _), _)| !(hide_empty && *rank == usize::MAX))
+        .collect();
+    keyed.sort_by(|a, b| a.0.cmp(&b.0));
+    keyed.into_iter().map(|(_, e)| e).collect()
+}
+
 /// The height of the title row of a group
 pub const GROUP_HEADER_H: f32 = 30.0;
 
@@ -963,6 +1020,9 @@ pub fn set_catalog(state: &mut ColumnsState, wanted: &[Column], headers: &[Strin
         })
         .collect();
     // the name always sorts and filters, even where it is not in the catalog (the tree)
+    // the meta properties of choices group the rows of a list too
+    state.group_columns =
+        wanted.iter().filter(|c| matches!(c, Column::Extra(_)) && c.has_value(hooks) && c.data_type(hooks) == DataType::Choice).map(|c| c.key(hooks)).collect();
     state.catalog_types = std::iter::once(("name".to_owned(), DataType::Text))
         .chain(wanted.iter().filter(|c| c.has_value(hooks)).map(|c| (c.key(hooks), c.data_type(hooks))))
         .collect();
@@ -1251,15 +1311,20 @@ pub fn draw_folder_in(
         Shape::Icons { tile, per_row, .. } => (tile.h, *per_row),
     };
     let group_by = view.effective_group();
+    let group_column = if matches!(shape, Shape::List { .. }) { view.group_column(hooks) } else { None };
     {
         let groups = shape.groups_mut();
         groups.clear();
-        if group_by != crate::kinds::GroupBy::None {
+        if group_by != crate::kinds::GroupBy::None || group_column.is_some() {
             let today = chrono::Local::now().date_naive();
             // the items of a folded group are not drawn and not reached by the keys: only its title stays
             let mut kept = Vec::with_capacity(entries.len());
             for e in entries {
-                let label = crate::kinds::group_of(&e, group_by, today).1;
+                let label = match group_column {
+                    Some(column) => group_label(&e, column, hooks, &mut view.values),
+                    None => crate::kinds::group_of(&e, group_by, today).1.to_owned(),
+                };
+                let label = label.as_str();
                 let folded = view.collapsed_groups.contains(label);
                 if groups.last().is_none_or(|g: &IconGroup| g.label != label) {
                     groups.push(IconGroup { label: label.to_owned(), start: kept.len(), count: 0, total: 0, top: 0.0 });
