@@ -415,6 +415,15 @@ pub mod sample {
             "<< /Type /Annot /Subtype /Link /Rect [72 690 200 720] /Border [0 0 0] /Dest [5 0 R /XYZ 0 500 0] >>".to_owned(),
             "<< /Type /Annot /Subtype /Link /Rect [72 650 200 680] /Border [0 0 0] /A << /S /URI /URI (https://example.com) >> >>".to_owned(),
         ];
+        build(&objects)
+    }
+
+    /// A PDF of one page, the dictionary given (object 3; its parent is 2 0 R)
+    pub fn with_page(page: &str) -> Vec<u8> {
+        build(&["<< /Type /Catalog /Pages 2 0 R >>".to_owned(), "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(), page.to_owned()])
+    }
+
+    fn build(objects: &[String]) -> Vec<u8> {
         let mut out = b"%PDF-1.4\n".to_vec();
         let mut offsets = Vec::new();
         for (i, object) in objects.iter().enumerate() {
