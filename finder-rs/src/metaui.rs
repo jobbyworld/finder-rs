@@ -71,9 +71,15 @@ fn system_rows(app: &FinderApp, path: &std::path::Path, typed: Option<&(PathBuf,
     // a folder: its whole name and no extension; a file: the name without the extension (the stem), and the extension
     let (name, extension) = name_parts(path);
     let rename_tip = "Entrée renomme le fichier, Échap annule";
+    // the size of a file (a folder: the dash of the lists, its size would mean reading all it holds)
+    let size = match &meta {
+        Some(m) if m.is_file() => finder_files::files::human_size(m.len()),
+        _ => finder_files::files::NO_VALUE.to_owned(),
+    };
     [
         ("sys.name", "Nom", name, rename_tip),
         ("sys.extension", "Extension", extension, rename_tip),
+        ("sys.size", "Taille", size, ""),
         ("sys.created", "Création", date(meta.as_ref().and_then(|m| m.created().ok())), "Date de création du fichier"),
         ("sys.modified", "Modification", date(meta.as_ref().and_then(|m| m.modified().ok())), "Date de la dernière modification du fichier"),
         ("sys.opened", "Ouverture", date(opened), "Date de la dernière ouverture : la plus récente des deux : celle que l'app garde dans sa base, et sur macOS celle du système (kMDItemLastUsedDate)"),
