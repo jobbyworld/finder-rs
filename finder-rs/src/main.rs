@@ -10,6 +10,7 @@ mod dock;
 mod glyphs;
 #[cfg(feature = "heic")]
 mod heic;
+mod help;
 mod indexsearch;
 mod metaui;
 mod model;

@@ -874,7 +874,7 @@ fn eq(a: &V, b: &V) -> bool {
 pub fn compare(a: &V, b: &V) -> Option<Ordering> {
     match (a, b) {
         (V::Num(x), V::Num(y)) => x.partial_cmp(y),
-        (V::Str(x), V::Str(y)) => Some(x.to_lowercase().cmp(&y.to_lowercase()).then_with(|| x.cmp(y))),
+        (V::Str(x), V::Str(y)) => Some(finder_widgets::columns::natural_cmp(x, y).then_with(|| x.cmp(y))),
         (V::Date(x, _), V::Date(y, _)) => Some(x.cmp(y)),
         (V::Date(x, _), V::Str(s)) => parse_date(s).map(|(y, _)| x.cmp(&y)),
         (V::Str(s), V::Date(y, _)) => parse_date(s).map(|(x, _)| x.cmp(y)),
@@ -883,7 +883,7 @@ pub fn compare(a: &V, b: &V) -> Option<Ordering> {
         (V::List(x), V::List(y)) if x.iter().chain(y).all(|v| matches!(v, V::Date(..))) => x.iter().zip(y).find_map(|(p, q)| compare(p, q).filter(|o| o.is_ne())).or(Some(Ordering::Equal)),
         (V::Dur(x), V::Dur(y)) => x.total_ms().partial_cmp(&y.total_ms()),
         (V::Link(x), V::Link(y)) => Some(x.key().cmp(&y.key())),
-        (V::File(x), V::File(y)) => Some(x.name.to_lowercase().cmp(&y.name.to_lowercase())),
+        (V::File(x), V::File(y)) => Some(finder_widgets::columns::natural_cmp(&x.name, &y.name)),
         _ => None,
     }
 }

@@ -92,11 +92,14 @@ impl Views {
         self.tree.borrow_mut().columns.hidden = hidden.get("tree").cloned().unwrap_or_default();
     }
 
-    /// The filters of the list and of the tree (those of the bar and those of the funnels of the header), by view
+    /// The filters of the list, of the icons and of the tree (those of the bar and those of the funnels of the header), by view
     pub fn filters(&self) -> BTreeMap<String, SavedFilters> {
         let mut out = BTreeMap::new();
         if let Some(list) = &self.list {
             out.insert("list".to_owned(), SavedFilters::of(&list.columns));
+        }
+        if let Some(icons) = &self.icons {
+            out.insert("icons".to_owned(), SavedFilters::of(&icons.columns));
         }
         out.insert("tree".to_owned(), SavedFilters::of(&self.tree.borrow().columns));
         out.retain(|_, f| !f.is_empty());
@@ -107,6 +110,9 @@ impl Views {
     pub fn set_filters(&mut self, filters: &BTreeMap<String, SavedFilters>) {
         if let (Some(list), Some(f)) = (&mut self.list, filters.get("list")) {
             f.apply(&mut list.columns);
+        }
+        if let (Some(icons), Some(f)) = (&mut self.icons, filters.get("icons")) {
+            f.apply(&mut icons.columns);
         }
         if let Some(f) = filters.get("tree") {
             f.apply(&mut self.tree.borrow_mut().columns);
@@ -290,7 +296,7 @@ fn hooks(app: &FinderApp) -> Hooks<'_> {
         icon: None,
         width: 140.0,
         cell: Box::new(move |ui, path| {
-            ui.add(egui::Label::new(egui::RichText::new(finder_files::files::date(app.opened_at(path), DATE_FORMAT).replace("--", "")).weak()).selectable(false));
+            ui.add(egui::Label::new(egui::RichText::new(finder_files::files::date(app.opened_at(path), DATE_FORMAT)).weak()).truncate().selectable(false));
         }),
         ty: DataType::Date,
         value: Some(Box::new(move |path| match app.opened_at(path).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) {
@@ -478,13 +484,16 @@ pub fn show(app: &mut FinderApp, ui: &mut egui::Ui) {
             view.kind_filter = app.icon_filter.clone();
             view.group_by = app.icon_group;
         }
-        let shape = if icons {
-            Shape::Icons { icon: app.icon_view_size.unwrap_or(ICON_SIZE), tile: Vec2Size { w: 1.0, h: 1.0 }, per_row: 1, groups: vec![] }
-        } else {
+        // the columns of the list: the icon view filters, sorts and colors by them too
+        let catalog: Vec<Column> = {
             use SortBy::*;
-            let mut columns: Vec<(Column, f32)> = [Name, Modified, Size, Kind].into_iter().map(|s| (Column::Sort(s), 0.0)).collect();
             let extra_count = 2 + app.meta_defs().len();
-            columns.extend((0..extra_count).map(|i| (Column::Extra(i), 0.0)));
+            [Name, Modified, Size, Kind].into_iter().map(Column::Sort).chain((0..extra_count).map(Column::Extra)).collect()
+        };
+        let shape = if icons {
+            Shape::Icons { icon: app.icon_view_size.unwrap_or(ICON_SIZE), tile: Vec2Size { w: 1.0, h: 1.0 }, per_row: 1, catalog, headers: headers(), groups: vec![] }
+        } else {
+            let columns: Vec<(Column, f32)> = catalog.into_iter().map(|c| (c, 0.0)).collect();
             Shape::List { columns, headers: headers(), date_format: DATE_FORMAT.into(), row_height: finder_files::files::list_row_height(ROW_HEIGHT, finder_files::files::list_icon_size(ui.visuals().dark_mode)), groups: vec![] }
         };
         let menus = {
@@ -492,9 +501,7 @@ pub fn show(app: &mut FinderApp, ui: &mut egui::Ui) {
             let opts = if icons { options() } else { HeaderOptions { groups: finder_files::files::LIST_GROUPS, ..options() } };
             draw_folder(ui, &mut view, shape, &hooks, true, opts)
         };
-        if !icons {
-            app.view_bar = view.columns.bar;
-        }
+        app.view_bar = view.columns.bar;
         for (response, _paths) in menus {
             if response.secondary_clicked() {
                 out.palette = true;

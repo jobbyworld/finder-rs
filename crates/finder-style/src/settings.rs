@@ -1,6 +1,6 @@
 //! Settings window: the frame shared by the configuration windows of an application. A title with its close
 //! cross, a list at the left (like a sidebar: rows that can be moved by drag and drop, a splitter to resize
-//! it, a button at its foot to add one), the panel of the item chosen at the right, and a foot with the buttons
+//! it, a button at its foot to add one; a field to search or create, and sections that fold), the panel of the item chosen at the right, and a foot with the buttons
 //! of the window always in the same place. The content of the panel and of the foot is given by the caller.
 
 use egui::{
@@ -14,6 +14,9 @@ pub struct SettingsItem {
     pub label: String,
     /// a small text at the right of the row (a type, a count...)
     pub hint: String,
+    /// the section of the row: the rows are shown under their section, in the order the sections first come;
+    /// when every row has the same one, no title is drawn
+    pub section: String,
 }
 
 /// What lives between two frames: the width of the list and the row being moved
@@ -23,11 +26,15 @@ pub struct SettingsState {
     dragging: Option<usize>,
     /// what the panel showed at the last frame: it starts again from its top when that changes
     shown: Option<(Option<String>, bool)>,
+    /// the text of the search field
+    pub query: String,
+    /// the sections folded
+    pub folded: Vec<String>,
 }
 
 impl Default for SettingsState {
     fn default() -> Self {
-        SettingsState { list_width: 210.0, dragging: None, shown: None }
+        SettingsState { list_width: 210.0, dragging: None, shown: None, query: String::new(), folded: Vec::new() }
     }
 }
 
@@ -53,6 +60,10 @@ pub struct SettingsOptions {
     pub adding: bool,
     /// the look of the window, for the apps that have their own popups
     pub frame: Option<Frame>,
+    /// the hint of the search field over the list; empty: no field
+    pub search_hint: String,
+    /// a search that names no row offers to create it ([`SettingsEvent::Create`])
+    pub create_from_search: bool,
 }
 
 impl SettingsOptions {
@@ -70,6 +81,8 @@ impl SettingsOptions {
             reorderable: true,
             adding: false,
             frame: None,
+            search_hint: String::new(),
+            create_from_search: false,
         }
     }
 }
@@ -83,6 +96,11 @@ pub enum SettingsEvent {
     Move { from: usize, to: usize },
     /// the add button was clicked: the panel shows an item to create
     Add,
+    /// a row was dropped in another section: the caller gives it that section (and moves it, by the `Move` sent
+    /// with it)
+    Regroup { id: String, section: String },
+    /// "Créer « … »" under a search (or Enter when no row matches): an item of that name
+    Create(String),
     /// the cross, the close button or Escape
     Close,
 }
@@ -183,6 +201,23 @@ pub fn settings_window(
     events
 }
 
+/// The rows a search keeps: the label, the hint or the section contain it (case ignored)
+pub fn matches(item: &SettingsItem, query: &str) -> bool {
+    let q = query.trim().to_lowercase();
+    q.is_empty() || item.label.to_lowercase().contains(&q) || item.hint.to_lowercase().contains(&q) || item.section.to_lowercase().contains(&q)
+}
+
+/// The sections in the order they first come
+fn sections_of(items: &[SettingsItem]) -> Vec<&str> {
+    let mut sections: Vec<&str> = Vec::new();
+    for item in items {
+        if !sections.contains(&item.section.as_str()) {
+            sections.push(&item.section);
+        }
+    }
+    sections
+}
+
 fn list_ui(ui: &mut Ui, state: &mut SettingsState, o: &SettingsOptions, items: &[SettingsItem], selected: Option<&str>, events: &mut Vec<SettingsEvent>) {
     let add_h = 34.0;
     let head_h = if o.list_title.is_empty() { 0.0 } else { 22.0 };
@@ -191,73 +226,182 @@ fn list_ui(ui: &mut Ui, state: &mut SettingsState, o: &SettingsOptions, items: &
             ui.label(RichText::new(o.list_title.to_uppercase()).weak().small());
         });
     }
+    let query = state.query.trim().to_owned();
+    let searching = !query.is_empty();
+    // the create row: a search that is not the name of a row
+    let creatable = o.create_from_search && searching && !items.iter().any(|i| i.label.trim().to_lowercase() == query.to_lowercase());
+    if !o.search_hint.is_empty() {
+        let field = ui.add(egui::TextEdit::singleline(&mut state.query).id(o.id.with("search")).hint_text(&o.search_hint).desired_width(f32::INFINITY));
+        if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            let found: Vec<&SettingsItem> = items.iter().filter(|i| matches(i, &query)).collect();
+            if let [one] = found.as_slice() {
+                events.push(SettingsEvent::Select(one.id.clone()));
+            } else if creatable {
+                events.push(SettingsEvent::Create(query.clone()));
+            }
+        }
+        ui.add_space(4.0);
+    }
+    let sections = sections_of(items);
+    let titled = sections.len() > 1 || sections.first().is_some_and(|s| !s.is_empty());
+    // a row moves by drag and drop in the whole list only: not while a search hides rows
+    let reorderable = o.reorderable && !searching;
     let rows_h = (ui.available_height() - add_h - 6.0).max(40.0);
-    let mut rects: Vec<Rect> = Vec::with_capacity(items.len());
+    // the rows drawn, with their index in `items`
+    let mut rects: Vec<(Rect, usize)> = Vec::with_capacity(items.len());
+    // the titles of the sections drawn, with their section
+    let mut heads: Vec<(Rect, String)> = Vec::new();
     ui.allocate_ui(vec2(ui.available_width(), rows_h), |ui| {
         ScrollArea::vertical().id_salt(o.id.with("list")).auto_shrink([false, false]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
             if items.is_empty() {
                 ui.add_space(6.0);
                 ui.weak(&o.empty_text);
             }
-            for (i, item) in items.iter().enumerate() {
-                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click_and_drag());
-                rects.push(rect);
-                let is_selected = !o.adding && selected == Some(item.id.as_str());
-                let moving = state.dragging == Some(i);
-                let visuals = ui.visuals();
-                let painter = ui.painter();
-                if is_selected || moving {
-                    painter.rect_filled(rect, 7.0, visuals.selection.bg_fill.gamma_multiply(if moving { 0.9 } else { 0.6 }));
-                } else if response.hovered() && state.dragging.is_none() {
-                    painter.rect_filled(rect, 7.0, visuals.widgets.hovered.weak_bg_fill);
+            let mut any = false;
+            for section in &sections {
+                let rows: Vec<usize> = (0..items.len()).filter(|i| items[*i].section == *section && matches(&items[*i], &query)).collect();
+                if rows.is_empty() {
+                    continue;
                 }
-                let weak = visuals.weak_text_color();
-                let mut left = rect.left() + 10.0;
-                if o.reorderable {
+                any = true;
+                let folded = !searching && state.folded.iter().any(|f| f == section);
+                if titled {
+                    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
+                    heads.push((rect, (*section).to_owned()));
+                    // a row dragged over another section: its title is lit, the drop goes there
+                    let target = state.dragging.is_some_and(|d| items.get(d).is_some_and(|f| f.section != *section))
+                        && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| rect.y_range().contains(p.y));
+                    if target {
+                        ui.painter().rect_filled(rect, crate::style::fit_radius(ui.visuals(), 5.0), ui.visuals().selection.bg_fill.gamma_multiply(0.35));
+                    }
+                    let visuals = ui.visuals();
+                    let weak = visuals.weak_text_color();
+                    if response.hovered() {
+                        ui.painter().rect_filled(rect, crate::style::fit_radius(visuals, 5.0), visuals.widgets.hovered.weak_bg_fill);
+                    }
+                    // the chevron: right when folded, down when open
                     let c = pos2(rect.left() + 11.0, rect.center().y);
-                    let dots = if response.hovered() || moving { weak } else { weak.gamma_multiply(0.45) };
-                    for dx in [-2.5f32, 2.5] {
-                        for dy in [-4.5f32, 0.0, 4.5] {
-                            painter.circle_filled(c + vec2(dx, dy), 1.3, dots);
+                    let points = if folded {
+                        vec![c + vec2(-2.0, -4.0), c + vec2(2.5, 0.0), c + vec2(-2.0, 4.0)]
+                    } else {
+                        vec![c + vec2(-4.0, -2.0), c + vec2(0.0, 2.5), c + vec2(4.0, -2.0)]
+                    };
+                    ui.painter().add(egui::Shape::line(points, Stroke::new(1.4, weak)));
+                    let name = if section.is_empty() { "Divers" } else { section };
+                    ui.painter().text(pos2(rect.left() + 24.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(12.5), weak);
+                    ui.painter().text(pos2(rect.right() - 8.0, rect.center().y), Align2::RIGHT_CENTER, rows.len().to_string(), FontId::proportional(11.5), weak);
+                    if response.on_hover_cursor(CursorIcon::PointingHand).clicked() && !searching {
+                        if folded {
+                            state.folded.retain(|f| f != section);
+                        } else {
+                            state.folded.push((*section).to_owned());
                         }
                     }
-                    left = rect.left() + 24.0;
                 }
-                let hint = painter.layout_no_wrap(item.hint.clone(), FontId::proportional(11.0), weak);
-                let hint_w = if item.hint.is_empty() { 0.0 } else { hint.size().x + 12.0 };
-                let color = if is_selected { visuals.strong_text_color() } else { visuals.text_color() };
-                let label = painter.layout_no_wrap(item.label.clone(), FontId::proportional(14.0), color);
-                let clip = Rect::from_min_max(pos2(left, rect.top()), pos2(rect.right() - hint_w - 4.0, rect.bottom()));
-                painter.with_clip_rect(clip).galley(pos2(left, rect.center().y - label.size().y / 2.0), label, color);
-                if hint_w > 0.0 {
-                    painter.galley(pos2(rect.right() - hint_w + 2.0, rect.center().y - hint.size().y / 2.0), hint, weak);
+                if folded {
+                    continue;
                 }
-                if o.reorderable && (response.hovered() || moving) {
-                    ui.ctx().set_cursor_icon(if moving { CursorIcon::Grabbing } else { CursorIcon::Grab });
+                for i in rows {
+                    let item = &items[i];
+                    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click_and_drag());
+                    rects.push((rect, i));
+                    let is_selected = !o.adding && selected == Some(item.id.as_str());
+                    let moving = state.dragging == Some(i);
+                    let visuals = ui.visuals();
+                    let painter = ui.painter();
+                    if is_selected || moving {
+                        painter.rect_filled(rect, 7.0, visuals.selection.bg_fill.gamma_multiply(if moving { 0.9 } else { 0.6 }));
+                    } else if response.hovered() && state.dragging.is_none() {
+                        painter.rect_filled(rect, 7.0, visuals.widgets.hovered.weak_bg_fill);
+                    }
+                    let weak = visuals.weak_text_color();
+                    let mut left = rect.left() + 10.0;
+                    if reorderable {
+                        let c = pos2(rect.left() + 11.0, rect.center().y);
+                        let dots = if response.hovered() || moving { weak } else { weak.gamma_multiply(0.45) };
+                        for dx in [-2.5f32, 2.5] {
+                            for dy in [-4.5f32, 0.0, 4.5] {
+                                painter.circle_filled(c + vec2(dx, dy), 1.3, dots);
+                            }
+                        }
+                        left = rect.left() + 24.0;
+                    }
+                    let hint = painter.layout_no_wrap(item.hint.clone(), FontId::proportional(11.0), weak);
+                    let hint_w = if item.hint.is_empty() { 0.0 } else { hint.size().x + 12.0 };
+                    let color = if is_selected { visuals.strong_text_color() } else { visuals.text_color() };
+                    let label = painter.layout_no_wrap(item.label.clone(), FontId::proportional(14.0), color);
+                    let clip = Rect::from_min_max(pos2(left, rect.top()), pos2(rect.right() - hint_w - 4.0, rect.bottom()));
+                    painter.with_clip_rect(clip).galley(pos2(left, rect.center().y - label.size().y / 2.0), label, color);
+                    if hint_w > 0.0 {
+                        painter.galley(pos2(rect.right() - hint_w + 2.0, rect.center().y - hint.size().y / 2.0), hint, weak);
+                    }
+                    if reorderable && (response.hovered() || moving) {
+                        ui.ctx().set_cursor_icon(if moving { CursorIcon::Grabbing } else { CursorIcon::Grab });
+                    }
+                    if response.drag_started() && reorderable {
+                        state.dragging = Some(i);
+                        events.push(SettingsEvent::Select(item.id.clone()));
+                    } else if response.clicked() {
+                        events.push(SettingsEvent::Select(item.id.clone()));
+                    }
                 }
-                if response.drag_started() && o.reorderable {
-                    state.dragging = Some(i);
-                    events.push(SettingsEvent::Select(item.id.clone()));
-                } else if response.clicked() {
-                    events.push(SettingsEvent::Select(item.id.clone()));
+            }
+            if searching && !any && !creatable {
+                ui.add_space(6.0);
+                ui.weak("Aucun élément ne correspond.");
+            }
+            if creatable {
+                ui.add_space(4.0);
+                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
+                let visuals = ui.visuals();
+                if response.hovered() {
+                    ui.painter().rect_filled(rect, 7.0, visuals.widgets.hovered.weak_bg_fill);
+                }
+                let clip = rect.shrink2(vec2(10.0, 0.0));
+                ui.painter().with_clip_rect(clip).text(pos2(clip.left(), rect.center().y), Align2::LEFT_CENTER, format!("+  Créer « {query} »"), FontId::proportional(14.0), visuals.text_color());
+                if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                    events.push(SettingsEvent::Create(query.clone()));
                 }
             }
         });
     });
-    // the row follows the pointer
+    // the row follows the pointer: among the rows of its section, or into another one, over one of its rows or its title
     if let Some(from) = state.dragging {
         if ui.input(|i| i.pointer.any_down()) {
-            if let (Some(p), true) = (ui.input(|i| i.pointer.interact_pos()), !rects.is_empty()) {
-                let to = if p.y < rects[0].top() {
-                    0
-                } else if p.y > rects[rects.len() - 1].bottom() {
-                    rects.len() - 1
-                } else {
-                    rects.iter().position(|r| r.y_range().contains(p.y)).unwrap_or(from)
+            if let (Some(p), Some(dragged)) = (ui.input(|i| i.pointer.interact_pos()), items.get(from)) {
+                let over_row = rects.iter().find(|(r, _)| r.y_range().contains(p.y)).map(|(_, i)| *i);
+                let over_head = heads.iter().find(|(r, _)| r.y_range().contains(p.y)).map(|(_, s)| s.clone());
+                // another section: the row goes to the place of the row under the pointer, or first under the title
+                let other = match (over_row, &over_head) {
+                    (Some(i), _) if items[i].section != dragged.section => Some((items[i].section.clone(), Some(i))),
+                    (_, Some(section)) if *section != dragged.section => {
+                        state.folded.retain(|f| f != section);
+                        Some((section.clone(), rects.iter().find(|(_, i)| items[*i].section == *section).map(|(_, i)| *i)))
+                    }
+                    _ => None,
                 };
-                if to != from && to < items.len() {
-                    events.push(SettingsEvent::Move { from, to });
-                    state.dragging = Some(to);
+                if let Some((section, to)) = other {
+                    events.push(SettingsEvent::Regroup { id: dragged.id.clone(), section });
+                    if let Some(to) = to.filter(|to| *to != from) {
+                        events.push(SettingsEvent::Move { from, to });
+                        state.dragging = Some(to);
+                    }
+                } else {
+                    let same: Vec<(Rect, usize)> = rects.iter().copied().filter(|(_, i)| items[*i].section == dragged.section).collect();
+                    if let (Some(first), Some(last)) = (same.first(), same.last()) {
+                        let to = if p.y < first.0.top() {
+                            first.1
+                        } else if p.y > last.0.bottom() {
+                            last.1
+                        } else {
+                            same.iter().find(|(r, _)| r.y_range().contains(p.y)).map_or(from, |(_, i)| *i)
+                        };
+                        if to != from && to < items.len() {
+                            events.push(SettingsEvent::Move { from, to });
+                            state.dragging = Some(to);
+                        }
+                    }
                 }
             }
             ui.ctx().request_repaint();
@@ -278,5 +422,30 @@ fn list_ui(ui: &mut Ui, state: &mut SettingsState, o: &SettingsOptions, items: &
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, format!("+  {}", o.add_label), FontId::proportional(14.0), color);
     if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
         events.push(SettingsEvent::Add);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(label: &str, hint: &str, section: &str) -> SettingsItem {
+        SettingsItem { id: label.into(), label: label.into(), hint: hint.into(), section: section.into() }
+    }
+
+    #[test]
+    fn the_search_reads_the_label_the_hint_and_the_section_case_ignored() {
+        let it = item("Auteur", "Texte", "Livres");
+        assert!(matches(&it, ""));
+        assert!(matches(&it, " aut "));
+        assert!(matches(&it, "TEXTE"));
+        assert!(matches(&it, "livr"));
+        assert!(!matches(&it, "date"));
+    }
+
+    #[test]
+    fn the_sections_come_in_the_order_of_their_first_row() {
+        let items = [item("a", "", "B"), item("b", "", ""), item("c", "", "B"), item("d", "", "A")];
+        assert_eq!(sections_of(&items), vec!["B", "", "A"]);
     }
 }

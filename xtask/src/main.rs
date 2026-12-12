@@ -57,6 +57,23 @@ pub fn build_app(profile: &str) -> Result<PathBuf, String> {
     if binary.is_file() { Ok(binary) } else { Err(format!("{} not found after the build", binary.display())) }
 }
 
+/// `cargo build --profile <profile> -p finder-ctl`: the command line and MCP server of the tags and properties, put
+/// beside the app in the bundle. Returns the executable.
+pub fn build_ctl(profile: &str) -> Result<PathBuf, String> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let status = std::process::Command::new(cargo)
+        .args(["build", "--profile", profile, "-p", "finder-ctl"])
+        .current_dir(repo())
+        .status()
+        .map_err(|e| format!("cargo: {e}"))?;
+    if !status.success() {
+        return Err(format!("cargo build --profile {profile} -p finder-ctl failed: {status}"));
+    }
+    let dir = if profile == "dev" { "debug" } else { profile };
+    let binary = repo().join("target").join(dir).join(if cfg!(windows) { "finder-ctl.exe" } else { "finder-ctl" });
+    if binary.is_file() { Ok(binary) } else { Err(format!("{} not found after the build", binary.display())) }
+}
+
 fn debug(args: &[String]) -> Result<(), String> {
     let binary = build_app(&profile(args))?;
     // what is not `--profile P` goes to the application

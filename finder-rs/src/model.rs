@@ -3,7 +3,6 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use finder_files::watcher::Entry;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -133,25 +132,7 @@ impl History {
     }
 }
 
-/// "Folder", "PNG image"... from the extension
-pub fn kind_of(e: &Entry) -> String {
-    if e.is_dir {
-        return if e.path.extension().is_some_and(|x| x == "app") { "Application".into() } else { "Folder".into() };
-    }
-    let ext = e.path.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let name = match ext.as_str() {
-        "" => return "Document".into(),
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "svg" | "heic" | "tiff" => "image",
-        "md" | "txt" | "rst" | "log" => "text",
-        "pdf" => "document",
-        "py" | "rs" | "js" | "ts" | "c" | "h" | "cpp" | "java" | "go" | "sh" | "toml" | "json" | "yaml" | "yml" | "pq" => "source",
-        "zip" | "gz" | "tar" | "7z" | "rar" | "dmg" => "archive",
-        "mp3" | "wav" | "flac" | "m4a" => "audio",
-        "mp4" | "mov" | "mkv" | "avi" => "video",
-        _ => "file",
-    };
-    format!("{} {name}", ext.to_uppercase())
-}
+pub use finder_files::files::{count, human_size, kind as kind_of};
 
 pub fn is_image(path: &Path) -> bool {
     #[cfg(feature = "heic")]
@@ -168,21 +149,6 @@ pub fn is_text(path: &Path) -> bool {
         ext.as_str(),
         "md" | "txt" | "rst" | "log" | "py" | "rs" | "js" | "ts" | "c" | "h" | "cpp" | "java" | "go" | "sh" | "toml" | "json" | "yaml" | "yml" | "css" | "html" | "xml" | "csv" | "ini" | "cfg" | "feature" | "pq"
     )
-}
-
-pub fn human_size(size: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
-    let mut value = size as f64;
-    let mut unit = 0;
-    while value >= 1000.0 && unit < UNITS.len() - 1 {
-        value /= 1000.0;
-        unit += 1;
-    }
-    if unit == 0 {
-        format!("{size} B")
-    } else {
-        format!("{value:.1} {}", UNITS[unit])
-    }
 }
 
 pub fn format_date(time: Option<SystemTime>) -> String {
@@ -287,8 +253,10 @@ mod tests {
 
     #[test]
     fn sizes_are_human() {
-        assert_eq!(human_size(999), "999 B");
-        assert_eq!(human_size(1500), "1.5 KB");
+        assert_eq!(human_size(999), "999 octets");
+        assert_eq!(human_size(1500), "1,5 Ko");
+        assert_eq!(human_size(1), "1 octet");
+        assert_eq!(human_size(12_400_000), "12 Mo");
     }
 
     #[test]

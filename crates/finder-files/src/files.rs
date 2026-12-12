@@ -90,54 +90,71 @@ pub fn to_str(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
+/// A size in French: "999 octets", "1,5 Ko", "12 Mo" (powers of 1000, as the Finder of macOS)
 pub fn human_size(size: u64) -> String {
-    let mut size = size as f64;
-    for unit in ["bytes", "KB", "MB", "GB", "TB"] {
-        if size < 1000.0 || unit == "TB" {
-            return if unit == "bytes" {
-                format!("{size:.0} {unit}")
-            } else {
-                format!("{size:.1} {unit}")
-            };
+    if size < 1000 {
+        return count(size as usize, "octet", "octets");
+    }
+    let mut value = size as f64;
+    for unit in ["Ko", "Mo", "Go", "To"] {
+        value /= 1000.0;
+        if value < 1000.0 || unit == "To" {
+            let number = if value < 10.0 { format!("{value:.1}").trim_end_matches(".0").replace('.', ",") } else { format!("{value:.0}") };
+            return format!("{number} {unit}");
         }
-        size /= 1000.0;
     }
     unreachable!()
 }
 
+/// `n` and its noun, in the singular for 0 and 1 as French wants it: "1 dossier", "0 fichier", "3 fichiers"
+pub fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n <= 1 { one } else { many })
+}
+
+/// What is shown where an item has no value (a folder's size, a missing date)
+pub const NO_VALUE: &str = "—";
+
+/// The kind of an item in French, from its extension: "Dossier", "Document PDF", "Fichier SH"...
 pub fn kind(e: &Entry) -> String {
-    if e.is_dir {
-        return "Folder".into();
+    kind_of_path(&e.path, e.is_dir)
+}
+
+/// [`kind`] of a path that is not an entry of a view (the file in the viewer)
+pub fn kind_of_path(path: &Path, is_dir: bool) -> String {
+    if is_dir {
+        return if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("app")) { "Application" } else { "Dossier" }.into();
     }
-    let ext = e
-        .path
+    let ext = path
         .extension()
         .map(|x| x.to_string_lossy().to_lowercase())
         .unwrap_or_default();
     let known = match ext.as_str() {
         "" => "Document",
-        "txt" => "Plain text",
-        "md" | "markdown" => "Markdown",
-        "py" => "Python script",
-        "rs" => "Rust source",
+        "txt" | "log" => "Texte brut",
+        "md" | "markdown" => "Note Markdown",
+        "vues" => "Vue de données",
+        "py" => "Script Python",
+        "rs" => "Source Rust",
+        "sh" | "zsh" | "bash" => "Script shell",
         "js" | "ts" => "Script",
+        "c" | "h" | "cpp" | "java" | "go" => "Code source",
         "json" => "JSON",
         "toml" | "yaml" | "yml" | "ini" | "cfg" => "Configuration",
-        "html" | "htm" => "HTML page",
-        "css" => "Style sheet",
-        "pdf" => "PDF document",
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "heic" => "Image",
-        "svg" => "SVG image",
+        "html" | "htm" => "Page HTML",
+        "css" => "Feuille de style",
+        "pdf" => "Document PDF",
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "heic" | "ico" => "Image",
+        "svg" => "Image SVG",
         "mp3" | "wav" | "flac" | "aac" | "m4a" | "ogg" => "Audio",
-        "mp4" | "mov" | "mkv" | "avi" | "webm" => "Video",
+        "mp4" | "mov" | "mkv" | "avi" | "webm" => "Vidéo",
         "zip" | "gz" | "tgz" | "tar" | "7z" | "rar" | "xz" | "bz2" => "Archive",
-        "doc" | "docx" | "odt" | "rtf" | "pages" => "Text document",
-        "xls" | "xlsx" | "ods" | "csv" | "numbers" => "Spreadsheet",
-        "ppt" | "pptx" | "odp" | "key" => "Presentation",
+        "doc" | "docx" | "odt" | "rtf" | "pages" => "Document texte",
+        "xls" | "xlsx" | "ods" | "csv" | "numbers" => "Tableur",
+        "ppt" | "pptx" | "odp" | "key" => "Présentation",
         "app" => "Application",
-        "dmg" | "iso" => "Disk image",
-        "exe" | "msi" => "Program",
-        _ => return format!("{} file", ext.to_uppercase()),
+        "dmg" | "iso" => "Image disque",
+        "exe" | "msi" => "Programme",
+        _ => return format!("Fichier {}", ext.to_uppercase()),
     };
     known.into()
 }
@@ -154,7 +171,7 @@ pub fn date(time: Option<SystemTime>, format: &str) -> String {
                 local.format(format).to_string()
             }
         }
-        None => "--".into(),
+        None => NO_VALUE.into(),
     }
 }
 
@@ -190,6 +207,13 @@ pub fn truncated(ui: &egui::Ui, text: &str, width: f32, color: Option<Color32>) 
         text = text.color(color);
     }
     egui::WidgetText::from(text).into_galley(ui, Some(TextWrapMode::Truncate), width.max(1.0), TextStyle::Body)
+}
+
+/// A text cut short by [`truncated`] is read whole under the pointer
+fn tip_if_cut(ui: &egui::Ui, galley: &egui::Galley, rect: Rect, key: impl std::hash::Hash + std::fmt::Debug, text: &str) {
+    if galley.elided && ui.rect_contains_pointer(rect) {
+        let _ = ui.interact(rect, ui.scope_id().with(("cut", key)), Sense::hover()).on_hover_text(text);
+    }
 }
 
 fn truncated_name(ui: &egui::Ui, text: &str, width: f32, color: Option<Color32>) -> Arc<egui::Galley> {
@@ -858,6 +882,10 @@ pub enum Shape {
         icon: f32,
         tile: Vec2Size,
         per_row: usize,
+        /// the columns the bar of the view filters, sorts and colors by (those of the list), with the titles of the
+        /// columns of sort
+        catalog: Vec<Column>,
+        headers: [String; 4],
         /// the groups of the items, with a title row before each (empty: no groups)
         groups: Vec<IconGroup>,
     },
@@ -1003,7 +1031,7 @@ pub fn default_width(column: Column, hooks: &Hooks<'_>) -> f32 {
     match column {
         Column::Sort(SortBy::Name) => 0.0,
         Column::Sort(SortBy::Modified) => 180.0, // "vendredi dernier à 09:10"
-        Column::Sort(SortBy::Size) => 80.0,
+        Column::Sort(SortBy::Size) => 96.0, // "999 octets"
         Column::Sort(SortBy::Kind) => 130.0,
         Column::Extra(i) => hooks.extras[i].width,
     }
@@ -1106,6 +1134,22 @@ pub fn list_header(ui: &mut egui::Ui, view: &mut FolderView, shape: &Shape, hook
     view.values = values;
 }
 
+/// The bar of the view over the icons: its filters, sort and colors (the icon view has its own groups, and no columns
+/// to show or hide)
+fn icon_bar(ui: &mut egui::Ui, view: &mut FolderView, hooks: &Hooks<'_>, id: Id, opts: HeaderOptions) {
+    let band_h = view_bar::band_height(&view.columns);
+    if band_h <= 0.0 {
+        return;
+    }
+    let (band, _) = ui.allocate_exact_size(vec2(ui.available_width(), band_h), Sense::hover());
+    let (listing, show_hidden) = (view.listing.clone(), view.show_hidden);
+    let mut values = std::mem::take(&mut view.values);
+    let mut choices = |key: &str| distinct_values(listing.iter().filter(|e| show_hidden || !e.hidden), key, hooks, &mut values);
+    let opts = HeaderOptions { groups: &[], settings: false, ..opts };
+    view_bar::band(ui, id, band, &mut view.columns, opts, &mut choices);
+    view.values = values;
+}
+
 /// The zones (pinned at the left, scrolling, pinned at the right) of the columns of a list
 pub fn list_zones(state: &ColumnsState, columns: &[(Column, f32)], hooks: &Hooks<'_>, width: f32) -> Zones {
     let keys: Vec<String> = columns.iter().map(|(c, _)| c.key(hooks)).collect();
@@ -1170,17 +1214,19 @@ pub fn paint_list_row(
                 }
                 let galley = truncated_name(ui, &e.name, cell.right() - left - 6.0 - dots - if dots > 0.0 { 8.0 } else { 0.0 }, text_color);
                 let color = text_color.unwrap_or(ui.visuals().text_color());
+                tip_if_cut(ui, &galley, cell, (&e.path, 0), &e.name);
                 ui.painter().galley(pos2(left, cell.center().y - galley.size().y / 2.0), galley, color);
             }
             other => {
                 let text = match other {
                     SortBy::Modified => date(e.modified, date_format),
-                    SortBy::Size if e.is_dir => "--".into(),
+                    SortBy::Size if e.is_dir => NO_VALUE.into(),
                     SortBy::Size => human_size(e.size),
                     _ => kind(e),
                 };
                 let color = text_color.unwrap_or(ui.visuals().weak_text_color());
                 let galley = truncated(ui, &text, width - 16.0, Some(color));
+                tip_if_cut(ui, &galley, cell, (&e.path, other as u8 + 1), &text);
                 let left = if other == SortBy::Size {
                     cell.right() - 8.0 - galley.size().x // numbers are right aligned
                 } else {
@@ -1289,11 +1335,14 @@ pub fn draw_folder_in(
     }
     let wanted: Vec<Column> = match &shape {
         Shape::List { columns, .. } => columns.iter().map(|(c, _)| *c).collect(),
-        Shape::Icons { .. } => vec![],
+        Shape::Icons { catalog, .. } => catalog.clone(),
     };
-    if let Shape::List { columns, headers, .. } = &mut shape {
-        set_catalog(&mut view.columns, &wanted, headers, hooks);
-        *columns = resolve_columns(&view.columns, &wanted, hooks, width);
+    match &mut shape {
+        Shape::List { columns, headers, .. } => {
+            set_catalog(&mut view.columns, &wanted, headers, hooks);
+            *columns = resolve_columns(&view.columns, &wanted, hooks, width);
+        }
+        Shape::Icons { headers, .. } => set_catalog(&mut view.columns, &wanted, headers, hooks),
     }
 
     match view.focus.take() {
@@ -1311,6 +1360,8 @@ pub fn draw_folder_in(
         if let Shape::List { columns, .. } = &mut shape {
             *columns = resolve_columns(&view.columns, &wanted, hooks, width);
         }
+    } else {
+        icon_bar(ui, view, hooks, id, opts);
     }
     // the header may have changed the sort or the filters
     let mut entries = view.entries(&ctx, hooks);
@@ -1394,7 +1445,7 @@ pub fn draw_folder_in(
             seen_offset = viewport.min.y;
             let origin = ui.max_rect().min;
             let width = ui.max_rect().width();
-            let height = shape.content_height(n).max(viewport.height());
+            let height = (shape.content_height(n) + columns::hscroll_room(&zones)).max(viewport.height());
             ui.allocate_rect(Rect::from_min_size(origin, vec2(width, height)), Sense::hover());
 
             // the background: a click clears the selection, a drag draws a rubber band
@@ -1493,6 +1544,11 @@ pub fn draw_folder_in(
                         paint_list_row(ui, e, rect, &shape, hooks, &badges, selected.then_some(selected_text), &zones, scroll);
                     }
                     Shape::Icons { icon, .. } => {
+                        if !selected {
+                            if let Some(color) = row_color(e, &view.columns, hooks, &mut view.values) {
+                                view_bar::paint_tile_color(ui.painter(), rect, finder_style::style::fit_radius(ui.visuals(), 6.0), color);
+                            }
+                        }
                         if e.hidden {
                             ui.multiply_opacity(HIDDEN_OPACITY);
                         }
@@ -1811,12 +1867,13 @@ pub fn with_tree_accessory<'a>(
                 Column::Sort(sort) => {
                     let text = match sort {
                         SortBy::Modified => date(entry.modified, date_format),
-                        SortBy::Size if entry.is_dir => "--".into(),
+                        SortBy::Size if entry.is_dir => NO_VALUE.into(),
                         SortBy::Size => human_size(entry.size),
                         _ => kind(entry),
                     };
                     let color = ui.visuals().weak_text_color();
                     let galley = truncated(ui, &text, width - 8.0, Some(color));
+                    tip_if_cut(ui, &galley, visible, (&entry.path, *sort as u8 + 1), &text);
                     let left = if *sort == SortBy::Size { cell.right() - 4.0 - galley.size().x } else { cell.left() + 4.0 };
                     ui.painter().with_clip_rect(visible).galley(pos2(left, cell.center().y - galley.size().y / 2.0), galley, color);
                 }
@@ -2259,6 +2316,9 @@ pub fn draw_tree(
         add_tree_nodes(builder, &nodes, &ctx, show_root, activatable_dirs, hooks, &columns, layout.as_ref(), date_format)
     });
     ui.set_clip_rect(full_clip);
+    if let Some(l) = layout.as_ref().filter(|l| l.finite) {
+        ui.add_space(columns::hscroll_room(&l.zones)); // the last row scrolls above the bar
+    }
     // the separators of the columns, one line over all the rows (not one piece per row)
     if let Some(l) = layout.as_ref().filter(|l| l.finite) {
         let line = finder_style::grid_style::look(ui.visuals()).column_line;
@@ -2486,7 +2546,7 @@ fn grid_rows(nodes: &[Node], parent: Option<&str>, ctx: &egui::Context, columns:
             cells.push(match column {
                 Column::Extra(_) => String::new(),
                 Column::Sort(SortBy::Modified) => date(e.modified, date_format),
-                Column::Sort(SortBy::Size) if e.is_dir => "--".into(),
+                Column::Sort(SortBy::Size) if e.is_dir => NO_VALUE.into(),
                 Column::Sort(SortBy::Size) => human_size(e.size),
                 Column::Sort(_) => kind(e),
             });

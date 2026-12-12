@@ -91,6 +91,10 @@ CREATE TABLE IF NOT EXISTS meta_rules (
     enabled INTEGER NOT NULL DEFAULT 1,
     name TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 ";
 
 /// The colors new tags start from, one after the other

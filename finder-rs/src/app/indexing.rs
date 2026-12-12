@@ -67,7 +67,7 @@ impl FinderApp {
             return;
         }
         let (written, unknown) = store.apply_meta_rules();
-        self.activity.push_back(format!("Règles des propriétés : {written} valeur(s) écrite(s)"));
+        self.activity.push_back(format!("Règles des propriétés : {}", crate::model::count(written, "valeur écrite", "valeurs écrites")));
         if !unknown.is_empty() {
             self.activity.push_back(format!("Règles des propriétés : propriété inconnue : {}", unknown.join(", ")));
         }
@@ -153,6 +153,9 @@ impl FinderApp {
         if add {
             self.index_ignore.add(&typed);
             typed.clear();
+        }
+        if let Some(store) = self.tags.as_mut() {
+            store.set_index_ignore(&self.index_ignore);
         }
         if !close && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.index_ignore_edit = Some(typed);

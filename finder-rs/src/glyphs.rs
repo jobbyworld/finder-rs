@@ -77,6 +77,7 @@ pub fn by_name(name: &str) -> Glyph {
         "grid" => glyph!("grid"),
         "group" => glyph!("group"),
         "hand" => glyph!("hand"),
+        "help" => glyph!("help"),
         "home" => glyph!("home"),
         "image" => glyph!("image"),
         "list" => glyph!("list"),

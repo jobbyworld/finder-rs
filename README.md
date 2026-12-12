@@ -5,6 +5,8 @@ A file manager in pure Rust, built on [egui](https://github.com/emilk/egui): one
 - **Views of a folder**: list, icons and tree, tabs, history, favorites, drag and drop with the system.
 - **Tags and properties** kept in a SQLite file (`tags.db`, see [docs/finder-database.md](docs/finder-database.md)): a tree
   of colored tags, typed meta properties, a searchable index of the files and of the metadata of the PDF files.
+- **`finder-ctl`**: the tags and properties from a terminal, and an MCP server so that Claude can read and change them
+  ([docs/finder-ctl.md](docs/finder-ctl.md)).
 - **Notes**: a markdown note with its YAML properties, links `[[...]]` and embeds `![[...]]` like Obsidian, three modes
   (Vue, Édition, Source), mermaid diagrams.
 - **`.vues` files**: views of the database as a table, a calendar or a kanban, embedded in notes
@@ -22,6 +24,7 @@ cargo xtask bundle-macos                           # macOS: builds target/dist, 
 cargo xtask bundle-macos --link --profile fast     # macOS: dist/Finder.app links to target/fast/finder (a rebuild updates it)
 cargo xtask shellext install                       # Windows 11: "Ouvrir avec Finder" in the short context menu
 cargo xtask debug [folder]                         # the app with --debug (events logged to the terminal and a file)
+cargo run -p finder-ctl -- help                    # tags and properties from a terminal; `finder-ctl mcp` for Claude
 cargo test --workspace
 ```
 

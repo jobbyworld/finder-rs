@@ -208,7 +208,7 @@ pub fn pane(state: &mut SqlState, ui: &mut egui::Ui) {
         ui.colored_label(crate::app::ERROR_COLOR, &state.error);
         return;
     }
-    ui.weak(format!("{}{} lignes · {:.0} ms", state.rows.len(), if state.more { "+" } else { "" }, state.ms));
+    ui.weak(format!("{}{} · {:.0} ms", crate::model::count(state.rows.len(), "ligne", "lignes"), if state.more { "+" } else { "" }, state.ms));
     if !state.headers.is_empty() {
         let defaults = vec![table::DEFAULT_WIDTH; state.headers.len()];
         let options = TableOptions { id: "sql-rows".into(), ..Default::default() };
