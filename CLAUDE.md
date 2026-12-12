@@ -15,6 +15,7 @@ cargo xtask bundle-macos                         # builds target/dist, then dist
 cargo xtask bundle-macos --link --profile fast   # dist/Finder.app links to target/fast/finder (thin LTO; this Mac only, no dmg)
 cargo xtask shellext install | uninstall | status   # Windows 11 short context menu
 cargo xtask debug [folder] [--profile fast]      # target/dist/finder --debug (or target/fast)
+cargo xtask shots [--only a,b] [--compare DIR]    # the captures of xtask/shots.txt in target/shots (isolated homes)
 cargo run -p finder-ctl -- help                  # tags, properties, index from a terminal; `finder-ctl mcp`: MCP server
 ```
 

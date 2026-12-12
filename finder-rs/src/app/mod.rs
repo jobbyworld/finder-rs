@@ -192,7 +192,6 @@ struct Saved {
     ascending: bool,
     show_sidebar: bool,
     show_dock: bool,
-    show_terminal: bool,
     terminal_opacity: f32,
     /// the font files chosen for the interface and for the terminal (None: the default ones)
     font_ui: Option<PathBuf>,
@@ -283,7 +282,6 @@ impl Default for Saved {
             ascending: true,
             show_sidebar: true,
             show_dock: true,
-            show_terminal: true,
             terminal_opacity: 0.2,
             font_ui: None,
             font_terminal: None,
@@ -352,7 +350,6 @@ pub struct FinderApp {
     pub ascending: bool,
     show_sidebar: bool,
     show_dock: bool,
-    show_terminal: bool,
     pub terminal_opacity: f32,
     pub font_ui: Option<PathBuf>,
     pub font_terminal: Option<PathBuf>,
@@ -669,7 +666,6 @@ impl FinderApp {
             blue_folders: self.blue_folders,
             sheet_name: Some(self.sheet.clone()),
             show_dock: false,
-            show_terminal: false,
             terminal_opacity: self.terminal_opacity,
             font_ui: self.font_ui.clone(),
             font_terminal: self.font_terminal.clone(),
@@ -752,7 +748,6 @@ impl FinderApp {
             ascending: saved.ascending,
             show_sidebar: saved.show_sidebar,
             show_dock: saved.show_dock,
-            show_terminal: saved.show_terminal,
             terminal_opacity: saved.terminal_opacity.clamp(0.0, 1.0),
             font_ui: saved.font_ui,
             font_terminal: saved.font_terminal,
@@ -904,7 +899,6 @@ impl eframe::App for FinderApp {
             ascending: self.ascending,
             show_sidebar: self.show_sidebar,
             show_dock: self.show_dock,
-            show_terminal: self.show_terminal,
             terminal_opacity: self.terminal_opacity,
             font_ui: self.font_ui.clone(),
             font_terminal: self.font_terminal.clone(),
@@ -997,6 +991,22 @@ impl eframe::App for FinderApp {
                 20 => self.new_window = Some(self.new_target()),
                 n if n < 60 => ui.ctx().request_repaint(),
                 _ => {}
+            }
+        }
+        // for the checks of the look: an action run at the start (FINDER_ACTION=the label of an action, its start
+        // enough, case ignored; `palette` opens the palette), so that the captures show a dialog, the settings, a pane
+        if let Ok(wanted) = std::env::var("FINDER_ACTION") {
+            if ui.ctx().cumulative_frame_nr() == 25 {
+                let wanted = wanted.trim().to_lowercase();
+                if wanted == "palette" {
+                    self.open_palette();
+                } else if let Some(action) = crate::actions::ACTIONS.iter().find(|a| a.label.to_lowercase() == wanted).or_else(|| crate::actions::ACTIONS.iter().find(|a| a.label.to_lowercase().starts_with(&wanted))) {
+                    let ctx = ui.ctx().clone();
+                    if (action.enabled)(self) {
+                        (action.run)(self, &ctx);
+                    }
+                    finder_style::dlog!("captures", "FINDER_ACTION : {}", action.label);
+                }
             }
         }
         // for the checks of the look: a pane of the dock shown by itself (FINDER_PANE=activity, tags, recent...)

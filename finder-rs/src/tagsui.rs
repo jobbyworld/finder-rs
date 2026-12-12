@@ -185,6 +185,10 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
             ui.add_space(if searching { 0.0 } else { tag.depth as f32 * 14.0 });
             let tint = if state == "off" { text } else { accent };
             let check = ui.add(egui::Button::image(crate::glyphs::image(crate::glyphs::by_name(&format!("checkbox-{state}")), 16.0, tint)).frame(false));
+            // a check box for a screen reader: the tag, and whether the selection has it
+            let label = format!("Étiquette {}", tag.name);
+            let checked = state == "on";
+            check.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, !selection.is_empty(), checked, &label));
             if !selection.is_empty() && check.clicked() {
                 toggle = Some(tag.id);
             }

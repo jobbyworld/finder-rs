@@ -486,7 +486,7 @@ pub fn header(
         // the funnel of the filter
         if filterable {
             let spot = Rect::from_center_size(pos2(rect.right() - 14.0, if opts.tinted { rect.center().y + TAB_TOP_GAP / 2.0 } else { rect.center().y }), vec2(18.0, 18.0));
-            let funnel = ui.interact(spot, id.with(("funnel", &cell.key)), Sense::click());
+            let funnel = crate::a11y::name(ui.interact(spot, id.with(("funnel", &cell.key)), Sense::click()), &format!("Filtrer la colonne {}", cell.title));
             if hovered || filter_active || popup_open {
                 if funnel.hovered() || popup_open {
                     ui.painter().rect_filled(spot, finder_style::style::fit_radius(ui.visuals(), 4.0), ui.visuals().widgets.hovered.weak_bg_fill);

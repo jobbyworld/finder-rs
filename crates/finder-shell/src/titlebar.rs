@@ -85,6 +85,12 @@ pub fn window_controls(ui: &mut egui::Ui, size: f32, gap: f32) {
         let center = egui::pos2(rect.min.x + size / 2.0 + n as f32 * (size + gap), rect.center().y);
         let hit = egui::Rect::from_center_size(center, egui::Vec2::splat(size));
         let response = ui.interact(hit, ui.scope_id().with(("window_controls", button)), Sense::click());
+        let name = match button {
+            Button::Close => "Fermer la fenêtre",
+            Button::Minimize => "Réduire la fenêtre",
+            Button::Zoom => "Agrandir la fenêtre",
+        };
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
         let colors = if focused || group_hover { *colors } else if dark { INACTIVE_DARK } else { INACTIVE_LIGHT };
         let colors = if response.is_pointer_button_down_on() { colors.pressed() } else { colors };
         let painter = ui.painter();

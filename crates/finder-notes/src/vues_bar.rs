@@ -373,7 +373,7 @@ fn rule_row(ui: &mut Ui, state: &mut BarState, list: List, n: usize, r: &Rule, i
             let side = ui.text_style_height(&egui::TextStyle::Body);
             let tint = if r.pinned { ui.visuals().hyperlink_color } else { ui.visuals().weak_text_color() };
             let pin = egui::Image::from_bytes("bytes://glyph/pin.svg", ICON_PIN).tint(tint).fit_to_exact_size(vec2(side, side));
-            if ui.add(egui::Button::image(pin).frame(false)).on_hover_text(if r.pinned { "Désépingler (ne plus montrer sous la barre)" } else { "Épingler sous la barre" }).clicked() {
+            if finder_widgets::a11y::tip(ui.add(egui::Button::image(pin).frame(false)), if r.pinned { "Désépingler (ne plus montrer sous la barre)" } else { "Épingler sous la barre" }).clicked() {
                 action = Some(RowAction::Changed(Rule { pinned: !r.pinned, ..r.clone() }));
             }
         }

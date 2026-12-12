@@ -196,7 +196,7 @@ impl FinderApp {
             ThemeChoice::Dark => glyphs::MOON,
             ThemeChoice::System => glyphs::THEME_SYSTEM,
         };
-        let button = glyphs::segmented(ui, "theme", 16.0, &[glyphs::cell(icon, false, "Thème et réglages")]);
+        let button = glyphs::segmented(ui, "theme", 16.0, &[glyphs::cell(icon, false, "Thème, onglets du dock et réglages")]);
         let before = self.theme;
         egui::Popup::menu(&button.responses[0]).style(finder_style::style::menu_style()).show(|ui| {
             for (choice, label, glyph) in [
@@ -213,9 +213,30 @@ impl FinderApp {
                 }
             }
             ui.separator();
+            // the tabs of the dock: an open eye for a tab shown, a closed one for a tab taken away; a click shows or
+            // hides it and the menu stays open (several in a row)
+            ui.label(RichText::new("Onglets du dock").small().weak());
+            if let Some(tree) = self.dock.as_mut() {
+                let weak = ui.visuals().weak_text_color();
+                let strong = ui.visuals().text_color();
+                for pane in crate::dock::tabs() {
+                    let shown = crate::dock::has(tree, pane);
+                    let eye = glyphs::image(glyphs::by_name(if shown { "eye" } else { "eye-off" }), 14.0, if shown { strong } else { weak });
+                    let text = if shown { RichText::new(pane.title()) } else { RichText::new(pane.title()).color(weak) };
+                    let item = ui.add(egui::Button::image_and_text(eye, text).frame_when_inactive(false));
+                    if finder_widgets::a11y::toggle(item, &format!("{} : {}", pane.title(), if shown { "masquer" } else { "afficher" }), shown).clicked() {
+                        crate::dock::toggle(tree, pane);
+                    }
+                }
+            }
+            ui.separator();
             let tint = ui.visuals().text_color();
             if ui.add(egui::Button::image_and_text(glyphs::image(glyphs::by_name("gear"), 14.0, tint), "Réglages…").shortcut_text("⌘,")).clicked() {
                 super::settings::request_open(ui.ctx());
+                ui.close();
+            }
+            if ui.add(egui::Button::image_and_text(glyphs::image(glyphs::by_name("help"), 14.0, tint), "Aide").shortcut_text("F1")).clicked() {
+                self.show_help("", None);
                 ui.close();
             }
         });
@@ -360,8 +381,6 @@ impl FinderApp {
         if cfg!(windows) {
             add("blue", "Dossiers bleus", "Général", Kind::Bool, if self.blue_folders { "1" } else { "0" }.to_owned(), "Les dossiers de Windows dans le bleu du Finder, pas dans le jaune de l'Explorateur");
         }
-        #[cfg(feature = "terminal")]
-        add("terminal.show", "Afficher le terminal", "Général", Kind::Bool, if self.show_terminal { "1" } else { "0" }.to_owned(), "");
         // the notes (markdown): kept between two runs
         let on = |b: bool| if b { "1" } else { "0" }.to_owned();
         add("notes.numbers", "Numéroter les titres", "Notes", Kind::Bool, on(crate::notes::heading_numbers()), "Les numéros (1, 1.1, 1.2...) sont dans la marge, le texte de la note n'est pas modifié");
@@ -972,7 +991,6 @@ impl FinderApp {
             }
             "save.name" => self.save_name = value.clone(),
             "save.go" => self.save_to_sheet(&ctx, dark),
-            "terminal.show" => self.show_terminal = value == "1",
             "notes.numbers" => crate::notes::set_heading_numbers(value == "1"),
             "notes.fold" => crate::notes::set_fold_sections(value == "1"),
             "notes.narrow" => crate::notes::set_narrow_column(value == "1"),

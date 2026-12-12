@@ -2,7 +2,7 @@
 
 > Résume `finder-rs/src/terminals.rs` et `crates/finder-terminal`. À changer avec eux.
 
-Le Finder a un **terminal** dans un onglet du [dock](help:dock), sous les dossiers : un vrai shell (zsh, bash, PowerShell…), dessiné dans la fenêtre. **Terminal** (⌘T) le montre ou le masque. Il n’existe que si l’application est construite avec le terminal.
+Le Finder a un **terminal** dans un onglet du [dock](help:dock), sous les dossiers : un vrai shell (zsh, bash, PowerShell…), dessiné dans la fenêtre. L’action *Terminal* (⌘T) ou son œil dans le menu du bouton du thème l’affiche ou le retire. Il n’existe que si l’application est construite avec le terminal.
 
 ## Le shell
 

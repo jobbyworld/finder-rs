@@ -197,6 +197,9 @@ pub fn show(app: &mut FinderApp, ui: &mut egui::Ui) {
                     drawn += 1;
                     let (title, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), HEADER_H), egui::Sense::click_and_drag());
                     titles.push((pane, title));
+                    // for a screen reader: the title of a section that folds, and whether it is open
+                    let shown = app.side.is_pinned(pane) || open;
+                    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, shown, pane.title()));
                     let dragged = app.side.dragging == Some(pane);
                     // the title is a band of its own, a little lighter when the pointer is on it
                     let band = if dragged || response.hovered() { visuals.widgets.hovered.weak_bg_fill } else { visuals.widgets.inactive.weak_bg_fill };
@@ -223,7 +226,7 @@ pub fn show(app: &mut FinderApp, ui: &mut egui::Ui) {
                         let button = ui.interact(pin.expand(4.0), ui.make_persistent_id(("side-pin", pane.title())), egui::Sense::click());
                         let tint = if pinned || button.hovered() { accent } else { visuals.weak_text_color() };
                         crate::glyphs::image(crate::glyphs::PIN, 14.0, tint).paint_at(ui, pin);
-                        toggle_pin = button.on_hover_text(if pinned { "Désépingler" } else { "Épingler : en haut et toujours ouverte" }).clicked();
+                        toggle_pin = finder_widgets::a11y::toggle(button, if pinned { "Désépingler" } else { "Épingler : en haut et toujours ouverte" }, pinned).clicked();
                     }
                     if toggle_pin {
                         app.side.toggle_pin(pane);

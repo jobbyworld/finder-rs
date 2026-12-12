@@ -19,8 +19,6 @@ pub const CHEVRON_UP: Glyph = glyph!("chevron-up");
 pub const TREE: Glyph = glyph!("tree");
 pub const LIST: Glyph = glyph!("list");
 pub const GRID: Glyph = glyph!("grid");
-#[cfg(feature = "terminal")]
-pub const TERMINAL: Glyph = glyph!("terminal");
 pub const SUN: Glyph = glyph!("sun");
 pub const MOON: Glyph = glyph!("moon");
 pub const THEME_SYSTEM: Glyph = glyph!("theme-system");
@@ -137,7 +135,8 @@ pub fn button_of(ui: &egui::Ui, glyph: Glyph, size: f32, selected: bool) -> egui
 
 pub fn button(ui: &mut egui::Ui, glyph: Glyph, size: f32, selected: bool, tooltip: &str) -> Response {
     let response = ui.add(button_of(ui, glyph, size, selected));
-    if tooltip.is_empty() { response } else { response.on_hover_text(tooltip) }
+    // the tooltip is also the name a screen reader gives (a selected button is a toggle that is on)
+    if selected { finder_widgets::a11y::toggle(response, tooltip, true) } else { finder_widgets::a11y::tip(response, tooltip) }
 }
 
 /// One cell of a segmented control
@@ -218,7 +217,7 @@ pub fn modal_title(ui: &mut egui::Ui, title: &str) -> bool {
         let tint = ui.visuals().strong_text_color();
         let cross = ui.add(egui::Button::image(image(CLOSE, 14.0, tint)).frame(false).min_size(egui::vec2(24.0, 24.0)));
         ui.heading(title);
-        cross.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Fermer (Échap)").clicked()
+        finder_widgets::a11y::tip(cross.on_hover_cursor(egui::CursorIcon::PointingHand), "Fermer (Échap)").clicked()
     })
     .inner
 }
@@ -226,5 +225,5 @@ pub fn modal_title(ui: &mut egui::Ui, title: &str) -> bool {
 /// A small icon button without frame (tooltip on hover)
 pub fn small(ui: &mut egui::Ui, glyph: Glyph, tooltip: &str) -> Response {
     let tint = ui.visuals().text_color();
-    ui.add(egui::Button::image(image(glyph, 14.0, tint)).frame(false)).on_hover_text(tooltip)
+    finder_widgets::a11y::tip(ui.add(egui::Button::image(image(glyph, 14.0, tint)).frame(false)), tooltip)
 }

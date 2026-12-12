@@ -1,0 +1,13 @@
+# The captures of `cargo xtask shots`: one per line, `name ; folder ; KEY=value ; ...`.
+# The folder is relative to the repository (empty: the repository). Each runs in a home of its own, fresh (default
+# layout and settings, an empty base), with FINDER_SHOT set: the window is saved after 90 frames and the app quits.
+# Useful variables: FINDER_THEME (light, dark), FINDER_OPEN (a file in the viewer), FINDER_SELECT (a selected item),
+# FINDER_ACTION (the label of an action, or its start; `palette`), FINDER_PANE, FINDER_META (manager, rules).
+# Only the main window is saved: the settings window, a window of its own, is not (nor the menus, which need a click).
+light ; docs ; FINDER_THEME=light
+dark ; docs ; FINDER_THEME=dark
+note ; docs ; FINDER_THEME=light ; FINDER_OPEN=docs/architecture.md
+palette ; docs ; FINDER_THEME=light ; FINDER_ACTION=palette
+help ; docs ; FINDER_THEME=dark ; FINDER_ACTION=Afficher l'aide
+search ; docs ; FINDER_THEME=dark ; FINDER_ACTION=Afficher la recherche
+properties ; docs ; FINDER_THEME=light ; FINDER_META=manager

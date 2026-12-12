@@ -296,7 +296,7 @@ pub fn tab_view(ui: &mut Ui, titles: &[String], active: usize, opts: &TabViewOpt
         }
         if opts.closable {
             let c = egui::Align2::RIGHT_CENTER.align_size_within_rect(Vec2::splat(cross), tab.shrink(x_margin));
-            let hit = ui.interact(c, ui.auto_id_with(("close", i)), Sense::click());
+            let hit = crate::a11y::name(ui.interact(c, ui.auto_id_with(("close", i)), Sense::click()), &format!("Fermer l'onglet {}", titles.get(i).map_or("", |t| t.as_str())));
             let ink = if hit.hovered() { ui.visuals().widgets.hovered.fg_stroke } else { Stroke::new(1.0, color) };
             let mark = c.shrink(4.0);
             painter.line_segment([mark.left_top(), mark.right_bottom()], ink);
@@ -348,7 +348,7 @@ pub fn tab_view(ui: &mut Ui, titles: &[String], active: usize, opts: &TabViewOpt
     if opts.add_button {
         let size = idle.bar_height - 6.0;
         let rect = Rect::from_min_size(egui::pos2(x + 2.0, bar.top() + 3.0), Vec2::splat(size));
-        let response = ui.interact(rect, ui.auto_id_with("add"), Sense::click());
+        let response = crate::a11y::name(ui.interact(rect, ui.auto_id_with("add"), Sense::click()), "Nouvel onglet");
         if response.hovered() {
             painter.rect_filled(rect, CornerRadius::same((size / 2.0) as u8), hover.fill);
         }

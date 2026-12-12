@@ -18,8 +18,8 @@ La bande en haut de la fenêtre. Ses boutons sont groupés ; le pointeur posé s
 - **Les modes d’un fichier** ouvert, seulement pour une note ou un `.vues` : *Édition* et *Source* pour une note, *Vue* et *Source* pour un `.vues`. Voir [les notes](help:notes#les-modes).
 - **Arbre, Liste, Icônes** (⌘1, ⌘2, ⌘3) : la façon de montrer le dossier. Voir [les vues de fichiers](help:vues-de-fichiers).
 - **Rechercher** : ne garde dans la vue que les éléments dont le nom contient le texte ; Échap l’efface. Les recherches plus fines sont dans [le panneau de droite](help:panneau-de-droite#recherche).
-- **Terminal** (⌘T, si l’application a le terminal) : montre ou masque les terminaux. Voir [le terminal](help:terminal).
-- **Volets** (⌘J) : montre ou masque le [panneau de droite](help:panneau-de-droite) et les volets du dock. Son **clic droit** ouvre le menu des volets : les sections du panneau de droite et les terminaux à cocher, et *Réinitialiser la disposition*.
+- **Volets** (⌘J) : montre ou masque le [panneau de droite](help:panneau-de-droite), et lui seul. Son **clic droit** coche les sections du panneau et propose *Réinitialiser la disposition*.
+- **Thème** (le soleil, la lune) : son menu choisit le thème, montre ou masque chaque **onglet du dock** (un œil ouvert pour un onglet affiché, fermé pour un onglet retiré : Shell, Python, Base SQL, Activités, Récents, Index, Recherche, Aide ; le menu reste ouvert pour en changer plusieurs), et ouvre les *Réglages…* et l’*Aide*.
 
 Quand la fenêtre est étroite, le champ de recherche puis les boutons de vue se retirent pour laisser la place au nom.
 

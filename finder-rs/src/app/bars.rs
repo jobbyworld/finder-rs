@@ -82,17 +82,12 @@ impl FinderApp {
                 // the theme and the settings: one button, its menu
                 self.theme_control(ui);
                 ui.add_space(8.0);
-                // the terminal toggle only exists with the feature `terminal`
-                let dock_cell = usize::from(cfg!(feature = "terminal"));
-                let mut cells = Vec::new();
-                #[cfg(feature = "terminal")]
-                cells.push(glyphs::cell(glyphs::TERMINAL, self.show_terminal, "Terminal (⌘T)"));
-                cells.push(glyphs::cell(glyphs::by_name(if self.show_dock { "dock-open" } else { "dock-closed" }), false, "Afficher / masquer les volets (⌘J, clic droit : gérer)"));
+                // the panel on the right (the tabs of the dock are in the menu of the theme)
+                let dock_cell = 0;
+                let cells = [glyphs::cell(glyphs::by_name(if self.show_dock { "dock-open" } else { "dock-closed" }), false, "Afficher / masquer le panneau de droite (⌘J, clic droit : ses sections)")];
                 let toggles = glyphs::segmented(ui, "panes", 18.0, &cells);
-                match toggles.clicked {
-                    Some(i) if i == dock_cell => self.show_dock = !self.show_dock,
-                    Some(_) => self.show_terminal = !self.show_terminal,
-                    _ => {}
+                if toggles.clicked.is_some() {
+                    self.show_dock = !self.show_dock;
                 }
                 egui::Popup::context_menu(&toggles.responses[dock_cell])
                     .style(finder_style::style::menu_style())
