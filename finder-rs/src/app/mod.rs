@@ -264,6 +264,8 @@ struct Saved {
     /// the notes are drawn in a column of 640 points, and what is wider (tables, code) scrolls instead of shrinking
     narrow_column: bool,
     scroll_overflow: bool,
+    /// the block of the properties above a note (else the properties pane is their one list)
+    properties_block: bool,
     /// the bar of tabs is shown for a dock that holds one folder only
     always_show_tabs: bool,
     note_folds: std::collections::BTreeMap<String, Vec<usize>>,
@@ -324,6 +326,7 @@ impl Default for Saved {
             floating_toc: false,
             narrow_column: false,
             scroll_overflow: false,
+            properties_block: false,
             always_show_tabs: false,
             note_folds: Default::default(),
         }
@@ -625,6 +628,7 @@ impl FinderApp {
         crate::notes::set_fold_sections(saved.fold_sections);
         crate::notes::set_floating_toc(saved.floating_toc);
         crate::notes::set_narrow_column(saved.narrow_column);
+        crate::notes::set_properties_block(saved.properties_block);
         crate::notes::set_scroll_overflow(saved.scroll_overflow);
         dock::set_always_show_tabs(saved.always_show_tabs);
         finder_text::markdown::folds_restore(std::mem::take(&mut saved.note_folds));
@@ -941,6 +945,7 @@ impl eframe::App for FinderApp {
             fold_sections: crate::notes::fold_sections(),
             floating_toc: crate::notes::floating_toc(),
             narrow_column: crate::notes::narrow_column(),
+            properties_block: crate::notes::properties_block(),
             scroll_overflow: crate::notes::scroll_overflow(),
             always_show_tabs: dock::always_show_tabs(),
             note_folds: {
@@ -977,6 +982,7 @@ impl eframe::App for FinderApp {
             self.apply_theme(&ctx);
         }
         self.reload_sheet_if_changed(ui.ctx());
+        crate::notes::set_panes_hidden(!self.show_dock);
         self.follow_external_writes(ui.ctx());
         finder_widgets::thumbnails::set_enabled(self.icon_thumbnails);
         if std::env::var_os("FINDER_TAB2").is_some() && ui.ctx().cumulative_frame_nr() == 20 {

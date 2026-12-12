@@ -366,6 +366,7 @@ impl FinderApp {
         let on = |b: bool| if b { "1" } else { "0" }.to_owned();
         add("notes.numbers", "Numéroter les titres", "Notes", Kind::Bool, on(crate::notes::heading_numbers()), "Les numéros (1, 1.1, 1.2...) sont dans la marge, le texte de la note n'est pas modifié");
         add("notes.fold", "Sections repliables", "Notes", Kind::Bool, on(crate::notes::fold_sections()), "Un chevron dans la marge replie la section d'un titre");
+        add("notes.block", "Bloc Propriétés dans la note", "Notes", Kind::Bool, on(crate::notes::properties_block()), "Les propriétés en tête de la note, en plus du volet Propriétés (elles y sont toujours quand les volets sont masqués)");
         add("notes.narrow", "Colonne 640 px", "Notes", Kind::Bool, on(crate::notes::narrow_column()), "Le texte des notes est dans une colonne de 640 points, centrée");
         add("notes.scroll", "Défiler si ça dépasse", "Notes", Kind::Bool, on(crate::notes::scroll_overflow()), "Un tableau ou un bloc plus large que la colonne défile sur le côté au lieu de se réduire");
         add("dock.tabs", "Barre d'onglets toujours visible", "Général", Kind::Bool, on(dock::always_show_tabs()), "Montre la barre d'onglets même pour un seul dossier ou fichier, pour le repérer et le glisser vers une division");
@@ -975,6 +976,7 @@ impl FinderApp {
             "notes.numbers" => crate::notes::set_heading_numbers(value == "1"),
             "notes.fold" => crate::notes::set_fold_sections(value == "1"),
             "notes.narrow" => crate::notes::set_narrow_column(value == "1"),
+            "notes.block" => crate::notes::set_properties_block(value == "1"),
             "notes.scroll" => crate::notes::set_scroll_overflow(value == "1"),
             "dock.tabs" => dock::set_always_show_tabs(value == "1"),
             "notes.toc" => crate::notes::set_floating_toc(value == "1"),

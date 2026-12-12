@@ -504,7 +504,7 @@ fn target(app: &FinderApp) -> (PathBuf, bool) {
 }
 
 /// The row of the property set for a property: its editor, its value, and what the item has without a value of its own
-fn property_of(app: &FinderApp, def: &MetaDef, resolved: &Resolved, stored: Option<&str>, path: &std::path::Path) -> Property {
+fn property_of(app: &FinderApp, def: &MetaDef, resolved: &Resolved, stored: Option<&str>, from_file: bool, path: &std::path::Path) -> Property {
     let kind = match def.ty {
         MetaType::Text if def.config.color => Kind::Color { alpha: false },
         MetaType::Number if def.config.number_format == NumberFormat::Rating => Kind::Rating { max: def.config.max_stars() },
@@ -540,11 +540,11 @@ fn property_of(app: &FinderApp, def: &MetaDef, resolved: &Resolved, stored: Opti
         (_, Some(v)) => p.value = editable(def, v),
         _ => {}
     }
-    // where the value comes from: a note keeps its values in its front matter, another file in the base
+    // where the value comes from: the front matter of a note (source `fm`), else the base
     use finder_notes::property_set::Origin;
     p.origin = match (def.ty, stored, resolved) {
         (MetaType::Formula, _, _) => Origin::Formula,
-        (_, Some(_), _) if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("md")) => Origin::File,
+        (_, Some(_), _) if from_file => Origin::File,
         (_, Some(_), _) => Origin::Base,
         (_, None, Resolved::Inherited { .. }) => Origin::Inherited,
         (_, None, Resolved::Summary(_)) => Origin::Summary,
@@ -608,8 +608,9 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
         rows_of_many(app, &defs, &paths)
     } else {
         let values = app.tags.as_ref().map(|s| s.meta_values_of(&path)).unwrap_or_default();
+        let from_file = app.tags.as_ref().map(|s| s.meta_from_file(&path)).unwrap_or_default();
         let resolved: Vec<Rc<Resolved>> = defs.iter().map(|d| if d.ty == MetaType::Formula { Rc::new(Resolved::None) } else { app.meta_resolved(d, &path) }).collect();
-        defs.iter().zip(&resolved).map(|(def, resolved)| property_of(app, def, resolved, values.get(&def.id).map(String::as_str), &path)).collect()
+        defs.iter().zip(&resolved).map(|(def, resolved)| property_of(app, def, resolved, values.get(&def.id).map(String::as_str), from_file.contains(&def.id), &path)).collect()
     };
     let mut options = PropertySetOptions::new(egui::Id::unique("meta-set"));
     // the state of the editors is the one of these items: another selection starts afresh
@@ -702,7 +703,7 @@ fn rows_of_many(app: &FinderApp, defs: &[MetaDef], paths: &[PathBuf]) -> Vec<Pro
         .map(|def| {
             if def.ty == MetaType::Formula {
                 let texts: Vec<Rc<String>> = paths.iter().map(|p| app.meta_formula(def, p)).collect();
-                let mut p = property_of(app, def, &Resolved::None, None, &paths[0]);
+                let mut p = property_of(app, def, &Resolved::None, None, false, &paths[0]);
                 if texts.windows(2).any(|w| w[0] != w[1]) {
                     p.value = String::new();
                     p.note = "mixte".into();
@@ -711,9 +712,9 @@ fn rows_of_many(app: &FinderApp, defs: &[MetaDef], paths: &[PathBuf]) -> Vec<Pro
             }
             let own: Vec<Option<&str>> = values.iter().map(|m| m.get(&def.id).map(String::as_str)).collect();
             if own.windows(2).all(|w| w[0] == w[1]) {
-                return property_of(app, def, &Resolved::None, own[0], &paths[0]);
+                return property_of(app, def, &Resolved::None, own[0], false, &paths[0]);
             }
-            let mut p = property_of(app, def, &Resolved::None, None, &paths[0]);
+            let mut p = property_of(app, def, &Resolved::None, None, false, &paths[0]);
             let mut distinct: Vec<Option<&str>> = own.clone();
             distinct.sort();
             distinct.dedup();

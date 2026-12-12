@@ -10,8 +10,8 @@ dans les PR #74, #75 et #76 :
 
 Fait sur la branche `ux-phase-3` : la barre d'outils en mode fichier, le thème et les réglages dans la barre
 d'outils, la provenance des valeurs marquée dans le volet Propriétés, l'aide dans le tiroir du bas avec la hauteur
-minimale de la vue centrale. Reste : la liste unique des propriétés (fusion avec le bloc Propriétés d'une note) et le
-panneau de droite, à arbitrer.
+minimale de la vue centrale, la liste unique des propriétés (le volet ; le bloc en tête d'une note devient une option).
+Reste : le panneau de droite, à arbitrer.
 
 - **Propriétés :** une seule liste, qui indique d'où vient chaque valeur : le fichier, la base, un dossier parent ou
   une formule.
