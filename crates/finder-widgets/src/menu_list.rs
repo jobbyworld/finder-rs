@@ -169,8 +169,9 @@ impl MenuCombo {
             MenuState::from_id(ui.ctx(), parent, |state| state.open_item = None);
         }
         egui::containers::menu::SubMenuButton::from_button(button).config(config).ui(ui, |ui| {
-            // as wide as the list of the settings of the columns: a list in a popup would take the width of the screen
-            let list = width.max(LIST_WIDTH);
+            // as wide as the list of the settings of the columns, whatever the width of its button: a list in a popup
+            // would take the width of the screen
+            let list = LIST_WIDTH;
             ui.set_min_width(list);
             ui.set_max_width(list);
             content(ui);

@@ -737,13 +737,26 @@ fn pick_column(ui: &mut egui::Ui, id: Id, shown: &str, cols: &[Col], skip: &[Str
     picked
 }
 
-/// A title of a menu with its button *+ Ajouter* at the right: the column picked
-fn section_head(ui: &mut egui::Ui, id: Id, title: &str, tip: &str, cols: &[Col]) -> Option<String> {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(title).strong()).on_hover_text(tip);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| pick_column(ui, id.with("add"), "+ Ajouter", cols, &[], 100.0)).inner
-    })
-    .inner
+/// The title of a menu. Its explanation is a weak text under it while the menu has no rule (a tooltip over an empty
+/// menu covered it), then the tooltip of the title
+fn section_title(ui: &mut egui::Ui, title: &str, tip: &str, empty: Option<&str>) {
+    let title = ui.label(RichText::new(title).strong());
+    match empty {
+        Some(none) => {
+            ui.label(RichText::new(none).weak());
+            ui.add(egui::Label::new(RichText::new(tip).small().weak()).wrap());
+        }
+        None => {
+            title.on_hover_text(tip);
+        }
+    }
+}
+
+/// The button that adds a rule, under the rules of a menu and as wide as it: the column picked
+fn add_rule(ui: &mut egui::Ui, id: Id, label: &str, cols: &[Col]) -> Option<String> {
+    ui.add_space(finder_style::scale::space(1));
+    let width = ui.available_width();
+    pick_column(ui, id.with("add"), label, cols, &[], width)
 }
 
 /// The value of a condition: the values of a column of choices (one, or a list of boxes), else a text
@@ -962,13 +975,7 @@ fn filter_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, choices: &mu
     ui.set_min_width(520.0);
     let cols = columns(state);
     let tip = "Les filtres ne gardent que les lignes qui y répondent. Un filtre épinglé reste au-dessus du tableau : un clic sur son interrupteur l’active ou le désactive";
-    if let Some(key) = section_head(ui, id.with("filters"), "Filtres", tip, &cols) {
-        let ty = col(&cols, &key).map_or(DataType::Text, |c| c.ty);
-        state.quick.push(QuickFilter { cond: Condition::new(&key, ty), active: true, pinned: false });
-    }
-    if state.quick.is_empty() {
-        ui.label(RichText::new("Aucun filtre : « + Ajouter » en choisit la colonne.").weak());
-    }
+    section_title(ui, "Filtres", tip, state.quick.is_empty().then_some("Aucun filtre"));
     let mut remove = None;
     for (n, q) in state.quick.iter_mut().enumerate() {
         let QuickFilter { cond, active, pinned } = q;
@@ -978,6 +985,10 @@ fn filter_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, choices: &mu
     }
     if let Some(n) = remove {
         state.quick.remove(n);
+    }
+    if let Some(key) = add_rule(ui, id.with("filters"), "+ Ajouter un filtre", &cols) {
+        let ty = col(&cols, &key).map_or(DataType::Text, |c| c.ty);
+        state.quick.push(QuickFilter { cond: Condition::new(&key, ty), active: true, pinned: false });
     }
     // the filters of the funnels of the header: shown here, changed there
     let keys: Vec<String> = state.filters.iter().filter(|(_, f)| !f.is_empty()).map(|(k, _)| k.clone()).collect();
@@ -1007,9 +1018,7 @@ fn sort_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState) {
     }
     let taken: Vec<String> = std::iter::once(state.sort_key.clone()).chain(state.then_by.iter().map(|(k, _)| k.clone())).collect();
     let tip = "Les critères suivants départagent les lignes que les premiers laissent égales. Le clic sur un titre de colonne change le premier";
-    if let Some(key) = section_head(ui, id.with("sort"), "Trier", tip, &cols.iter().filter(|c| !taken.contains(&c.key)).cloned().collect::<Vec<_>>()) {
-        state.then_by.push((key, true));
-    }
+    section_title(ui, "Trier", tip, None);
     let mut removed = None;
     for row in 0..1 + state.then_by.len() {
         let (key, ascending) = if row == 0 { (state.sort_key.clone(), state.ascending) } else { state.then_by[row - 1].clone() };
@@ -1040,20 +1049,16 @@ fn sort_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState) {
     if let Some(i) = removed {
         state.then_by.remove(i);
     }
+    if let Some(key) = add_rule(ui, id.with("sort"), "+ Ajouter un critère", &cols.iter().filter(|c| !taken.contains(&c.key)).cloned().collect::<Vec<_>>()) {
+        state.then_by.push((key, true));
+    }
 }
 
 fn color_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, choices: &mut dyn FnMut(&str) -> Vec<String>) {
     ui.set_min_width(500.0);
     let cols = columns(state);
     let tip = "Une règle colore les lignes qui répondent à sa condition ; la première qui répond donne sa couleur";
-    if let Some(key) = section_head(ui, id.with("colors"), "Couleurs", tip, &cols) {
-        let ty = col(&cols, &key).map_or(DataType::Text, |c| c.ty);
-        let color = PALETTE[state.colors.len() % PALETTE.len()];
-        state.colors.push(ColorRule { cond: Condition::new(&key, ty), color });
-    }
-    if state.colors.is_empty() {
-        ui.label(RichText::new("Aucune règle : « + Ajouter » en choisit la colonne.").weak());
-    }
+    section_title(ui, "Couleurs", tip, state.colors.is_empty().then_some("Aucune règle"));
     let mut remove = None;
     for (n, rule) in state.colors.iter_mut().enumerate() {
         let ColorRule { cond, color } = rule;
@@ -1063,6 +1068,11 @@ fn color_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, choices: &mut
     }
     if let Some(n) = remove {
         state.colors.remove(n);
+    }
+    if let Some(key) = add_rule(ui, id.with("colors"), "+ Ajouter une couleur", &cols) {
+        let ty = col(&cols, &key).map_or(DataType::Text, |c| c.ty);
+        let color = PALETTE[state.colors.len() % PALETTE.len()];
+        state.colors.push(ColorRule { cond: Condition::new(&key, ty), color });
     }
 }
 
