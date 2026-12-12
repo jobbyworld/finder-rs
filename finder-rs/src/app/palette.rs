@@ -242,9 +242,9 @@ impl FinderApp {
                         Some(i) => (actions::ACTIONS[*i].icon, actions::ACTIONS[*i].label),
                     };
                     glyphs::image(glyphs::by_name(icon), 16.0, color).paint_at(ui, egui::Rect::from_center_size(rect.left_center() + egui::vec2(18.0, 0.0), egui::vec2(16.0, 16.0)));
-                    ui.painter().text(rect.left_center() + egui::vec2(34.0, 0.0), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(14.0), color);
+                    ui.painter().text(rect.left_center() + egui::vec2(34.0, 0.0), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(finder_style::scale::text::BODY), color);
                     let right_text = if entry.is_none() { "›" } else { shortcuts[row].as_str() };
-                    ui.painter().text(rect.right_center() - egui::vec2(8.0, 0.0), egui::Align2::RIGHT_CENTER, right_text, egui::FontId::proportional(12.0), ui.visuals().weak_text_color());
+                    ui.painter().text(rect.right_center() - egui::vec2(8.0, 0.0), egui::Align2::RIGHT_CENTER, right_text, egui::FontId::proportional(finder_style::scale::text::S), ui.visuals().weak_text_color());
                     if r.hovered() && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
                         index = row;
                     }
@@ -306,7 +306,7 @@ impl FinderApp {
                         text_x = x + 26.0;
                     }
                     let color = if state.is_some() && selection.is_empty() { ui.visuals().weak_text_color() } else { ui.visuals().text_color() };
-                    ui.painter().text(egui::pos2(text_x, rect.center().y), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(14.0), color);
+                    ui.painter().text(egui::pos2(text_x, rect.center().y), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(finder_style::scale::text::BODY), color);
                     r
                 };
                 for (n, item) in items.iter().enumerate() {

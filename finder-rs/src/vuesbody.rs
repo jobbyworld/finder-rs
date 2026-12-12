@@ -173,7 +173,7 @@ fn show_in(b: &mut VuesBody, ui: &mut egui::Ui, opens: &mut Vec<OpenRequest>, he
     b.refresh(ui.ctx());
     if let Some((line, since)) = &b.message {
         if since.elapsed().as_secs_f32() < MESSAGE_SECONDS {
-            ui.label(RichText::new(line).color(crate::app::ERROR_COLOR));
+            ui.label(RichText::new(line).color(ui.visuals().error_fg_color));
             ui.ctx().request_repaint_after(Duration::from_millis(500));
         } else {
             b.message = None;

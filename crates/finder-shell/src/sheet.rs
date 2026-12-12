@@ -11,6 +11,12 @@
 //! `layout.[<region>.]resize_stroke`, `layout.[<region>.]resize_hover_stroke`, `layout.[<region>.]resize_active_stroke`,
 //! `section.*` and `shell.*` (see [`crate::shell`]).
 //!
+//! Three levels: `"primitives"` holds the raw values of the sheet, for both themes (a palette `"blue.500"`, the radii
+//! `"radius.s|m|l"`, the steps of spacing `"space.1"`…); `"roles": {"light": {...}, "dark": {...}}` says what a value
+//! is for (`"ink"`, `"surface"`, `"accent"`…) by naming primitives; the tokens of `"light"`, `"dark"` and `"app"` are
+//! those of the components and name a role or a primitive: `"{ink}"`, or `"{accent}/40"` for the color at 40 % of
+//! its opacity. A literal value is still read (a value only one component has). An unknown name is an error.
+//!
 //! A color is `"#rrggbb[aa]"` or `[r, g, b(, a)]`, a stroke `[width, color]`, a shadow
 //! `[offset_x, offset_y, blur, spread, color]`, a rounding or a size a number, a pair `[x, y]`, a font a size
 //! or `[size, family]`. The "app" section is what is not a token of the framework (the look of an app); the
@@ -73,14 +79,34 @@ impl StyleSheet {
             _ => Map::new(),
         };
         let app = root.get("app");
+        // the three levels: primitives (raw values, both themes), roles (what a value is for, per theme), then the
+        // tokens of the components, which name a role or a primitive instead of repeating a value
+        let primitives = section(root.get("primitives"));
+        let roles = root.get("roles");
+        let mut levels = Levels { primitives: &primitives, roles: Map::new(), errors: vec![] };
+        let mut themed = |theme: &str, tokens: Option<&Value>, app: Option<&Value>| -> (Map<String, Value>, Map<String, Value>) {
+            levels.roles = section(roles.and_then(|r| r.get(theme)));
+            let own: Vec<(String, Value)> = levels.roles.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            for (key, value) in own {
+                let resolved = levels.resolve(&value, &format!("roles.{theme}.{key}"), true);
+                levels.roles.insert(key, resolved);
+            }
+            let mut out = |m: Map<String, Value>, at: &str| m.into_iter().map(|(k, v)| (k.clone(), levels.resolve(&v, &format!("{at}.{k}"), false))).collect::<Map<_, _>>();
+            (out(section(tokens), theme), out(section(app), &format!("app.{theme}")))
+        };
+        let (light, app_light) = themed("light", root.get("light"), app.and_then(|a| a.get("light")));
+        let (dark, app_dark) = themed("dark", root.get("dark"), app.and_then(|a| a.get("dark")));
+        if !levels.errors.is_empty() {
+            return Err(levels.errors.join("; "));
+        }
         Ok(StyleSheet {
             name: root.get("name").and_then(Value::as_str).unwrap_or_default().to_string(),
             description: root.get("description").and_then(Value::as_str).unwrap_or_default().to_string(),
             opacity: root.get("opacity").and_then(Value::as_f64).map(|o| o as f32),
-            light: section(root.get("light")),
-            dark: section(root.get("dark")),
-            app_light: section(app.and_then(|a| a.get("light"))),
-            app_dark: section(app.and_then(|a| a.get("dark"))),
+            light,
+            dark,
+            app_light,
+            app_dark,
         })
     }
 
@@ -89,6 +115,54 @@ impl StyleSheet {
         match theme {
             Theme::Light => &self.light,
             Theme::Dark => &self.dark,
+        }
+    }
+}
+
+/// The primitives and the roles of a theme while the tokens of a sheet are read
+struct Levels<'a> {
+    primitives: &'a Map<String, Value>,
+    roles: Map<String, Value>,
+    errors: Vec<String>,
+}
+
+impl Levels<'_> {
+    /// A value with its references replaced: `"{name}"` is the role or the primitive `name` (a role first; a role
+    /// itself only names primitives), `"{name}/60"` the same color at 60 % of its opacity. Arrays (a stroke, a
+    /// shadow) are read item by item. An unknown name is an error of the sheet.
+    fn resolve(&mut self, value: &Value, at: &str, in_roles: bool) -> Value {
+        match value {
+            Value::Array(items) => Value::Array(items.iter().map(|v| self.resolve(v, at, in_roles)).collect()),
+            Value::String(text) if text.starts_with('{') => {
+                let Some((name, rest)) = text[1..].split_once('}') else {
+                    self.errors.push(format!("{at}: référence non fermée {text}"));
+                    return value.clone();
+                };
+                let found = if in_roles { None } else { self.roles.get(name) }.or_else(|| self.primitives.get(name)).cloned();
+                let Some(found) = found else {
+                    self.errors.push(format!("{at}: {{{name}}} n'est ni un rôle ni une primitive"));
+                    return value.clone();
+                };
+                match rest.strip_prefix('/') {
+                    None if rest.is_empty() => found,
+                    Some(percent) => match (percent.parse::<f32>(), color(&found)) {
+                        (Ok(p), Ok(c)) => {
+                            let [r, g, b, a] = c.to_srgba_unmultiplied();
+                            let a = (a as f32 * p.clamp(0.0, 100.0) / 100.0).round() as u8;
+                            Value::String(format!("#{r:02x}{g:02x}{b:02x}{a:02x}"))
+                        }
+                        _ => {
+                            self.errors.push(format!("{at}: {text} : une opacité s'applique à une couleur, en pourcent"));
+                            value.clone()
+                        }
+                    },
+                    None => {
+                        self.errors.push(format!("{at}: {text} : après la référence, seulement /pourcent"));
+                        value.clone()
+                    }
+                }
+            }
+            other => other.clone(),
         }
     }
 }
@@ -1020,6 +1094,26 @@ pub fn bar_frame(region: &str, dark: bool, glass: Color32, margin: i8) -> egui::
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_tokens_name_roles_and_primitives() {
+        let text = r##"{
+            "primitives": {"blue.500": "#3b82f6ff", "gray.900": "#1c1c1eff", "white": "#ffffffff", "radius.m": 10},
+            "roles": {"light": {"ink": "{gray.900}", "accent": "{blue.500}"}, "dark": {"ink": "{white}", "accent": "{blue.500}"}},
+            "light": {"colors.text": "{ink}", "colors.selection_bg": "{accent}/50", "window.rounding": "{radius.m}", "layout.outline": [1, "{ink}"]},
+            "dark": {"colors.text": "{ink}"},
+            "app": {"light": {"edge": "{accent}"}}
+        }"##;
+        let sheet = StyleSheet::parse(text).unwrap();
+        assert_eq!(sheet.light["colors.text"], json!("#1c1c1eff"));
+        assert_eq!(sheet.dark["colors.text"], json!("#ffffffff"));
+        assert_eq!(sheet.light["colors.selection_bg"], json!("#3b82f680"));
+        assert_eq!(sheet.light["window.rounding"], json!(10));
+        assert_eq!(sheet.light["layout.outline"], json!([1, "#1c1c1eff"]));
+        assert_eq!(sheet.app_light["edge"], json!("#3b82f6ff"));
+        let wrong = StyleSheet::parse(r#"{"roles": {"light": {"ink": "{ink}"}}, "light": {"colors.text": "{nothing}"}}"#).unwrap_err();
+        assert!(wrong.contains("{ink}") && wrong.contains("{nothing}"), "{wrong}");
+    }
 
     fn tokens(value: Value) -> Map<String, Value> {
         value.as_object().unwrap().clone()

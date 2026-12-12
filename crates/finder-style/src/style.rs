@@ -447,11 +447,11 @@ pub fn menu_config() -> egui::containers::menu::MenuConfig {
 fn modern_text_styles(style: &mut Style) {
     use FontFamily::{Monospace, Proportional};
     style.text_styles = [
-        (TextStyle::Small, FontId::new(11.5, Proportional)),
-        (TextStyle::Body, FontId::new(14.0, Proportional)),
-        (TextStyle::Button, FontId::new(14.0, Proportional)),
-        (TextStyle::Heading, FontId::new(20.0, bold_family())),
-        (TextStyle::Monospace, FontId::new(13.0, Monospace)),
+        (TextStyle::Small, FontId::new(crate::scale::text::S, Proportional)),
+        (TextStyle::Body, FontId::new(crate::scale::text::BODY, Proportional)),
+        (TextStyle::Button, FontId::new(crate::scale::text::BODY, Proportional)),
+        (TextStyle::Heading, FontId::new(crate::scale::text::XL, bold_family())),
+        (TextStyle::Monospace, FontId::new(crate::scale::text::M, Monospace)),
     ]
     .into();
 }

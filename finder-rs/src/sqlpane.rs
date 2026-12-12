@@ -162,7 +162,7 @@ pub fn pane(state: &mut SqlState, ui: &mut egui::Ui) {
     let db = match open() {
         Ok(db) => db,
         Err(e) => {
-            ui.colored_label(crate::app::ERROR_COLOR, e.to_string());
+            ui.colored_label(ui.visuals().error_fg_color, e.to_string());
             return;
         }
     };
@@ -205,7 +205,7 @@ pub fn pane(state: &mut SqlState, ui: &mut egui::Ui) {
         }
     });
     if !state.error.is_empty() {
-        ui.colored_label(crate::app::ERROR_COLOR, &state.error);
+        ui.colored_label(ui.visuals().error_fg_color, &state.error);
         return;
     }
     ui.weak(format!("{}{} · {:.0} ms", crate::model::count(state.rows.len(), "ligne", "lignes"), if state.more { "+" } else { "" }, state.ms));

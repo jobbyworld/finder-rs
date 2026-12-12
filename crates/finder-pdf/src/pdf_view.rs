@@ -657,10 +657,10 @@ fn paint_page(ui: &egui::Ui, doc: &Arc<Doc>, page: usize, geo: Geo, dark: bool, 
             painter.add(egui::Shape::mesh(mesh));
         }
         (None, Some(why)) => {
-            painter.text(rect.center(), Align2::CENTER_CENTER, why.to_string(), FontId::proportional(14.0), sign);
+            painter.text(rect.center(), Align2::CENTER_CENTER, why.to_string(), FontId::proportional(finder_style::scale::text::BODY), sign);
         }
         (None, None) => {
-            painter.text(rect.center(), Align2::CENTER_CENTER, "…", FontId::proportional(20.0), sign);
+            painter.text(rect.center(), Align2::CENTER_CENTER, "…", FontId::proportional(finder_style::scale::text::XL), sign);
         }
     }
     painter.rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_black_alpha(60)), egui::StrokeKind::Outside);
@@ -1146,7 +1146,7 @@ pub fn pdf_view(ui: &mut egui::Ui, view: &mut PdfView, options: &PdfViewOptions)
             ui.painter().rect_filled(rect, 0.0, color);
         }
         let text = if loading { "Opening…" } else if view.source.is_some() { "(empty or unreadable PDF)" } else { "(no document)" };
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(14.0), ui.visuals().weak_text_color());
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(finder_style::scale::text::BODY), ui.visuals().weak_text_color());
         return;
     };
     let n = doc.sizes.len();
@@ -1621,7 +1621,7 @@ pub fn pdf_thumbnail(ui: &mut egui::Ui, doc: &mut PdfDocument, page: usize, opti
                 Pos2::new(outer.center().x, outer.bottom() - 2.0),
                 Align2::CENTER_BOTTOM,
                 page.to_string(),
-                FontId::proportional(11.0),
+                FontId::proportional(finder_style::scale::text::XS),
                 ui.visuals().weak_text_color(),
             );
         }

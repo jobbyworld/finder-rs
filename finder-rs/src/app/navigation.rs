@@ -248,7 +248,7 @@ impl FinderApp {
                 if ui.button("Annuler").clicked() {
                     keep = false;
                 }
-                let create = ui.button("Créer");
+                let create = ui.add(finder_widgets::button::button(finder_widgets::button::Role::Primary, "Créer"));
                 if first {
                     create.request_focus();
                 }

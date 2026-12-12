@@ -59,6 +59,10 @@ impl FinderApp {
         crate::sheets::apply(ctx);
         for theme in [egui::Theme::Light, egui::Theme::Dark] {
             let mut s = (*ctx.style_of(theme)).clone();
+            // the danger of the sheet ("danger" of the "app" section) is the color of the destructive buttons
+            if let Some(danger) = crate::sheets::color("danger", theme == egui::Theme::Dark) {
+                s.visuals.error_fg_color = danger;
+            }
             // the accent the user chose wins over the selection color of the sheet (the active buttons of the bars read it)
             if self.accent_custom.is_some() || self.accent != 0 {
                 style::accent_style(&mut s, accent);

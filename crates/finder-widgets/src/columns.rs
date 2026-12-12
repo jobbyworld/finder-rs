@@ -942,8 +942,8 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
                             glyph.image(weak, 10.0).paint_at(ui, Rect::from_center_size(pos2(row.left() + 11.0, row.center().y), vec2(10.0, 10.0)));
                             let name = if section.is_empty() { "Fichier" } else { section.as_str() };
                             let visible = keys.iter().filter(|k| !state.hidden.contains(k)).count();
-                            ui.painter().text(pos2(row.left() + 24.0, row.center().y), egui::Align2::LEFT_CENTER, name, egui::FontId::proportional(12.5), weak);
-                            ui.painter().text(pos2(row.right() - 8.0, row.center().y), egui::Align2::RIGHT_CENTER, format!("{visible}/{}", keys.len()), egui::FontId::proportional(11.5), weak);
+                            ui.painter().text(pos2(row.left() + 24.0, row.center().y), egui::Align2::LEFT_CENTER, name, egui::FontId::proportional(finder_style::scale::text::M), weak);
+                            ui.painter().text(pos2(row.right() - 8.0, row.center().y), egui::Align2::RIGHT_CENTER, format!("{visible}/{}", keys.len()), egui::FontId::proportional(finder_style::scale::text::S), weak);
                             if response.on_hover_text(if folded { "Déplier" } else { "Replier" }).clicked() && query.is_empty() {
                                 if folded {
                                     state.settings_folded.retain(|s| s != section);
@@ -1025,7 +1025,7 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
                             // the title
                             let text_rect = Rect::from_min_max(pos2(grip.right() + 2.0, row.top()), pos2(pin.left() - 14.0, row.bottom()));
                             let color = if hidden { weak } else { ink };
-                            let galley = ui.painter().layout(title_of(key), egui::FontId::proportional(13.5), color, text_rect.width());
+                            let galley = ui.painter().layout(title_of(key), egui::FontId::proportional(finder_style::scale::text::M), color, text_rect.width());
                             ui.painter().with_clip_rect(text_rect).galley(pos2(text_rect.left(), row.center().y - galley.size().y / 2.0), galley, color);
                                         }
                     }

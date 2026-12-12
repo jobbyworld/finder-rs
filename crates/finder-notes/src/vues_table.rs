@@ -698,6 +698,7 @@ pub fn table_view(ui: &mut Ui, state: &mut TableState, input: &TableInput) -> Ta
         keep_order: true,
         id: format!("{}-{}", input.id, input.view),
         max_height: input.max_height,
+        row_height: Some(finder_style::grid_style::row_height()),
         // the line of the summaries: chosen there when the view can be configured, shown when one is set
         footer: !input.rows.is_empty() && (input.configurable || !layout.summaries.is_empty()),
         ..Default::default()
