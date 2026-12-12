@@ -1349,7 +1349,8 @@ pub const TAG_BAND: &str = "finder-tag-band";
 /// The fill of a region of the window (`sidebar`, `topbar`, `bottombar`, `central`, `dock`), in this order:
 /// the `layout.<region>.sheet` token of the style sheet, then the glass of the layer (its levels come from the sheet)
 pub fn region_fill(layer: style::Layer, region: &str, visuals: &egui::Visuals) -> Color32 {
-    crate::sheets::layout_sheet(region, visuals.dark_mode).unwrap_or_else(|| style::layer_fill(layer, visuals))
+    let fill = crate::sheets::layout_sheet(region, visuals.dark_mode).unwrap_or_else(|| style::layer_fill(layer, visuals));
+    style::text_floor(fill, visuals.dark_mode)
 }
 
 /// the bottom bands are as high as the top ones

@@ -3,7 +3,7 @@
   "description": "Le style de finder.py : accent bleu, verre complet",
   "opacity": 1.0,
   "light": {
-    "colors.panel": "#81818484",
+    "colors.panel": "#f4f4f799",
     "colors.window": "#f9f9ffff",
     "colors.text_edit_bg": "#82828282",
     "colors.striped_bg": "#32323232",
@@ -75,6 +75,7 @@
     "spacing.button_padding_radius": 0.8,
     "menu.button_padding_radius": 0.8,
     "colors.text": "#1c1c1eff",
+    "colors.weak_text": "#56565cff",
     "layout.sidebar.outline": [
       1,
       "#7f7f7f46"
@@ -164,6 +165,7 @@
     "spacing.button_padding_radius": 0.8,
     "menu.button_padding_radius": 0.8,
     "colors.text": "#f2f2f7ff",
+    "colors.weak_text": "#ebebf5b0",
     "window.inactive.weak_fill": "#ffffff1a",
     "window.hovered.weak_fill": "#ffffff2e",
     "window.active.weak_fill": "#ffffff3d",
@@ -219,6 +221,7 @@
       "help_list_width": 210,
       "help_text_width": 680,
       "danger": "#dc3c3c",
+      "glass_floor": 0.7,
       "glass_opacity": 1.2,
       "glass_central": 0.3,
       "glass_dock": 0.3,

@@ -40,6 +40,9 @@ impl FinderApp {
             bars: crate::sheets::try_number("glass_bars", shown).or(style::GlassLevels::DEFAULT.bars),
             ..style::GlassLevels::DEFAULT
         };
+        // the least opacity of what holds text, whatever the glass levels say (0 lets any glass through)
+        style::set_text_floor(crate::sheets::try_number("glass_floor", shown).unwrap_or(style::DEFAULT_TEXT_FLOOR));
+        style::set_image_floor(crate::sheets::try_number("glass_floor_image", shown).unwrap_or(style::DEFAULT_IMAGE_FLOOR));
         if let Ok(mut state) = style::THEME.lock() {
             *state = style::ThemeState { accent: Some(accent), glass: mode, levels, tint: None };
         }

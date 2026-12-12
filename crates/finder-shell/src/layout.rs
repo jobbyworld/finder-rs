@@ -178,7 +178,7 @@ impl Resolved {
     /// token of the whole window, the global rules, the panel color.
     pub fn sheet_fill(&self, visuals: &egui::Visuals) -> Color32 {
         let token = crate::sheet::layout_sheet(REGIONS.get(self.region).copied().unwrap_or(""), visuals.dark_mode);
-        self.sheet.or(token).or(self.global_sheet).unwrap_or(visuals.panel_fill).gamma_multiply(self.opacity)
+        finder_style::style::text_floor(self.sheet.or(token).or(self.global_sheet).unwrap_or(visuals.panel_fill).gamma_multiply(self.opacity), visuals.dark_mode)
     }
 
     /// The sheet of the region as set by the call, the rules or the tokens (None when nothing gives one)

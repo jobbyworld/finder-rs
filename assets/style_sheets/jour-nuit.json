@@ -1,6 +1,7 @@
 {
   "app": {
     "dark": {
+      "glass_floor": 0.78,
       "accent": "#2bb1d5",
       "danger": "#ff5a5f",
       "dialog_fill": "#1b1d26f8",
@@ -16,6 +17,7 @@
       "select_fill": "#2bb1d540"
     },
     "light": {
+      "glass_floor": 0.65,
       "accent": "#1b93c4",
       "danger": "#d93036",
       "dialog_fill": "#fbfbfdf8",
@@ -42,7 +44,7 @@
     "colors.strong_text": "#f6f7faff",
     "colors.text": "#d6d9e0ff",
     "colors.text_edit_bg": "#00000066",
-    "colors.weak_text": "#d6d9e099",
+    "colors.weak_text": "#d6d9e0b8",
     "colors.window": "#1b1d26ff",
     "layout.bottombar.margin": 8.0,
     "layout.bottombar.outline_color": "#ffffff3d",
@@ -121,7 +123,7 @@
     "colors.strong_text": "#0a0b0dff",
     "colors.text": "#26282eff",
     "colors.text_edit_bg": "#ffffffd0",
-    "colors.weak_text": "#26282e99",
+    "colors.weak_text": "#26282eb8",
     "colors.window": "#fbfbfdff",
     "layout.bottombar.margin": 8.0,
     "layout.bottombar.outline_color": "#ffffff3d",

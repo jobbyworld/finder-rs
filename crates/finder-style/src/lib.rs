@@ -3,6 +3,7 @@
 extern crate self as finder_style;
 
 pub mod context_style;
+pub mod contrast;
 pub mod debuglog;
 pub mod grid_style;
 pub mod links;
