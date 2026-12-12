@@ -154,6 +154,9 @@ impl FinderApp {
             self.index_ignore.add(&typed);
             typed.clear();
         }
+        if let Some(store) = self.tags.as_mut() {
+            store.set_index_ignore(&self.index_ignore);
+        }
         if !close && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.index_ignore_edit = Some(typed);
         }

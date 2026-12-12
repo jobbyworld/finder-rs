@@ -15,6 +15,7 @@ cargo xtask bundle-macos                         # builds target/dist, then dist
 cargo xtask bundle-macos --link --profile fast   # dist/Finder.app links to target/fast/finder (thin LTO; this Mac only, no dmg)
 cargo xtask shellext install | uninstall | status   # Windows 11 short context menu
 cargo xtask debug [folder] [--profile fast]      # target/dist/finder --debug (or target/fast)
+cargo run -p finder-ctl -- help                  # tags, properties, index from a terminal; `finder-ctl mcp`: MCP server
 ```
 
 Debug mode: `--debug`, `--log FILE` or `FINDER_DEBUG=1` log the events (files added, updated or removed in the SQL base,
@@ -39,7 +40,9 @@ No `panic = "abort"`: egui-md catches the panic of a diagram that mermaid-svg ca
 ## The crates
 
 `crates/finder-style` ← `finder-widgets` ← `finder-files` ← `finder-shell`; `finder-notes` on style, widgets, files and
-text; `finder-store` on style, dates and notes (SQLite: tags, index, the query of the Index pane, the links of notes, the rows of a `.vues`, the guarded write of a file; nothing is drawn); `finder-dates` (dates in French, no egui); `finder-text`, `finder-pdf`, `finder-terminal` are leaves.
+text; `finder-store` on style, dates and notes (SQLite: tags, index, the query of the Index pane, the links of notes, the rows of a `.vues`, the guarded write of a file; nothing is drawn); `finder-dates` (dates in French, no egui); `finder-text`, `finder-pdf`, `finder-terminal` are leaves. `finder-ctl` is the
+executable of the command line and of the MCP server (on store only; its operations are `finder_store::ops` and `indexops`, see
+[docs/finder-ctl.md](docs/finder-ctl.md)): a change of a tag or a value made there must go through the methods of `TagStore`.
 **A new module goes in the crate of its theme and must not import a crate above it.** `finder-rs/` depends on all of them.
 The root `Cargo.toml` is a virtual workspace (profiles `dist` and `small`, the `craft-pdf` git dependency and its
 `[patch.crates-io]`, and `vendor/egui_ltreeview`). The markdown is drawn by `egui-md` (git dependency of

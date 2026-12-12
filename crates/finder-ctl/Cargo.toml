@@ -1,0 +1,21 @@
+# `finder-ctl`: the tags and the meta properties of the Finder from a terminal, and its MCP server (`finder-ctl mcp`)
+# for Claude and other agents. It writes `tags.db` through `finder_store::ops`; the app follows the changes.
+[package]
+name = "finder-ctl"
+version = "0.1.0"
+edition = "2021"
+description = "finder: the tags and meta properties of tags.db from the command line, and an MCP server over stdio"
+
+[[bin]]
+name = "finder-ctl"
+path = "src/main.rs"
+
+[dependencies]
+finder-store = { path = "../finder-store" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[features]
+# the indexation reads the metadata of the PDF files, as the app does
+default = ["pdf"]
+pdf = ["finder-store/pdf"]

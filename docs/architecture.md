@@ -19,6 +19,7 @@ finder-store     the SQLite store and what runs on it, nothing drawn (on style, 
 finder-text      markdown, Gherkin, markdown to PDF                                       leaf, feature pdf / mermaid
 finder-pdf       PDF reader and viewer                                                   leaf, feature pdf
 finder-terminal  terminal (alacritty_terminal)                                           leaf, feature terminal
+finder-ctl       executable: tags, properties, index and its rules from a terminal, MCP server (on store: finder_store::ops, indexops)
 
 finder-rs        the application: depends on all of them
 ```
