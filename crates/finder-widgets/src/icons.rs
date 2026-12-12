@@ -327,6 +327,7 @@ pub enum Glyph {
     FolderUp,
     Group,
     Formula,
+    Info,
 }
 
 impl Glyph {
@@ -350,6 +351,7 @@ impl Glyph {
             Glyph::Drive => ("bytes://glyph/drive.svg", include_bytes!("../../../assets/icons/drive.svg")),
             Glyph::FolderUp => ("bytes://glyph/folder-up.svg", include_bytes!("../../../assets/icons/folder-up.svg")),
             Glyph::Group => ("bytes://glyph/group.svg", include_bytes!("../../../assets/icons/group.svg")),
+            Glyph::Info => ("bytes://glyph/info.svg", include_bytes!("../../../assets/icons/info.svg")),
             Glyph::Formula => ("bytes://glyph/formula.svg", include_bytes!("../../../assets/icons/formula.svg")),
         }
     }

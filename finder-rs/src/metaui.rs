@@ -33,6 +33,45 @@ pub struct MetaUi {
     /// the name or the extension being typed in the group *Système*: the item, the row (`sys.name`, `sys.extension`)
     /// and the text; Enter renames the item, Escape or a click elsewhere drops it
     rename: Option<(PathBuf, String, String)>,
+    /// the properties and the rules shown in the pages of the settings window (apart from their windows)
+    manager_page: Option<Manager>,
+    rules_page: Option<RulesUi>,
+}
+
+/// Where the windows of the properties and of the rules are drawn: their own modal window, or a page of the
+/// settings window
+pub enum Host<'a> {
+    Modal(&'a egui::Context),
+    Page(&'a mut egui::Ui),
+}
+
+impl Host<'_> {
+    fn ctx(&self) -> egui::Context {
+        match self {
+            Host::Modal(ctx) => (*ctx).clone(),
+            Host::Page(ui) => ui.ctx().clone(),
+        }
+    }
+
+    fn is_page(&self) -> bool {
+        matches!(self, Host::Page(_))
+    }
+}
+
+/// The list and the panel of a window of settings, in its modal window or in a page
+fn show_settings(
+    host: &mut Host,
+    state: &mut SettingsState,
+    options: &SettingsOptions,
+    items: &[SettingsItem],
+    selected: Option<&str>,
+    detail: impl FnOnce(&mut egui::Ui),
+    footer: impl FnOnce(&mut egui::Ui),
+) -> Vec<SettingsEvent> {
+    match host {
+        Host::Modal(ctx) => crate::glyphs::with_modal_style(ctx, || settings_window(ctx, state, options, items, selected, detail, footer)),
+        Host::Page(ui) => finder_style::settings::settings_embedded(ui, state, options, items, selected, detail, footer),
+    }
 }
 
 impl MetaUi {
@@ -954,7 +993,18 @@ fn rows_of_many(app: &FinderApp, defs: &[MetaDef], paths: &[PathBuf]) -> Vec<Pro
 
 /// The window that manages the definitions
 pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
-    let Some(mut manager) = app.meta.manager.take() else { return };
+    manager_ui(app, Host::Modal(ctx));
+}
+
+/// The page *Propriétés* of the settings window: the list of the properties and the panel of the one chosen
+pub fn manager_page(app: &mut FinderApp, ui: &mut egui::Ui) {
+    manager_ui(app, Host::Page(ui));
+}
+
+fn manager_ui(app: &mut FinderApp, mut host: Host) {
+    let page = host.is_page();
+    let ctx = host.ctx();
+    let Some(mut manager) = (if page { Some(app.meta.manager_page.take().unwrap_or_default()) } else { app.meta.manager.take() }) else { return };
     let Some(store) = app.tags.as_mut() else { return };
     let defs = store.meta_defs();
     // the draft follows the property chosen; a deleted one is forgotten
@@ -986,11 +1036,11 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
     options.width = 780.0;
     options.height = 430.0;
     options.adding = adding;
-    options.frame = Some(crate::glyphs::popup_frame(ctx));
+    options.frame = Some(crate::glyphs::popup_frame(&ctx));
     // the state of the list is taken out while the panel borrows the rest of the manager
     let mut win = std::mem::take(&mut manager.win);
-    let events = crate::glyphs::with_modal_style(ctx, || settings_window(
-        ctx,
+    let events = show_settings(
+        &mut host,
         &mut win,
         &options,
         &items,
@@ -1319,7 +1369,7 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
             crate::glyphs::modal_visuals(ui);
             ui.weak(crate::model::count(items.len(), "propriété", "propriétés"));
         },
-    ));
+    );
     manager.win = win;
     for event in events {
         match event {
@@ -1372,7 +1422,9 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
             }
         }
     }
-    if !close && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if page {
+        app.meta.manager_page = Some(manager);
+    } else if !close && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         app.meta.manager = Some(manager);
     }
 }
@@ -1523,8 +1575,19 @@ fn rule_check(ui: &mut egui::Ui, pattern: &str, names: &[String]) {
 
 /// The window of the rules of the indexation: a folder, and the pattern its sub-folders are read with
 pub fn rules_modal(app: &mut FinderApp, ctx: &egui::Context) {
-    let Some(mut ui_state) = app.meta.rules.take() else { return };
+    rules_ui(app, Host::Modal(ctx));
+}
+
+/// The page *Règles d'indexation* of the settings window
+pub fn rules_page(app: &mut FinderApp, ui: &mut egui::Ui) {
+    rules_ui(app, Host::Page(ui));
+}
+
+fn rules_ui(app: &mut FinderApp, mut host: Host) {
+    let page = host.is_page();
+    let ctx = host.ctx();
     let folder = app.folder().to_string_lossy().into_owned();
+    let Some(mut ui_state) = (if page { Some(app.meta.rules_page.take().unwrap_or_else(|| RulesUi::new(folder.clone()))) } else { app.meta.rules.take() }) else { return };
     let Some(store) = app.tags.as_mut() else { return };
     let rules = store.meta_rules();
     let names: Vec<String> = store.meta_defs().iter().map(|d| d.name.to_lowercase()).collect();
@@ -1562,10 +1625,10 @@ pub fn rules_modal(app: &mut FinderApp, ctx: &egui::Context) {
     options.height = 430.0;
     options.reorderable = false;
     options.adding = adding;
-    options.frame = Some(crate::glyphs::popup_frame(ctx));
+    options.frame = Some(crate::glyphs::popup_frame(&ctx));
     let mut win = std::mem::take(&mut ui_state.win);
-    let events = crate::glyphs::with_modal_style(ctx, || settings_window(
-        ctx,
+    let events = show_settings(
+        &mut host,
         &mut win,
         &options,
         &items,
@@ -1657,7 +1720,7 @@ pub fn rules_modal(app: &mut FinderApp, ctx: &egui::Context) {
                 apply = true;
             }
         },
-    ));
+    );
     ui_state.win = win;
     for event in events {
         match event {
@@ -1694,7 +1757,9 @@ pub fn rules_modal(app: &mut FinderApp, ctx: &egui::Context) {
     if apply {
         app.apply_meta_rules_notice();
     }
-    if !close {
+    if page {
+        app.meta.rules_page = Some(ui_state);
+    } else if !close {
         app.meta.rules = Some(ui_state);
     }
 }

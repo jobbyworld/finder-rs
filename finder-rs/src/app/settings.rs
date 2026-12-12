@@ -34,6 +34,7 @@ const GROUPS: &[(&str, &[Page])] = &[
         Page { id: "files", label: "Fichiers et vue en icônes" },
         Page { id: "notes", label: "Notes" },
         Page { id: "properties", label: "Propriétés" },
+        Page { id: "rules", label: "Règles d'indexation" },
         Page { id: "terminal", label: "Terminal" },
     ]),
     ("Avancé", &[
@@ -148,6 +149,12 @@ impl FinderApp {
         ui.add_space(if cfg!(target_os = "macos") { 12.0 } else { 0.0 });
         ui.heading(label);
         ui.add_space(8.0);
+        // the properties and the rules: their list and their panel take the page, each with its own scroll
+        match id {
+            "properties" => return crate::metaui::manager_page(self, ui),
+            "rules" => return crate::metaui::rules_page(self, ui),
+            _ => {}
+        }
         egui::ScrollArea::vertical().id_salt(("settings-page", id)).auto_shrink([false, false]).show(ui, |ui| {
             match id {
                 "debug" => {

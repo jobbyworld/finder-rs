@@ -145,42 +145,7 @@ pub fn settings_window(
         });
         ui.add_space(2.0);
         ui.separator();
-        // the body: the list, the splitter, the panel
-        let max_list = (o.width * 0.5).max(160.0);
-        state.list_width = state.list_width.clamp(150.0, max_list);
-        let (_, body) = ui.allocate_space(vec2(o.width, o.height));
-        let list = Rect::from_min_size(body.min, vec2(state.list_width, o.height));
-        let split = Rect::from_min_size(pos2(list.right(), body.top()), vec2(SPLIT_W, o.height));
-        let panel = Rect::from_min_max(pos2(split.right(), body.top()), body.max);
-
-        ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
-            list_ui(ui, state, o, items, selected, &mut events);
-        });
-
-        let grip = ui.interact(split, o.id.with("split"), Sense::drag());
-        if grip.hovered() || grip.dragged() {
-            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
-        }
-        if grip.dragged() {
-            state.list_width = (state.list_width + grip.drag_delta().x).clamp(150.0, max_list);
-        }
-        let line = if grip.hovered() || grip.dragged() { ui.visuals().selection.bg_fill } else { ui.visuals().widgets.noninteractive.bg_stroke.color };
-        let x = split.center().x;
-        ui.painter().line_segment([pos2(x, split.top() + 2.0), pos2(x, split.bottom() - 2.0)], Stroke::new(if grip.dragged() { 2.0 } else { 1.0 }, line));
-
-        ui.scope_builder(UiBuilder::new().max_rect(panel.shrink2(vec2(6.0, 0.0))), |ui| {
-            let now = (selected.map(str::to_owned), o.adding);
-            let changed = state.shown.as_ref() != Some(&now);
-            state.shown = Some(now);
-            let mut area = ScrollArea::vertical().id_salt(o.id.with("detail")).auto_shrink([false, false]);
-            if changed {
-                area = area.vertical_scroll_offset(0.0);
-            }
-            area.show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                detail(ui);
-            });
-        });
+        body(ui, state, o, items, selected, detail, &mut events, o.width, o.height);
 
         // the foot: what the window needs at the left, the close button at the right
         ui.separator();
@@ -198,6 +163,61 @@ pub fn settings_window(
     if modal.should_close() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         events.push(SettingsEvent::Close);
     }
+    events
+}
+
+/// The list, the splitter and the panel, in a rectangle of `width` × `height` taken from `ui`
+#[allow(clippy::too_many_arguments)]
+fn body(ui: &mut Ui, state: &mut SettingsState, o: &SettingsOptions, items: &[SettingsItem], selected: Option<&str>, detail: impl FnOnce(&mut Ui), events: &mut Vec<SettingsEvent>, width: f32, height: f32) {
+    // the body: the list, the splitter, the panel
+    let max_list = (width * 0.5).max(160.0);
+    state.list_width = state.list_width.clamp(150.0, max_list);
+    let (_, body) = ui.allocate_space(vec2(width, height));
+    let list = Rect::from_min_size(body.min, vec2(state.list_width, height));
+    let split = Rect::from_min_size(pos2(list.right(), body.top()), vec2(SPLIT_W, height));
+    let panel = Rect::from_min_max(pos2(split.right(), body.top()), body.max);
+
+    ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
+        list_ui(ui, state, o, items, selected, events);
+    });
+
+    let grip = ui.interact(split, o.id.with("split"), Sense::drag());
+    if grip.hovered() || grip.dragged() {
+        ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+    }
+    if grip.dragged() {
+        state.list_width = (state.list_width + grip.drag_delta().x).clamp(150.0, max_list);
+    }
+    let line = if grip.hovered() || grip.dragged() { ui.visuals().selection.bg_fill } else { ui.visuals().widgets.noninteractive.bg_stroke.color };
+    let x = split.center().x;
+    ui.painter().line_segment([pos2(x, split.top() + 2.0), pos2(x, split.bottom() - 2.0)], Stroke::new(if grip.dragged() { 2.0 } else { 1.0 }, line));
+
+    ui.scope_builder(UiBuilder::new().max_rect(panel.shrink2(vec2(6.0, 0.0))), |ui| {
+        let now = (selected.map(str::to_owned), o.adding);
+        let changed = state.shown.as_ref() != Some(&now);
+        state.shown = Some(now);
+        let mut area = ScrollArea::vertical().id_salt(o.id.with("detail")).auto_shrink([false, false]);
+        if changed {
+            area = area.vertical_scroll_offset(0.0);
+        }
+        area.show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            detail(ui);
+        });
+    });
+}
+
+/// The same list and panel drawn in a page (a page of the settings of the app) instead of a window of their own:
+/// no title, no close button; they take the room of `ui`, the foot under them. `SettingsEvent::Close` never comes
+pub fn settings_embedded(ui: &mut Ui, state: &mut SettingsState, o: &SettingsOptions, items: &[SettingsItem], selected: Option<&str>, detail: impl FnOnce(&mut Ui), footer: impl FnOnce(&mut Ui)) -> Vec<SettingsEvent> {
+    let mut events = Vec::new();
+    let width = ui.available_width();
+    let height = (ui.available_height() - FOOT_H).max(240.0);
+    body(ui, state, o, items, selected, detail, &mut events, width, height);
+    ui.separator();
+    ui.allocate_ui(vec2(width, FOOT_H - 8.0), |ui| {
+        ui.horizontal_centered(footer);
+    });
     events
 }
 

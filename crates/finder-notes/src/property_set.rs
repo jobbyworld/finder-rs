@@ -410,8 +410,11 @@ pub fn property_set(ui: &mut Ui, state: &mut PropertySetState, props: &[Property
         ui.add_space(4.0);
     }
     let items = layout(props, state, &o.default_group, o.flat);
-    let pane_height = if o.description { 64.0 } else { 0.0 };
-    let mut body_height = (ui.available_height() - pane_height - if o.description { 6.0 } else { 0.0 }).max(80.0);
+    // the frame of information of the row selected: only when it has something to say (a description, an inherited
+    // value), else the list takes the room
+    let described = o.description && described_row(state, props).is_some();
+    let pane_height = if described { 64.0 } else { 0.0 };
+    let mut body_height = (ui.available_height() - pane_height - if described { 6.0 } else { 0.0 }).max(80.0);
     if o.fit {
         let rows: f32 = items.iter().map(|i| match i { Item::Header { .. } => o.row_height, Item::Row(p) => row_height(p, o.row_height) }).sum();
         body_height = rows.max(o.row_height).min(o.max_height);
@@ -445,7 +448,7 @@ pub fn property_set(ui: &mut Ui, state: &mut PropertySetState, props: &[Property
             }
         }
     });
-    if o.description {
+    if described {
         ui.add_space(6.0);
         description_pane(ui, state, props, pane_height);
     }
@@ -530,7 +533,7 @@ fn row(ui: &mut Ui, state: &mut PropertySetState, p: &Property, o: &PropertySetO
     }
     let tip = if p.note.is_empty() { p.description.clone() } else if p.description.is_empty() { p.note.clone() } else { format!("{}\n{}", p.description, p.note) };
     if !tip.is_empty() {
-        name_hit.on_hover_text(tip);
+        info_tip(name_hit, &tip);
     }
 
     // the splitter
@@ -924,24 +927,49 @@ fn choice_rows(ui: &mut Ui, spec: &ChoiceSpec<'_>, new_option: &mut String, chan
     }
 }
 
+/// The row selected, when it has a description or a note to show
+fn described_row<'a>(state: &PropertySetState, props: &'a [Property]) -> Option<&'a Property> {
+    state.selected.as_deref().and_then(|id| props.iter().find(|p| p.id == id)).filter(|p| !p.description.is_empty() || !p.note.is_empty())
+}
+
+/// The frame of information under the list: the icon of information, the name of the row selected, its description
+/// and its note, on a tint of the accent
 fn description_pane(ui: &mut Ui, state: &PropertySetState, props: &[Property], height: f32) {
+    let Some(p) = described_row(state, props) else { return };
     let visuals = ui.visuals().clone();
-    let current = state.selected.as_deref().and_then(|id| props.iter().find(|p| p.id == id));
-    let frame = egui::Frame::new().fill(visuals.widgets.noninteractive.weak_bg_fill.gamma_multiply(0.8)).corner_radius(finder_style::style::fit_radius(&visuals, 8.0) as u8).inner_margin(8);
+    let accent = visuals.selection.bg_fill;
+    let frame = egui::Frame::new()
+        .fill(accent.gamma_multiply(0.12))
+        .stroke(Stroke::new(1.0, accent.gamma_multiply(0.45)))
+        .corner_radius(finder_style::style::fit_radius(&visuals, 8.0) as u8)
+        .inner_margin(8);
     frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.set_min_height(height - 16.0);
-        ui.set_max_height(height - 16.0);
-        if let Some(p) = current {
-            ui.label(RichText::new(&p.name).strong());
-            if !p.description.is_empty() {
-                ui.add(egui::Label::new(RichText::new(&p.description).weak()).truncate());
-            }
-            if !p.note.is_empty() {
-                ui.add(egui::Label::new(weak_note(ui, &p.note)).truncate());
-            }
-        }
+        ui.set_min_height(height - 18.0);
+        ui.set_max_height(height - 18.0);
+        ui.horizontal_top(|ui| {
+            ui.add(finder_widgets::icons::Glyph::Info.image(accent.to_opaque(), 16.0));
+            ui.vertical(|ui| {
+                ui.label(RichText::new(&p.name).strong());
+                if !p.description.is_empty() {
+                    ui.add(egui::Label::new(RichText::new(&p.description).weak()).truncate());
+                }
+                if !p.note.is_empty() {
+                    ui.add(egui::Label::new(weak_note(ui, &p.note)).truncate());
+                }
+            });
+        });
     });
+}
+
+/// A tooltip of information: the icon, then the text
+pub fn info_tip(response: egui::Response, text: &str) -> egui::Response {
+    response.on_hover_ui(|ui| {
+        ui.horizontal_top(|ui| {
+            ui.add(finder_widgets::icons::Glyph::Info.image(ui.visuals().selection.bg_fill.to_opaque(), 14.0));
+            ui.add(egui::Label::new(text).wrap());
+        });
+    })
 }
 
 #[cfg(test)]
