@@ -632,6 +632,10 @@ impl FinderApp {
             add(&mut rows, &format!("dock.tab_{kind}_color"), &format!("Contour de l'onglet {label}"), &dock_group, Kind::Color { alpha: true }, c, &format!("tabs.{kind}_stroke : couleur"));
             add(&mut rows, &format!("dock.tab_{kind}_width"), &format!("Épaisseur de l'onglet {label}"), &dock_group, float(0.0, 6.0), w, &format!("tabs.{kind}_stroke : épaisseur"));
         }
+        // the properties of the base and the rules that fill them from the names of the folders: their windows
+        let props = "Propriétés de la base";
+        add(&mut rows, "meta.manage", "Propriétés", props, Kind::Action { label: "Gérer les propriétés…".into() }, String::new(), "Créer, renommer, typer et grouper les propriétés que le volet Propriétés et les vues montrent");
+        add(&mut rows, "meta.rules", "Règles d'indexation", props, Kind::Action { label: "Règles d'indexation…".into() }, String::new(), "Remplir des propriétés à partir des noms des dossiers, sous le dossier affiché");
         let saving = "Feuille de style";
         let name = if self.save_name.is_empty() { self.sheet.clone() } else { self.save_name.clone() };
         add(&mut rows, "sheet.watch", "Recharger si la feuille change", saving, Kind::Bool, if self.watch_sheet { "1" } else { "0" }.to_owned(), "Relit la feuille de style quand son fichier est modifié (pour l'écrire à la main)");
@@ -972,6 +976,8 @@ impl FinderApp {
             }
             "save.name" => self.save_name = value.clone(),
             "save.go" => self.save_to_sheet(&ctx, dark),
+            "meta.manage" => self.meta.manager = Some(crate::metaui::Manager::default()),
+            "meta.rules" => self.meta.rules = Some(crate::metaui::RulesUi::new(self.folder().to_string_lossy().into_owned())),
             "terminal.show" => self.show_terminal = value == "1",
             "notes.numbers" => crate::notes::set_heading_numbers(value == "1"),
             "notes.fold" => crate::notes::set_fold_sections(value == "1"),
@@ -1184,6 +1190,7 @@ fn settings_page_of(id: &str) -> &'static str {
         _ if id.starts_with("files.") => "files",
         _ if id.starts_with("notes.") => "notes",
         _ if id.starts_with("terminal.") => "terminal",
+        _ if id.starts_with("meta.") => "properties",
         _ => "appearance",
     }
 }

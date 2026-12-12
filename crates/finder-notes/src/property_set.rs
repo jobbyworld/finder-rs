@@ -130,7 +130,7 @@ impl Origin {
         use finder_widgets::icons::Glyph;
         Some(match self {
             Origin::None => return None,
-            Origin::File => (Glyph::Note, "Valeur écrite dans le fichier (son en-tête)"),
+            Origin::File => (Glyph::Note, "Valeur écrite dans le markdown du fichier (son en-tête)"),
             Origin::Base => (Glyph::Drive, "Valeur gardée dans la base de l'app, à côté du fichier"),
             Origin::Inherited => (Glyph::FolderUp, "Valeur héritée d'un dossier parent"),
             Origin::Summary => (Glyph::Group, "Résumé des valeurs du contenu du dossier"),

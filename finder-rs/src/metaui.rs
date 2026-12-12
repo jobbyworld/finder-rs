@@ -619,17 +619,12 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
             ui.weak(if path.is_dir() { "(dossier affiché)" } else if path.extension().is_some_and(|x| x == "md") { "(note ouverte)" } else { "(fichier ouvert)" });
         }
     });
-    ui.horizontal(|ui| {
-        if ui.button("Gérer les propriétés…").clicked() {
+    // the management of the properties and the rules of indexation are in the settings (Réglages › Propriétés)
+    if defs.is_empty() {
+        ui.weak("Aucune propriété dans la base.");
+        if ui.button("Créer une propriété…").clicked() {
             app.meta.manager = Some(Manager::default());
         }
-        if ui.button("Règles d'indexation…").clicked() {
-            app.meta.rules = Some(RulesUi::new(app.folder().to_string_lossy().into_owned()));
-        }
-    });
-    ui.separator();
-    if defs.is_empty() {
-        ui.weak("Aucune propriété : crée-en une avec « Gérer les propriétés… ».");
         return;
     }
     if app.meta.path.as_ref() != Some(&path) {
@@ -643,34 +638,56 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
         let resolved: Vec<Rc<Resolved>> = defs.iter().map(|d| if d.ty == MetaType::Formula { Rc::new(Resolved::None) } else { app.meta_resolved(d, &path) }).collect();
         defs.iter().zip(&resolved).map(|(def, resolved)| property_of(app, def, resolved, values.get(&def.id).map(String::as_str), from_file.contains(&def.id), &path)).collect()
     };
-    // the choice of the properties listed, a segmented control of icons: all (a list), those of the file (a note, the
-    // mark of a value written in the file), those that have a value (a check); the count of what is listed beside it
+    // the second line: the filter, and at its end two menus of icons, the order (by group or by name) and the
+    // properties listed (all, those that have a value, those of the markdown); the count is in the hint of the filter
     let total = rows.len();
+    let listed_count = rows.iter().filter(|p| listed(p, app.meta.shown)).count();
     ui.horizontal(|ui| {
         use crate::glyphs;
-        let choices = [Shown::All, Shown::File, Shown::Filled];
-        let on = |c: Shown| app.meta.shown == c;
-        let segments = glyphs::segmented(ui, "properties-shown", 14.0, &[
-            glyphs::cell(glyphs::LIST, on(Shown::All), "Toutes les propriétés de la base"),
-            glyphs::cell(glyphs::by_name("note"), on(Shown::File), "Les propriétés écrites dans le fichier (l'en-tête d'une note)"),
-            glyphs::cell(glyphs::by_name("check"), on(Shown::Filled), "Les propriétés renseignées : une valeur propre, héritée d'un dossier, un résumé ou une formule"),
-        ]);
-        if let Some(i) = segments.clicked {
-            app.meta.shown = choices[i];
-        }
-        let listed_count = rows.iter().filter(|p| listed(p, app.meta.shown)).count();
-        ui.weak(if app.meta.shown == Shown::All { format!("{total} propriétés") } else { format!("{listed_count} sur {total}") });
+        let menus = 2.0 * 34.0 + ui.spacing().item_spacing.x * 2.0;
+        let hint = if app.meta.shown == Shown::All { format!("Filtrer ({total})") } else { format!("Filtrer ({listed_count} sur {total})") };
+        ui.add(egui::TextEdit::singleline(&mut app.meta.set.filter).hint_text(hint).desired_width((ui.available_width() - menus).max(60.0)));
+        let grouped = app.meta.set.grouped;
+        let order = glyphs::segmented(ui, "properties-order", 14.0, &[glyphs::cell(if grouped { glyphs::TREE } else { glyphs::by_name("sort") }, false, "Ordre : par groupe ou de A à Z")]);
+        egui::Popup::menu(&order.responses[0]).style(finder_style::style::menu_style()).show(|ui| {
+            for (by_group, label, icon) in [(true, "Par groupe", glyphs::TREE), (false, "De A à Z", glyphs::by_name("sort"))] {
+                let tint = ui.visuals().text_color();
+                if ui.add(egui::Button::image_and_text(glyphs::image(icon, 14.0, tint), label).selected(grouped == by_group)).clicked() {
+                    app.meta.set.grouped = by_group;
+                    ui.close();
+                }
+            }
+        });
+        let icon_of = |shown: Shown| match shown {
+            Shown::All => "list",
+            Shown::Filled => "check",
+            Shown::File => "markdown",
+        };
+        let show = glyphs::segmented(ui, "properties-shown", 14.0, &[glyphs::cell(glyphs::by_name(icon_of(app.meta.shown)), app.meta.shown != Shown::All, "Propriétés affichées : toutes, renseignées ou celles du markdown")]);
+        egui::Popup::menu(&show.responses[0]).style(finder_style::style::menu_style()).show(|ui| {
+            for (choice, label) in [(Shown::All, "Toutes"), (Shown::Filled, "Renseignées"), (Shown::File, "Du markdown")] {
+                let count = rows.iter().filter(|p| listed(p, choice)).count();
+                let tint = ui.visuals().text_color();
+                let item = egui::Button::image_and_text(glyphs::image(glyphs::by_name(icon_of(choice)), 14.0, tint), label).selected(app.meta.shown == choice).shortcut_text(count.to_string());
+                if ui.add(item).clicked() {
+                    app.meta.shown = choice;
+                    ui.close();
+                }
+            }
+        });
     });
     let shown = app.meta.shown;
     let rows: Vec<Property> = rows.into_iter().filter(|p| listed(p, shown)).collect();
     if rows.is_empty() && total > 0 {
         ui.weak(match shown {
-            Shown::File => "Aucune propriété écrite dans ce fichier.",
+            Shown::File => "Aucune propriété écrite dans le markdown de ce fichier.",
             _ => "Aucune propriété renseignée.",
         });
         return;
     }
     let mut options = PropertySetOptions::new(egui::Id::unique("meta-set"));
+    // the order and the filter are on the line above
+    options.toolbar = false;
     // the state of the editors is the one of these items: another selection starts afresh
     options.key = if many { format!("{} éléments: {}", paths.len(), paths.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("|")) } else { path.to_string_lossy().into_owned() };
     options.default_group = "Divers".into();

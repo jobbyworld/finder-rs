@@ -346,7 +346,7 @@ impl Glyph {
             Glyph::ChevronLeft => ("bytes://glyph/chevron-left.svg", include_bytes!("../../../assets/icons/chevron-left.svg")),
             Glyph::ChevronRight => ("bytes://glyph/chevron-right.svg", include_bytes!("../../../assets/icons/chevron-right.svg")),
             Glyph::ChevronDown => ("bytes://glyph/chevron-down.svg", include_bytes!("../../../assets/icons/chevron-down.svg")),
-            Glyph::Note => ("bytes://glyph/note.svg", include_bytes!("../../../assets/icons/note.svg")),
+            Glyph::Note => ("bytes://glyph/markdown.svg", include_bytes!("../../../assets/icons/markdown.svg")),
             Glyph::Drive => ("bytes://glyph/drive.svg", include_bytes!("../../../assets/icons/drive.svg")),
             Glyph::FolderUp => ("bytes://glyph/folder-up.svg", include_bytes!("../../../assets/icons/folder-up.svg")),
             Glyph::Group => ("bytes://glyph/group.svg", include_bytes!("../../../assets/icons/group.svg")),

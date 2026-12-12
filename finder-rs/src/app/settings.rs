@@ -33,6 +33,7 @@ const GROUPS: &[(&str, &[Page])] = &[
     ("Contenu", &[
         Page { id: "files", label: "Fichiers et vue en icônes" },
         Page { id: "notes", label: "Notes" },
+        Page { id: "properties", label: "Propriétés" },
         Page { id: "terminal", label: "Terminal" },
     ]),
     ("Avancé", &[
