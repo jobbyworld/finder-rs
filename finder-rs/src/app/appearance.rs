@@ -190,21 +190,35 @@ impl FinderApp {
 
     /// Light, dark or the system theme, and the gear that opens the settings window: the four cells of one segmented control
     pub(crate) fn theme_control(&mut self, ui: &mut egui::Ui) {
+        // one button in the toolbar: its menu chooses the theme and opens the settings
+        let icon = match self.theme {
+            ThemeChoice::Light => glyphs::SUN,
+            ThemeChoice::Dark => glyphs::MOON,
+            ThemeChoice::System => glyphs::THEME_SYSTEM,
+        };
+        let button = glyphs::segmented(ui, "theme", 16.0, &[glyphs::cell(icon, false, "Thème et réglages")]);
         let before = self.theme;
-        let choice = glyphs::segmented(ui, "theme", 14.0, &[
-            glyphs::cell(glyphs::SUN, self.theme == ThemeChoice::Light, "Clair (⌘7)"),
-            glyphs::cell(glyphs::MOON, self.theme == ThemeChoice::Dark, "Sombre (⌘8)"),
-            glyphs::cell(glyphs::THEME_SYSTEM, self.theme == ThemeChoice::System, "Thème du système (⌘9)"),
-            // not a choice of the theme: a click opens the settings window
-            glyphs::cell(glyphs::by_name("gear"), false, "Réglages… (⌘,)"),
-        ]);
-        match choice.clicked {
-            Some(0) => self.theme = ThemeChoice::Light,
-            Some(1) => self.theme = ThemeChoice::Dark,
-            Some(2) => self.theme = ThemeChoice::System,
-            Some(3) => super::settings::request_open(ui.ctx()),
-            _ => {}
-        }
+        egui::Popup::menu(&button.responses[0]).style(finder_style::style::menu_style()).show(|ui| {
+            for (choice, label, glyph) in [
+                (ThemeChoice::Light, "Clair\t⌘7", glyphs::SUN),
+                (ThemeChoice::Dark, "Sombre\t⌘8", glyphs::MOON),
+                (ThemeChoice::System, "Thème du système\t⌘9", glyphs::THEME_SYSTEM),
+            ] {
+                let (name, keys) = label.split_once('\t').unwrap_or((label, ""));
+                let tint = ui.visuals().text_color();
+                let item = egui::Button::image_and_text(glyphs::image(glyph, 14.0, tint), name).selected(self.theme == choice).shortcut_text(keys);
+                if ui.add(item).clicked() {
+                    self.theme = choice;
+                    ui.close();
+                }
+            }
+            ui.separator();
+            let tint = ui.visuals().text_color();
+            if ui.add(egui::Button::image_and_text(glyphs::image(glyphs::by_name("gear"), 14.0, tint), "Réglages…").shortcut_text("⌘,")).clicked() {
+                super::settings::request_open(ui.ctx());
+                ui.close();
+            }
+        });
         if before != self.theme {
             self.apply_theme(ui.ctx());
         }
@@ -352,6 +366,7 @@ impl FinderApp {
         let on = |b: bool| if b { "1" } else { "0" }.to_owned();
         add("notes.numbers", "Numéroter les titres", "Notes", Kind::Bool, on(crate::notes::heading_numbers()), "Les numéros (1, 1.1, 1.2...) sont dans la marge, le texte de la note n'est pas modifié");
         add("notes.fold", "Sections repliables", "Notes", Kind::Bool, on(crate::notes::fold_sections()), "Un chevron dans la marge replie la section d'un titre");
+        add("notes.block", "Bloc Propriétés dans la note", "Notes", Kind::Bool, on(crate::notes::properties_block()), "Les propriétés en tête de la note, en plus du volet Propriétés (elles y sont toujours quand les volets sont masqués)");
         add("notes.narrow", "Colonne 640 px", "Notes", Kind::Bool, on(crate::notes::narrow_column()), "Le texte des notes est dans une colonne de 640 points, centrée");
         add("notes.scroll", "Défiler si ça dépasse", "Notes", Kind::Bool, on(crate::notes::scroll_overflow()), "Un tableau ou un bloc plus large que la colonne défile sur le côté au lieu de se réduire");
         add("dock.tabs", "Barre d'onglets toujours visible", "Général", Kind::Bool, on(dock::always_show_tabs()), "Montre la barre d'onglets même pour un seul dossier ou fichier, pour le repérer et le glisser vers une division");
@@ -961,6 +976,7 @@ impl FinderApp {
             "notes.numbers" => crate::notes::set_heading_numbers(value == "1"),
             "notes.fold" => crate::notes::set_fold_sections(value == "1"),
             "notes.narrow" => crate::notes::set_narrow_column(value == "1"),
+            "notes.block" => crate::notes::set_properties_block(value == "1"),
             "notes.scroll" => crate::notes::set_scroll_overflow(value == "1"),
             "dock.tabs" => dock::set_always_show_tabs(value == "1"),
             "notes.toc" => crate::notes::set_floating_toc(value == "1"),

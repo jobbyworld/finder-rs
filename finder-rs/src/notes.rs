@@ -59,6 +59,25 @@ pub fn floating_toc() -> bool {
 pub fn set_floating_toc(on: bool) {
     FLOATING_TOC.store(on, std::sync::atomic::Ordering::Relaxed);
 }
+/// The block of the properties above the body of a note (`Notes > Bloc Propriétés dans la note`): off, the properties
+/// pane is the one list of the properties (it shows the keys of the front matter, marked « dans le fichier »)
+static PROPERTIES_BLOCK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The panes are hidden: the block is shown whatever the setting, it is then the only place of the properties
+static PANES_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn properties_block() -> bool {
+    PROPERTIES_BLOCK.load(std::sync::atomic::Ordering::Relaxed)
+}
+pub fn set_properties_block(on: bool) {
+    PROPERTIES_BLOCK.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn set_panes_hidden(hidden: bool) {
+    PANES_HIDDEN.store(hidden, std::sync::atomic::Ordering::Relaxed);
+}
+fn block_shown() -> bool {
+    properties_block() || PANES_HIDDEN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The text of the notes is in a column of 640 points (`Notes > Colonne 640 px`)
 static NARROW_COLUMN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// What is wider than the column scrolls instead of shrinking
@@ -789,7 +808,8 @@ impl NoteEditor {
         number("note_edit_gap", EDIT_GAP, dark)
     }
 
-    /// Draws the block of the properties above the body and returns the text to draw (the whole file, with what waits to
+    /// Draws the block of the properties above the body (when it is asked, see `properties_block`) and returns the text
+    /// to draw (the whole file, with what waits to
     /// be written)
     pub fn show(&mut self, ui: &mut egui::Ui, text: &mut String) -> String {
         let dark = ui.visuals().dark_mode;
@@ -823,7 +843,8 @@ impl NoteEditor {
             let color = sheets::color("danger", dark).unwrap_or(DANGER);
             ui.colored_label(color, format!("Front matter non valide : {why}. Corrigez-le dans le mode Source."));
         }
-        let changes = note_properties::note_properties(ui, &mut self.state, &fm, &self.types, &options);
+        // the block, or nothing: the properties pane shows the same keys
+        let changes = if block_shown() { note_properties::note_properties(ui, &mut self.state, &fm, &self.types, &options) } else { Vec::new() };
         let mut shown = shown;
         if !changes.is_empty() {
             self.queue(changes, &shown);

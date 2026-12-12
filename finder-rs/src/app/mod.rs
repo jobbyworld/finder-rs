@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use eframe::egui::{self, Color32, Key, Modifiers, RichText};
-use finder_widgets::icons;
 use finder_style::style;
 use finder_files::transfer::Transfer;
 use finder_files::watcher::{default_core, expand, lock, Core, Entry};
@@ -264,6 +263,10 @@ struct Saved {
     /// the notes are drawn in a column of 640 points, and what is wider (tables, code) scrolls instead of shrinking
     narrow_column: bool,
     scroll_overflow: bool,
+    /// the block of the properties above a note (else the properties pane is their one list)
+    properties_block: bool,
+    /// the properties the pane lists: all, those of the file, those that have a value
+    properties_shown: crate::metaui::Shown,
     /// the bar of tabs is shown for a dock that holds one folder only
     always_show_tabs: bool,
     note_folds: std::collections::BTreeMap<String, Vec<usize>>,
@@ -324,6 +327,8 @@ impl Default for Saved {
             floating_toc: false,
             narrow_column: false,
             scroll_overflow: false,
+            properties_block: false,
+            properties_shown: Default::default(),
             always_show_tabs: false,
             note_folds: Default::default(),
         }
@@ -625,6 +630,7 @@ impl FinderApp {
         crate::notes::set_fold_sections(saved.fold_sections);
         crate::notes::set_floating_toc(saved.floating_toc);
         crate::notes::set_narrow_column(saved.narrow_column);
+        crate::notes::set_properties_block(saved.properties_block);
         crate::notes::set_scroll_overflow(saved.scroll_overflow);
         dock::set_always_show_tabs(saved.always_show_tabs);
         finder_text::markdown::folds_restore(std::mem::take(&mut saved.note_folds));
@@ -835,7 +841,7 @@ impl FinderApp {
             tag_filter: None,
             tags_query: String::new(),
             tag_state: Default::default(),
-            meta: Default::default(),
+            meta: crate::metaui::MetaUi::showing(saved.properties_shown),
             meta_cache: Default::default(),
             meta_edits: Default::default(),
             pending_pane: None,
@@ -941,6 +947,8 @@ impl eframe::App for FinderApp {
             fold_sections: crate::notes::fold_sections(),
             floating_toc: crate::notes::floating_toc(),
             narrow_column: crate::notes::narrow_column(),
+            properties_block: crate::notes::properties_block(),
+            properties_shown: self.meta.shown,
             scroll_overflow: crate::notes::scroll_overflow(),
             always_show_tabs: dock::always_show_tabs(),
             note_folds: {
@@ -977,6 +985,7 @@ impl eframe::App for FinderApp {
             self.apply_theme(&ctx);
         }
         self.reload_sheet_if_changed(ui.ctx());
+        crate::notes::set_panes_hidden(!self.show_dock);
         self.follow_external_writes(ui.ctx());
         finder_widgets::thumbnails::set_enabled(self.icon_thumbnails);
         if std::env::var_os("FINDER_TAB2").is_some() && ui.ctx().cumulative_frame_nr() == 20 {
@@ -1363,7 +1372,7 @@ pub fn region_fill(layer: style::Layer, region: &str, visuals: &egui::Visuals) -
 /// the bottom bands are as high as the top ones
 const BOTTOM_H: f32 = TOP_H;
 /// What the toolbar keeps for the navigation, the name, the view and the panes
-const TOOLBAR_FIXED: f32 = 560.0;
+const TOOLBAR_FIXED: f32 = 600.0;
 /// The search field: its widest, and the least worth showing
 const SEARCH_WIDTH: f32 = 240.0;
 const SEARCH_MIN: f32 = 90.0;

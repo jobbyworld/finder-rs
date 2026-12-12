@@ -325,6 +325,13 @@ impl TagStore {
         statement.query_map(params![key(path)], |r| Ok((r.get(0)?, r.get(1)?))).map(|rows| rows.flatten().collect()).unwrap_or_default()
     }
 
+    /// The properties whose own value on an item comes from its front matter (the source `fm`): the others were typed
+    /// in the app or written by a rule, and are kept in the base only
+    pub fn meta_from_file(&self, path: &Path) -> std::collections::HashSet<i64> {
+        let Ok(mut statement) = self.db.prepare("SELECT def_id FROM meta_values WHERE path = ? AND source = ?") else { return Default::default() };
+        statement.query_map(params![key(path), crate::fmimport::SOURCE], |r| r.get(0)).map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
     /// Every own value of a property, by stored path (what inheritance and summaries are computed from)
     pub fn meta_all(&self, def: i64) -> std::collections::BTreeMap<String, String> {
         let Ok(mut statement) = self.db.prepare("SELECT path, value FROM meta_values WHERE def_id = ?") else { return Default::default() };

@@ -7,7 +7,7 @@ Ces pages expliquent ce que l’application fait, en quelques lignes chacune. El
 - [La barre d’outils](help:barre-d-outils) : la navigation, le nom du dossier, les vues, la recherche, les volets, et la palette des actions.
 - [La barre latérale](help:barre-laterale) : les favoris, les emplacements, les étiquettes.
 - [La vue centrale et le dock](help:dock) : les onglets, les volets que l’on divise et déplace.
-- [Le panneau de droite](help:panneau-de-droite) : Aperçu, Actions, Étiquettes, Propriétés, Récents, Recherche, Index, Activités.
+- [Le panneau de droite](help:panneau-de-droite) : Aperçu, Actions, Étiquettes, Propriétés ; Récents, Recherche, Index et Activités en onglets du dock.
 - [Le terminal](help:terminal) : le shell qui suit le dossier, et l’invite Python.
 - [La barre du bas](help:barre-du-bas) : le chemin, l’état, le thème et les réglages.
 

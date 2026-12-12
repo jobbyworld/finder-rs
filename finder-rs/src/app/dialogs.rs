@@ -3,6 +3,38 @@
 use super::*;
 
 impl FinderApp {
+    /// Renames an item to `name` (its whole file name) in its folder: the tags, the properties and the history follow
+    /// it (`paths_moved`) and it is selected. Refused, with a notice, when the name is empty, holds a separator or is
+    /// the one of another item (a rename would replace it). True when it was renamed
+    pub(crate) fn rename_to(&mut self, path: &Path, name: &str) -> bool {
+        let name = name.trim();
+        let target = path.with_file_name(name);
+        if name.is_empty() || name.contains(['/', '\\']) {
+            self.notice = Some("Nom invalide".into());
+            return false;
+        }
+        if target == path {
+            return false;
+        }
+        // another item of that name (a change of case only is the same item on macOS and Windows)
+        let same_item = target.to_string_lossy().to_lowercase() == path.to_string_lossy().to_lowercase();
+        if target.exists() && !same_item {
+            self.notice = Some(format!("« {name} » existe déjà dans ce dossier"));
+            return false;
+        }
+        match std::fs::rename(path, &target) {
+            Ok(()) => {
+                self.paths_moved(&[(path.to_path_buf(), target.clone())]);
+                self.select_after = vec![target];
+                true
+            }
+            Err(e) => {
+                self.notice = Some(format!("Impossible de renommer: {e}"));
+                false
+            }
+        }
+    }
+
     pub(crate) fn modals(&mut self, ctx: &egui::Context) {
         crate::metaui::modal(self, ctx);
         self.create_modal(ctx);
@@ -31,18 +63,7 @@ impl FinderApp {
                 });
             });
             if apply {
-                let target = path.with_file_name(name.trim());
-                if name.trim().is_empty() || name.contains(['/', '\\']) {
-                    self.notice = Some("Nom invalide".into());
-                } else if target != path {
-                    match std::fs::rename(&path, &target) {
-                        Ok(()) => {
-                            self.paths_moved(&[(path.clone(), target.clone())]);
-                            self.select_after = vec![target];
-                        }
-                        Err(e) => self.notice = Some(format!("Impossible de renommer: {e}")),
-                    }
-                }
+                self.rename_to(&path, &name);
             } else if keep {
                 self.rename = Some((path, name));
             }

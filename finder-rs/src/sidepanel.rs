@@ -181,13 +181,20 @@ pub fn show(app: &mut FinderApp, ui: &mut egui::Ui) {
         egui::Frame::NONE.inner_margin(egui::Margin::same(dock::pane_margin(visuals.dark_mode))).show(ui, |ui| {
             egui::ScrollArea::vertical().id_salt("side-panel").auto_shrink([false, false]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                for (index, pane) in panes.iter().copied().enumerate() {
+                let mut drawn = 0;
+                for pane in panes.iter().copied() {
+                    // the preview has a section only while the selection is a file it shows (a PDF, a note, a
+                    // picture): else it is hidden, title included, and keeps its height for the next time
+                    if pane == Pane::Preview && app.preview_target().is_none() {
+                        continue;
+                    }
                     let key = SidePanel::key(pane);
                     let open = app.section_open(&key);
                     // the titles are bands: only some room between two sections
-                    if index > 0 {
+                    if drawn > 0 {
                         ui.add_space(SECTION_GAP);
                     }
+                    drawn += 1;
                     let (title, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), HEADER_H), egui::Sense::click_and_drag());
                     titles.push((pane, title));
                     let dragged = app.side.dragging == Some(pane);
@@ -251,7 +258,13 @@ pub fn show(app: &mut FinderApp, ui: &mut egui::Ui) {
                     let height = app.side.height(pane);
                     ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| {
                         ui.set_height(height);
-                        egui::ScrollArea::vertical().id_salt(("side-body", pane.title())).auto_shrink([false, false]).show(ui, |ui| dock::side_content(app, ui, pane));
+                        if pane == Pane::Preview {
+                            // the preview fits its content in the height of the section (a note scrolls by itself)
+                            ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
+                            dock::side_content(app, ui, pane);
+                        } else {
+                            egui::ScrollArea::vertical().id_salt(("side-body", pane.title())).auto_shrink([false, false]).show(ui, |ui| dock::side_content(app, ui, pane));
+                        }
                     });
                     let (grip, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), GRIP_H), egui::Sense::drag());
                     if response.hovered() || response.dragged() {
@@ -274,7 +287,9 @@ pub fn show(app: &mut FinderApp, ui: &mut egui::Ui) {
                         ui.painter().hline(rect.x_range(), y, egui::Stroke::new(2.0, visuals.selection.bg_fill));
                         if !ui.input(|i| i.pointer.any_down()) {
                             app.side.dragging = None;
-                            app.side.move_to(dragged, target);
+                            // the rank among the sections drawn is turned into the rank of the list (the preview may be hidden)
+                            let rank = titles.get(target).and_then(|(p, _)| app.side.panes.iter().position(|q| q == p)).unwrap_or(app.side.panes.len());
+                            app.side.move_to(dragged, rank);
                         }
                     } else {
                         app.side.dragging = None;
@@ -292,18 +307,18 @@ mod tests {
     #[test]
     fn a_pinned_section_goes_to_the_top_and_stays_among_the_pinned_ones() {
         let mut panel = SidePanel::default();
-        panel.toggle_pin(Pane::Index);
-        panel.toggle_pin(Pane::Search);
-        assert_eq!(&panel.panes[..2], &[Pane::Index, Pane::Search]);
+        panel.toggle_pin(Pane::Properties);
+        panel.toggle_pin(Pane::Tags);
+        assert_eq!(&panel.panes[..2], &[Pane::Properties, Pane::Tags]);
         // dragged to the bottom, a pinned section stays under the pinned ones only
-        panel.move_to(Pane::Index, panel.panes.len());
-        assert_eq!(&panel.panes[..2], &[Pane::Search, Pane::Index]);
+        panel.move_to(Pane::Properties, panel.panes.len());
+        assert_eq!(&panel.panes[..2], &[Pane::Tags, Pane::Properties]);
         // an unpinned section dragged to the top goes under the pinned ones
-        panel.move_to(Pane::Activity, 0);
-        assert_eq!(panel.panes[2], Pane::Activity);
-        panel.toggle_pin(Pane::Search);
-        assert_eq!(panel.panes[0], Pane::Index);
-        assert_eq!(panel.panes[1], Pane::Search);
-        assert!(!panel.is_pinned(Pane::Search));
+        panel.move_to(Pane::Actions, 0);
+        assert_eq!(panel.panes[2], Pane::Actions);
+        panel.toggle_pin(Pane::Tags);
+        assert_eq!(panel.panes[0], Pane::Properties);
+        assert_eq!(panel.panes[1], Pane::Tags);
+        assert!(!panel.is_pinned(Pane::Tags));
     }
 }

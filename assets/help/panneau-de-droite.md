@@ -4,7 +4,7 @@
 > `metaui.rs` (Propriétés), `search.rs` (Recherche), `indexsearch.rs` (Index) et `activity_pane` de `dock.rs`. À
 > changer avec eux.
 
-À droite du [dock](help:dock), une colonne de **sections** qui se replient : Aperçu, Actions, Étiquettes, Propriétés, Récents, Recherche, Index, Activités. **Volets** (⌘J) la montre ou la masque ; le clic droit sur ce bouton choisit les sections présentes.
+À droite du [dock](help:dock), une colonne de **sections** qui se replient, sur la sélection : Aperçu, Actions, Étiquettes, Propriétés. Récents, Recherche, Index et Activités sont des onglets du dock (plus bas). **Volets** (⌘J) la montre ou la masque ; le clic droit sur ce bouton choisit les sections présentes.
 
 ## Les sections
 
@@ -18,7 +18,7 @@ Les sections, leur ordre, leur hauteur et la largeur sont gardés entre deux lan
 
 ## Aperçu
 
-L’élément sélectionné : son icône, son nom, son type, sa taille et sa date ; la première page d’un PDF, une image, ou le début d’un fichier texte. Plusieurs éléments : leur nombre et leur taille totale.
+Le fichier sélectionné quand c’est un PDF (sa première page), une note Markdown (rendue, sans ses propriétés) ou une image. Sa hauteur se règle avec la poignée sous la section et reste mémorisée. Sans rien à montrer (aucune sélection, plusieurs éléments, un dossier, un autre type de fichier, le fichier déjà ouvert dans la visionneuse), la section disparaît. Le nom, la taille et les dates sont dans [Propriétés](#propriétés).
 
 ## Actions
 
@@ -37,18 +37,22 @@ Les **méta-propriétés** de l’élément sélectionné (ou du dossier affich�
 
 Les propriétés sont aussi des colonnes de la [liste](help:vues-de-fichiers#la-liste) et des champs `meta.*` des [fichiers .vues](help:vues).
 
-## Récents
+## Onglets du dock : Récents, Recherche, Index, Activités
+
+Ces quatre volets s’ouvrent en **onglets du dock**, à droite du dossier, par les actions *Afficher les récents*, *Afficher la recherche*, *Afficher l’index* et *Afficher les activités* (palette ⌘P), ou par le clic droit sur **Volets**. Leur croix les ferme ; l’action les rouvre. Comme tout onglet, on peut les glisser ailleurs dans le dock.
+
+### Récents
 
 Les éléments ouverts en dernier, les plus récents en haut, en cartes ; *Charger plus* au bout.
 
-## Recherche
+### Recherche
 
 Une recherche sur le disque, dans le dossier affiché et ses sous-dossiers : *Nom contient…* (casse et accents ignorés), les types (Dossiers, Images, PDF, Documents, Audio, Vidéos, Archives, Code, Autres), la taille minimale et maximale, *Modifié depuis (jours)*, le nombre de pages d’un PDF, *Inclure les fichiers cachés*. Les résultats arrivent pendant la recherche ; *Arrêter* l’interrompt.
 
-## Index
+### Index
 
 Une recherche dans la **base du Finder** (ce qui a été visité ou indexé), immédiate : le nom, les critères des PDF (*Critères PDF* : titre, auteur, sujet, créateur, pages, dates, chiffré, droits…) et les propriétés (*+ Ajouter un critère*). *Tout l’index* cherche partout, sinon dans le dossier affiché. *Indexer « … »* enregistre le dossier et ses PDF dans l’index ; une ligne dit combien d’éléments et de PDF l’index connaît.
 
-## Activités
+### Activités
 
 Les indexations en cours (avec *Annuler*), les **dossiers surveillés** (une épingle garde un dossier surveillé même quand aucune vue ne l’affiche ; *Retirer* arrête de le surveiller) et le **journal** des évènements, avec *Vider le journal*.

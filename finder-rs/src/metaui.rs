@@ -28,6 +28,174 @@ pub struct MetaUi {
     path: Option<PathBuf>,
     /// the look of the property set: by group or by name, the groups folded, the filter
     set: finder_notes::property_set::PropertySetState,
+    /// which properties the pane lists (kept between two runs, `Saved::properties_shown`)
+    pub shown: Shown,
+    /// the name or the extension being typed in the group *Système*: the item, the row (`sys.name`, `sys.extension`)
+    /// and the text; Enter renames the item, Escape or a click elsewhere drops it
+    rename: Option<(PathBuf, String, String)>,
+    /// the properties and the rules shown in the pages of the settings window (apart from their windows)
+    manager_page: Option<Manager>,
+    rules_page: Option<RulesUi>,
+}
+
+/// Where the windows of the properties and of the rules are drawn: their own modal window, or a page of the
+/// settings window
+pub enum Host<'a> {
+    Modal(&'a egui::Context),
+    Page(&'a mut egui::Ui),
+}
+
+impl Host<'_> {
+    fn ctx(&self) -> egui::Context {
+        match self {
+            Host::Modal(ctx) => (*ctx).clone(),
+            Host::Page(ui) => ui.ctx().clone(),
+        }
+    }
+
+    fn is_page(&self) -> bool {
+        matches!(self, Host::Page(_))
+    }
+}
+
+/// The list and the panel of a window of settings, in its modal window or in a page
+fn show_settings(
+    host: &mut Host,
+    state: &mut SettingsState,
+    options: &SettingsOptions,
+    items: &[SettingsItem],
+    selected: Option<&str>,
+    detail: impl FnOnce(&mut egui::Ui),
+    footer: impl FnOnce(&mut egui::Ui),
+) -> Vec<SettingsEvent> {
+    match host {
+        Host::Modal(ctx) => crate::glyphs::with_modal_style(ctx, || settings_window(ctx, state, options, items, selected, detail, footer)),
+        Host::Page(ui) => finder_style::settings::settings_embedded(ui, state, options, items, selected, detail, footer),
+    }
+}
+
+impl MetaUi {
+    /// The state at the start: the choice of the properties listed that was kept
+    pub fn showing(shown: Shown) -> Self {
+        MetaUi { shown, ..Default::default() }
+    }
+}
+
+/// Which properties the pane lists
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum Shown {
+    /// every property of the base
+    #[default]
+    All,
+    /// those written in the file (the front matter of a note)
+    File,
+    /// those that have a value: their own, inherited, a summary or a formula that gives something
+    Filled,
+}
+
+/// The group of what the system knows of an item, listed first in the pane
+const SYSTEM_GROUP: &str = "Système";
+
+fn is_system(p: &Property) -> bool {
+    p.id.starts_with("sys.")
+}
+
+/// The rows of the group *Système*, read only: the name, the extension, the dates of creation, of modification and
+/// of last opening (the later of the one the app keeps in its base and, on macOS, the one of the system)
+fn system_rows(app: &FinderApp, path: &std::path::Path, typed: Option<&(PathBuf, String, String)>) -> Vec<Property> {
+    let meta = std::fs::metadata(path).ok();
+    let format = finder_files::files::HUMAN_DATES;
+    let date = |t: Option<std::time::SystemTime>| if t.is_some() { finder_files::files::date(t, format) } else { String::new() };
+    let opened = [app.opened_at(path), system_last_used(path)].into_iter().flatten().max();
+    // a folder: its whole name and no extension; a file: the name without the extension (the stem), and the extension
+    let (name, extension) = name_parts(path);
+    let rename_tip = "Entrée renomme le fichier, Échap annule";
+    // the size of a file (a folder: the dash of the lists, its size would mean reading all it holds)
+    let size = match &meta {
+        Some(m) if m.is_file() => finder_files::files::human_size(m.len()),
+        _ => finder_files::files::NO_VALUE.to_owned(),
+    };
+    [
+        ("sys.name", "Nom", name, rename_tip),
+        ("sys.extension", "Extension", extension, rename_tip),
+        ("sys.size", "Taille", size, ""),
+        ("sys.created", "Création", date(meta.as_ref().and_then(|m| m.created().ok())), "Date de création du fichier"),
+        ("sys.modified", "Modification", date(meta.as_ref().and_then(|m| m.modified().ok())), "Date de la dernière modification du fichier"),
+        ("sys.opened", "Ouverture", date(opened), "Date de la dernière ouverture : la plus récente des deux : celle que l'app garde dans sa base, et sur macOS celle du système (kMDItemLastUsedDate)"),
+    ]
+    .into_iter()
+    .map(|(id, label, value, description)| {
+        // the name and the extension are typed to rename the item (a folder has no extension)
+        let editable = id == "sys.name" || (id == "sys.extension" && !path.is_dir());
+        let mut p = Property::new(id, label, if editable { Kind::Text } else { Kind::Readonly });
+        p.group = SYSTEM_GROUP.to_owned();
+        // what is being typed stays in its field until Enter
+        p.value = match typed {
+            Some((at, row, text)) if at == path && row == id => text.clone(),
+            _ => value,
+        };
+        p.description = description.to_owned();
+        p
+    })
+    .collect()
+}
+
+/// The name of an item as the group *Système* shows it: a folder's whole name and no extension; a file's name
+/// without its extension, and the extension
+fn name_parts(path: &std::path::Path) -> (String, String) {
+    if path.is_dir() {
+        return (path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), String::new());
+    }
+    let stem = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let extension = path.extension().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
+    (stem, extension)
+}
+
+/// The file name made of a name and an extension (an empty extension: none)
+fn joined_name(stem: &str, extension: &str) -> String {
+    let extension = extension.trim().trim_start_matches('.');
+    if extension.is_empty() { stem.trim().to_owned() } else { format!("{}.{extension}", stem.trim()) }
+}
+
+/// The date of last use that the system keeps for a file (macOS: `kMDItemLastUsedDate` of Spotlight), read once per
+/// path and kept: `mdls` takes a few milliseconds
+#[cfg(target_os = "macos")]
+fn system_last_used(path: &std::path::Path) -> Option<std::time::SystemTime> {
+    use std::collections::HashMap;
+    thread_local! {
+        static SEEN: std::cell::RefCell<HashMap<std::path::PathBuf, Option<std::time::SystemTime>>> = Default::default();
+    }
+    if let Some(known) = SEEN.with(|s| s.borrow().get(path).copied()) {
+        return known;
+    }
+    let read = || {
+        let out = std::process::Command::new("mdls").args(["-raw", "-name", "kMDItemLastUsedDate"]).arg(path).output().ok()?;
+        let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        let time = chrono::DateTime::parse_from_str(&text, "%Y-%m-%d %H:%M:%S %z").ok()?;
+        Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(time.timestamp()).ok()?))
+    };
+    let found = read();
+    SEEN.with(|s| s.borrow_mut().insert(path.to_path_buf(), found));
+    found
+}
+
+#[cfg(not(target_os = "macos"))]
+fn system_last_used(_path: &std::path::Path) -> Option<std::time::SystemTime> {
+    None
+}
+
+/// Whether a row is listed for the choice `shown`
+fn listed(p: &Property, shown: Shown) -> bool {
+    use finder_notes::property_set::Origin;
+    if is_system(p) {
+        // what the system knows of the file is listed with all the properties and with those that have a value
+        return shown != Shown::File;
+    }
+    match shown {
+        Shown::All => true,
+        Shown::File => p.origin == Origin::File,
+        Shown::Filled => p.origin != Origin::None && (p.origin != Origin::Formula || !p.value.trim().is_empty()) || !p.selected.is_empty(),
+    }
 }
 
 #[derive(Default)]
@@ -504,7 +672,7 @@ fn target(app: &FinderApp) -> (PathBuf, bool) {
 }
 
 /// The row of the property set for a property: its editor, its value, and what the item has without a value of its own
-fn property_of(app: &FinderApp, def: &MetaDef, resolved: &Resolved, stored: Option<&str>, path: &std::path::Path) -> Property {
+fn property_of(app: &FinderApp, def: &MetaDef, resolved: &Resolved, stored: Option<&str>, from_file: bool, path: &std::path::Path) -> Property {
     let kind = match def.ty {
         MetaType::Text if def.config.color => Kind::Color { alpha: false },
         MetaType::Number if def.config.number_format == NumberFormat::Rating => Kind::Rating { max: def.config.max_stars() },
@@ -540,6 +708,16 @@ fn property_of(app: &FinderApp, def: &MetaDef, resolved: &Resolved, stored: Opti
         (_, Some(v)) => p.value = editable(def, v),
         _ => {}
     }
+    // where the value comes from: the front matter of a note (source `fm`), else the base
+    use finder_notes::property_set::Origin;
+    p.origin = match (def.ty, stored, resolved) {
+        (MetaType::Formula, _, _) => Origin::Formula,
+        (_, Some(_), _) if from_file => Origin::File,
+        (_, Some(_), _) => Origin::Base,
+        (_, None, Resolved::Inherited { .. }) => Origin::Inherited,
+        (_, None, Resolved::Summary(_)) => Origin::Summary,
+        _ => Origin::None,
+    };
     if stored.is_none() && def.ty != MetaType::Formula {
         p.note = match resolved {
             Resolved::Inherited { from, .. } => {
@@ -572,23 +750,29 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
             return;
         }
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string_lossy().into_owned());
+        // the icon of the file (the one of the system, else a folder or a page), then its name
+        let side = 18.0;
+        match finder_widgets::icons::entry_icon_uri(ui.ctx(), &path, path.is_dir(), side) {
+            Some(uri) => {
+                ui.add(egui::Image::new(uri).fit_to_exact_size(egui::vec2(side, side)));
+            }
+            None => {
+                let glyph = if path.is_dir() { finder_widgets::icons::Glyph::Folder } else { finder_widgets::icons::Glyph::Document };
+                ui.add(glyph.image(ui.visuals().text_color(), side));
+            }
+        }
         ui.label(RichText::new(name).strong());
         if !selected {
             // the item the properties are of when nothing is selected: the file in the viewer, else the folder
             ui.weak(if path.is_dir() { "(dossier affiché)" } else if path.extension().is_some_and(|x| x == "md") { "(note ouverte)" } else { "(fichier ouvert)" });
         }
     });
-    ui.horizontal(|ui| {
-        if ui.button("Gérer les propriétés…").clicked() {
+    // the management of the properties and the rules of indexation are in the settings (Réglages › Propriétés)
+    if defs.is_empty() {
+        ui.weak("Aucune propriété dans la base.");
+        if ui.button("Créer une propriété…").clicked() {
             app.meta.manager = Some(Manager::default());
         }
-        if ui.button("Règles d'indexation…").clicked() {
-            app.meta.rules = Some(RulesUi::new(app.folder().to_string_lossy().into_owned()));
-        }
-    });
-    ui.separator();
-    if defs.is_empty() {
-        ui.weak("Aucune propriété : crée-en une avec « Gérer les propriétés… ».");
         return;
     }
     if app.meta.path.as_ref() != Some(&path) {
@@ -598,10 +782,62 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
         rows_of_many(app, &defs, &paths)
     } else {
         let values = app.tags.as_ref().map(|s| s.meta_values_of(&path)).unwrap_or_default();
+        let from_file = app.tags.as_ref().map(|s| s.meta_from_file(&path)).unwrap_or_default();
         let resolved: Vec<Rc<Resolved>> = defs.iter().map(|d| if d.ty == MetaType::Formula { Rc::new(Resolved::None) } else { app.meta_resolved(d, &path) }).collect();
-        defs.iter().zip(&resolved).map(|(def, resolved)| property_of(app, def, resolved, values.get(&def.id).map(String::as_str), &path)).collect()
+        let mut rows = system_rows(app, &path, app.meta.rename.as_ref());
+        rows.extend(defs.iter().zip(&resolved).map(|(def, resolved)| property_of(app, def, resolved, values.get(&def.id).map(String::as_str), from_file.contains(&def.id), &path)));
+        rows
     };
+    // the second line: the filter, and at its end two menus of icons, the order (by group or by name) and the
+    // properties listed (all, those that have a value, those of the markdown); the count is in the hint of the filter
+    let total = rows.len();
+    let listed_count = rows.iter().filter(|p| listed(p, app.meta.shown)).count();
+    ui.horizontal(|ui| {
+        use crate::glyphs;
+        let menus = 2.0 * 34.0 + ui.spacing().item_spacing.x * 2.0;
+        let hint = if app.meta.shown == Shown::All { format!("Filtrer ({total})") } else { format!("Filtrer ({listed_count} sur {total})") };
+        ui.add(egui::TextEdit::singleline(&mut app.meta.set.filter).hint_text(hint).desired_width((ui.available_width() - menus).max(60.0)));
+        let grouped = app.meta.set.grouped;
+        let order = glyphs::segmented(ui, "properties-order", 14.0, &[glyphs::cell(if grouped { glyphs::TREE } else { glyphs::by_name("sort") }, false, "Ordre : par groupe ou de A à Z")]);
+        egui::Popup::menu(&order.responses[0]).style(finder_style::style::menu_style()).show(|ui| {
+            for (by_group, label, icon) in [(true, "Par groupe", glyphs::TREE), (false, "De A à Z", glyphs::by_name("sort"))] {
+                let tint = ui.visuals().text_color();
+                if ui.add(egui::Button::image_and_text(glyphs::image(icon, 14.0, tint), label).selected(grouped == by_group)).clicked() {
+                    app.meta.set.grouped = by_group;
+                    ui.close();
+                }
+            }
+        });
+        let icon_of = |shown: Shown| match shown {
+            Shown::All => "list",
+            Shown::Filled => "check",
+            Shown::File => "markdown",
+        };
+        let show = glyphs::segmented(ui, "properties-shown", 14.0, &[glyphs::cell(glyphs::by_name(icon_of(app.meta.shown)), app.meta.shown != Shown::All, "Propriétés affichées : toutes, renseignées ou celles du markdown")]);
+        egui::Popup::menu(&show.responses[0]).style(finder_style::style::menu_style()).show(|ui| {
+            for (choice, label) in [(Shown::All, "Toutes"), (Shown::Filled, "Renseignées"), (Shown::File, "Du markdown")] {
+                let count = rows.iter().filter(|p| listed(p, choice)).count();
+                let tint = ui.visuals().text_color();
+                let item = egui::Button::image_and_text(glyphs::image(glyphs::by_name(icon_of(choice)), 14.0, tint), label).selected(app.meta.shown == choice).shortcut_text(count.to_string());
+                if ui.add(item).clicked() {
+                    app.meta.shown = choice;
+                    ui.close();
+                }
+            }
+        });
+    });
+    let shown = app.meta.shown;
+    let rows: Vec<Property> = rows.into_iter().filter(|p| listed(p, shown)).collect();
+    if rows.is_empty() && total > 0 {
+        ui.weak(match shown {
+            Shown::File => "Aucune propriété écrite dans le markdown de ce fichier.",
+            _ => "Aucune propriété renseignée.",
+        });
+        return;
+    }
     let mut options = PropertySetOptions::new(egui::Id::unique("meta-set"));
+    // the order and the filter are on the line above
+    options.toolbar = false;
     // the state of the editors is the one of these items: another selection starts afresh
     options.key = if many { format!("{} éléments: {}", paths.len(), paths.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("|")) } else { path.to_string_lossy().into_owned() };
     options.default_group = "Divers".into();
@@ -611,7 +847,45 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
     options.clear_tip = "Effacer la valeur".into();
     options.add_hint = "Ajouter une option".into();
     options.empty_text = "Aucune propriété".into();
-    let changes = finder_notes::property_set::property_set(ui, &mut app.meta.set, &rows, &options);
+    let mut changes = finder_notes::property_set::property_set(ui, &mut app.meta.set, &rows, &options);
+    // the name and the extension: what is typed is kept, Enter renames, Escape or leaving the field drops it
+    changes.retain(|change| match change {
+        Change::Set { id, value } if id.starts_with("sys.") => {
+            app.meta.rename = Some((path.clone(), id.clone(), value.clone()));
+            false
+        }
+        Change::Clear { id } if id.starts_with("sys.") => {
+            app.meta.rename = Some((path.clone(), id.clone(), String::new()));
+            false
+        }
+        _ => true,
+    });
+    // a value typed in another row: the name being typed is left
+    if !changes.is_empty() {
+        app.meta.rename = None;
+    }
+    if let Some((at, row, text)) = app.meta.rename.clone() {
+        let (enter, escape) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
+        if at != path || escape {
+            app.meta.rename = None;
+        } else if enter {
+            app.meta.rename = None;
+            let (stem, extension) = name_parts(&at);
+            let name = if row == "sys.name" {
+                if at.is_dir() { text.trim().to_owned() } else { joined_name(&text, &extension) }
+            } else {
+                joined_name(&stem, &text)
+            };
+            if row == "sys.name" && text.trim().is_empty() {
+                // an empty name would leave the extension alone, a hidden file
+                app.notice = Some("Nom invalide".into());
+            } else {
+                app.rename_to(&at, &name);
+            }
+        } else if !ui.ctx().text_edit_focused() {
+            app.meta.rename = None;
+        }
+    }
     let mut acts: Vec<Act> = vec![];
     for change in changes {
         let def_of = |id: &str| id.parse::<i64>().ok().and_then(|id| defs.iter().find(|d| d.id == id));
@@ -692,7 +966,7 @@ fn rows_of_many(app: &FinderApp, defs: &[MetaDef], paths: &[PathBuf]) -> Vec<Pro
         .map(|def| {
             if def.ty == MetaType::Formula {
                 let texts: Vec<Rc<String>> = paths.iter().map(|p| app.meta_formula(def, p)).collect();
-                let mut p = property_of(app, def, &Resolved::None, None, &paths[0]);
+                let mut p = property_of(app, def, &Resolved::None, None, false, &paths[0]);
                 if texts.windows(2).any(|w| w[0] != w[1]) {
                     p.value = String::new();
                     p.note = "mixte".into();
@@ -701,9 +975,9 @@ fn rows_of_many(app: &FinderApp, defs: &[MetaDef], paths: &[PathBuf]) -> Vec<Pro
             }
             let own: Vec<Option<&str>> = values.iter().map(|m| m.get(&def.id).map(String::as_str)).collect();
             if own.windows(2).all(|w| w[0] == w[1]) {
-                return property_of(app, def, &Resolved::None, own[0], &paths[0]);
+                return property_of(app, def, &Resolved::None, own[0], false, &paths[0]);
             }
-            let mut p = property_of(app, def, &Resolved::None, None, &paths[0]);
+            let mut p = property_of(app, def, &Resolved::None, None, false, &paths[0]);
             let mut distinct: Vec<Option<&str>> = own.clone();
             distinct.sort();
             distinct.dedup();
@@ -719,7 +993,18 @@ fn rows_of_many(app: &FinderApp, defs: &[MetaDef], paths: &[PathBuf]) -> Vec<Pro
 
 /// The window that manages the definitions
 pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
-    let Some(mut manager) = app.meta.manager.take() else { return };
+    manager_ui(app, Host::Modal(ctx));
+}
+
+/// The page *Propriétés* of the settings window: the list of the properties and the panel of the one chosen
+pub fn manager_page(app: &mut FinderApp, ui: &mut egui::Ui) {
+    manager_ui(app, Host::Page(ui));
+}
+
+fn manager_ui(app: &mut FinderApp, mut host: Host) {
+    let page = host.is_page();
+    let ctx = host.ctx();
+    let Some(mut manager) = (if page { Some(app.meta.manager_page.take().unwrap_or_default()) } else { app.meta.manager.take() }) else { return };
     let Some(store) = app.tags.as_mut() else { return };
     let defs = store.meta_defs();
     // the draft follows the property chosen; a deleted one is forgotten
@@ -751,11 +1036,11 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
     options.width = 780.0;
     options.height = 430.0;
     options.adding = adding;
-    options.frame = Some(crate::glyphs::popup_frame(ctx));
+    options.frame = Some(crate::glyphs::popup_frame(&ctx));
     // the state of the list is taken out while the panel borrows the rest of the manager
     let mut win = std::mem::take(&mut manager.win);
-    let events = crate::glyphs::with_modal_style(ctx, || settings_window(
-        ctx,
+    let events = show_settings(
+        &mut host,
         &mut win,
         &options,
         &items,
@@ -1084,7 +1369,7 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
             crate::glyphs::modal_visuals(ui);
             ui.weak(crate::model::count(items.len(), "propriété", "propriétés"));
         },
-    ));
+    );
     manager.win = win;
     for event in events {
         match event {
@@ -1137,7 +1422,9 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
             }
         }
     }
-    if !close && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if page {
+        app.meta.manager_page = Some(manager);
+    } else if !close && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         app.meta.manager = Some(manager);
     }
 }
@@ -1288,8 +1575,19 @@ fn rule_check(ui: &mut egui::Ui, pattern: &str, names: &[String]) {
 
 /// The window of the rules of the indexation: a folder, and the pattern its sub-folders are read with
 pub fn rules_modal(app: &mut FinderApp, ctx: &egui::Context) {
-    let Some(mut ui_state) = app.meta.rules.take() else { return };
+    rules_ui(app, Host::Modal(ctx));
+}
+
+/// The page *Règles d'indexation* of the settings window
+pub fn rules_page(app: &mut FinderApp, ui: &mut egui::Ui) {
+    rules_ui(app, Host::Page(ui));
+}
+
+fn rules_ui(app: &mut FinderApp, mut host: Host) {
+    let page = host.is_page();
+    let ctx = host.ctx();
     let folder = app.folder().to_string_lossy().into_owned();
+    let Some(mut ui_state) = (if page { Some(app.meta.rules_page.take().unwrap_or_else(|| RulesUi::new(folder.clone()))) } else { app.meta.rules.take() }) else { return };
     let Some(store) = app.tags.as_mut() else { return };
     let rules = store.meta_rules();
     let names: Vec<String> = store.meta_defs().iter().map(|d| d.name.to_lowercase()).collect();
@@ -1327,10 +1625,10 @@ pub fn rules_modal(app: &mut FinderApp, ctx: &egui::Context) {
     options.height = 430.0;
     options.reorderable = false;
     options.adding = adding;
-    options.frame = Some(crate::glyphs::popup_frame(ctx));
+    options.frame = Some(crate::glyphs::popup_frame(&ctx));
     let mut win = std::mem::take(&mut ui_state.win);
-    let events = crate::glyphs::with_modal_style(ctx, || settings_window(
-        ctx,
+    let events = show_settings(
+        &mut host,
         &mut win,
         &options,
         &items,
@@ -1422,7 +1720,7 @@ pub fn rules_modal(app: &mut FinderApp, ctx: &egui::Context) {
                 apply = true;
             }
         },
-    ));
+    );
     ui_state.win = win;
     for event in events {
         match event {
@@ -1459,7 +1757,24 @@ pub fn rules_modal(app: &mut FinderApp, ctx: &egui::Context) {
     if apply {
         app.apply_meta_rules_notice();
     }
-    if !close {
+    if page {
+        app.meta.rules_page = Some(ui_state);
+    } else if !close {
         app.meta.rules = Some(ui_state);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_and_an_extension_make_the_file_name() {
+        assert_eq!(joined_name("rapport", "pdf"), "rapport.pdf");
+        assert_eq!(joined_name(" rapport ", ".md"), "rapport.md");
+        assert_eq!(joined_name("rapport", ""), "rapport");
+        let dir = std::env::temp_dir();
+        assert_eq!(name_parts(&dir).1, "");
+        assert_eq!(name_parts(std::path::Path::new("/nulle/part/archive.tar.gz")), ("archive.tar".to_owned(), "gz".to_owned()));
     }
 }
