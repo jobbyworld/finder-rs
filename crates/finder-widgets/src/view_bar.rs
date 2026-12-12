@@ -693,6 +693,14 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
     popup(ui, id, popup_id, state, opts, choices);
 }
 
+/// The widths of the menus of the bar: the one of their rows of rules (the toggle, the pin, the column, the operator,
+/// the value and the cross for a filter), fixed so that a wrapped explanation or the button that adds a rule, which
+/// take the width they are given, do not widen the menu; *Lignes* is the width of a list of choices
+const MENU_FILTER_WIDTH: f32 = 470.0;
+const MENU_COLOR_WIDTH: f32 = 420.0;
+const MENU_SORT_WIDTH: f32 = 340.0;
+const MENU_LINES_WIDTH: f32 = crate::menu_list::LIST_WIDTH + 20.0;
+
 /// The menu of the bar that is open: a menu of egui, so the lists that open inside it keep it open
 fn popup(ui: &mut egui::Ui, id: Id, popup_id: Id, state: &mut ColumnsState, opts: HeaderOptions, choices: &mut dyn FnMut(&str) -> Vec<String>) {
     let Some((menu, at)) = state.bar_popup else { return };
@@ -932,6 +940,7 @@ fn color_swatch(ui: &mut egui::Ui, current: &mut Color32) {
 }
 
 fn lines_menu(ui: &mut egui::Ui, state: &mut ColumnsState, opts: HeaderOptions) {
+    ui.set_width(MENU_LINES_WIDTH);
     ui.label(RichText::new("Grouper par").strong());
     ui.selectable_value(&mut state.group, String::new(), "Aucun groupe");
     // the groups of the view (the files), then the meta properties of choices under their groups
@@ -972,7 +981,7 @@ fn group_title(state: &ColumnsState, opts: HeaderOptions) -> String {
 }
 
 fn filter_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, choices: &mut dyn FnMut(&str) -> Vec<String>) {
-    ui.set_min_width(520.0);
+    ui.set_width(MENU_FILTER_WIDTH);
     let cols = columns(state);
     let tip = "Les filtres ne gardent que les lignes qui y répondent. Un filtre épinglé reste au-dessus du tableau : un clic sur son interrupteur l’active ou le désactive";
     section_title(ui, "Filtres", tip, state.quick.is_empty().then_some("Aucun filtre"));
@@ -1011,7 +1020,7 @@ fn filter_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, choices: &mu
 }
 
 fn sort_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState) {
-    ui.set_min_width(360.0);
+    ui.set_width(MENU_SORT_WIDTH);
     let cols = columns(state);
     if state.sort_key.is_empty() {
         state.sort_key = "name".to_owned();
@@ -1055,7 +1064,7 @@ fn sort_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState) {
 }
 
 fn color_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, choices: &mut dyn FnMut(&str) -> Vec<String>) {
-    ui.set_min_width(500.0);
+    ui.set_width(MENU_COLOR_WIDTH);
     let cols = columns(state);
     let tip = "Une règle colore les lignes qui répondent à sa condition ; la première qui répond donne sa couleur";
     section_title(ui, "Couleurs", tip, state.colors.is_empty().then_some("Aucune règle"));
