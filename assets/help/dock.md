@@ -31,6 +31,6 @@ La disposition est gardée entre deux lancements (les onglets de dossiers autres
 
 ## Montrer et masquer
 
-- **Volets** (⌘J) montre ou masque le panneau de droite et les volets du dock autres que les dossiers ;
-- **Terminal** (⌘T) montre ou masque les terminaux et la base SQL ;
-- le menu du clic droit sur **Volets** coche les terminaux et la base SQL, et les sections du panneau de droite.
+- **Volets** (⌘J) montre ou masque le panneau de droite, pas les onglets du dock ;
+- le menu du bouton du **thème** a un œil par onglet du dock (terminaux, base SQL, Activités, Récents, Index, Recherche, Aide) : un clic l’affiche ou le retire ; la croix d’un onglet le retire aussi ;
+- l’action *Terminal* (⌘T) affiche ou retire l’onglet du shell.

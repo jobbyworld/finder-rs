@@ -39,7 +39,7 @@ Les propriétés sont aussi des colonnes de la [liste](help:vues-de-fichiers#la-
 
 ## Onglets du dock : Récents, Recherche, Index, Activités
 
-Ces quatre volets s’ouvrent en **onglets du dock**, à droite du dossier, par les actions *Afficher les récents*, *Afficher la recherche*, *Afficher l’index* et *Afficher les activités* (palette ⌘P), ou par le clic droit sur **Volets**. Leur croix les ferme ; l’action les rouvre. Comme tout onglet, on peut les glisser ailleurs dans le dock.
+Ces quatre volets s’ouvrent en **onglets du dock**, à droite du dossier, par les actions *Afficher les récents*, *Afficher la recherche*, *Afficher l’index* et *Afficher les activités* (palette ⌘P), ou par leur œil dans le menu du bouton du thème. Leur croix les ferme ; l’action les rouvre. Comme tout onglet, on peut les glisser ailleurs dans le dock.
 
 ### Récents
 

@@ -46,19 +46,18 @@ impl FinderApp {
 
     #[cfg(feature = "terminal")]
     pub fn toggle_terminal(&mut self) {
-        self.show_terminal = !self.show_terminal;
+        if let Some(tree) = self.dock.as_mut() {
+            dock::toggle(tree, Pane::Shell);
+        }
     }
 
     pub fn toggle_dock(&mut self) {
         self.show_dock = !self.show_dock;
     }
 
-    pub fn dock_shown(&self) -> bool {
-        self.show_dock
-    }
-
     pub fn terminals_shown(&self) -> bool {
-        cfg!(feature = "terminal") && self.show_terminal
+        // a terminal has its tab in the dock
+        cfg!(feature = "terminal") && self.dock.as_ref().is_some_and(|tree| dock::has(tree, Pane::Shell) || dock::has(tree, Pane::Python))
     }
 
     /// A terminal pane of the dock

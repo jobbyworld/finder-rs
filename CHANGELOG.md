@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Accessibility and captures (UX audit, continuous part).**
+  - *The tabs of the dock in the menu of the theme:* the toolbar has no terminal button any more; the menu of the theme button lists the tabs of the dock (Shell, Python, Base SQL, Activités, Récents, Index, Recherche, Aide) with an eye each, open for a tab shown, closed for one taken away: a click shows or hides it, the menu stays open. *Volets* (⌘J) shows or hides the right panel only, and its menu no longer lists the tabs; ⌘T shows or hides the tab of the shell. A tab is hidden by taking it away, so a layout saved with hidden tabs comes back whole.
   - *Names for a screen reader:* the buttons that show only an icon, the cells of the segmented controls (with their state), the tabs of the dock (title, the one shown) and their crosses, the window buttons, the pins and titles of the sections, the chips of the filters and their switches, the check boxes of the tags are named (`finder_widgets::a11y`: `tip`, `name`, `toggle`); their tooltip is that name.
   - *Focus visible from the keyboard:* the control reached with Tab gets a ring of the accent around it; a click does not leave one (`finder_style::style::focus_ring`).
   - *`cargo xtask shots`:* the captures listed in `xtask/shots.txt`, each in a fresh home, saved in `target/shots`; `--compare DIR` lists those that changed. `FINDER_ACTION=label` runs an action at the start (or `palette`), so that a capture shows a pane or a dialog.

@@ -648,18 +648,11 @@ pub fn show(app: &mut FinderApp, tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
         ui.painter().set(slot, egui::Shape::rect_filled(dock_rect, 0.0, rest_tint(ui.visuals())));
         return;
     }
-    // the dock toggle hides the panes (not the folder), the terminal toggle the two terminals
-    let (shown, terminals) = (app.dock_shown(), app.terminals_shown());
-    let want: Vec<(TileId, bool)> = tree.tiles.iter().filter_map(|(id, t)| match t {
-        Tile::Pane(Pane::Central(_)) => None,
-        Tile::Pane(Pane::Shell | Pane::Python | Pane::Sql) => Some((*id, terminals)),
-        Tile::Pane(_) => Some((*id, shown)),
-        _ => None,
-    }).collect();
-    for (id, visible) in want {
-        if tree.tiles.is_visible(id) != visible {
-            tree.tiles.set_visible(id, visible);
-        }
+    // every tab is shown: a tab is hidden by taking it away (the menu of the theme), not by a toggle (a layout
+    // saved when the toggles hid them comes back whole)
+    let hidden: Vec<TileId> = tree.tiles.iter().filter_map(|(id, _)| (!tree.tiles.is_visible(*id)).then_some(*id)).collect();
+    for id in hidden {
+        tree.tiles.set_visible(id, true);
     }
     // a folder alone in its tabs has no title; the other panes alone keep theirs
     let hidden_bars: std::collections::HashSet<TileId> = if always_show_tabs() { Default::default() } else { tree.tiles.iter().filter_map(|(id, t)| match t {
@@ -703,23 +696,30 @@ pub fn show(app: &mut FinderApp, tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
 }
 
 /// The menu of the panes: a check box for each, to show it or close it, and the first layout
+/// The tabs of the dock that are shown or hidden one by one (the menu of the theme, an eye for each), in the order
+/// of their tabs: the terminals, the base, the tools, the help
+pub fn tabs() -> Vec<Pane> {
+    TERMINALS.into_iter().chain([Pane::Sql]).chain(TOOLS).chain([Pane::Help]).collect()
+}
+
+/// Whether the tab of a pane is in the dock
+pub fn has(tree: &Tree<Pane>, pane: Pane) -> bool {
+    tree.tiles.find_pane(&pane).is_some()
+}
+
+/// Shows the tab of a pane (at its place) or takes it away
+pub fn toggle(tree: &mut Tree<Pane>, pane: Pane) {
+    match tree.tiles.find_pane(&pane) {
+        Some(id) => {
+            tree.remove_recursively(id);
+        }
+        None => add(tree, pane),
+    }
+}
+
 pub fn menu(tree: &mut Tree<Pane>, side: &mut crate::sidepanel::SidePanel, ui: &mut egui::Ui) {
     ui.label(RichText::new("Panneau de droite").small().weak());
     side.menu(ui);
-    ui.separator();
-    ui.label(RichText::new("Onglets du dock").small().weak());
-    for pane in TOOLS.into_iter().chain(TERMINALS).chain([Pane::Sql]) {
-        let found = tree.tiles.find_pane(&pane);
-        let mut on = found.is_some();
-        if ui.checkbox(&mut on, pane.title()).changed() {
-            match found {
-                Some(id) => {
-                    tree.remove_recursively(id);
-                }
-                None => add(tree, pane),
-            }
-        }
-    }
     ui.separator();
     if ui.button("Réinitialiser la disposition").clicked() {
         *tree = default_tree();
