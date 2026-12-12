@@ -196,6 +196,11 @@ pub static ACTIONS: &[Action] = &[
     Action { label: "Thème sombre", icon: "moon", shortcut: cmd(Key::Num8), enabled: always, run: |app, ctx| { app.theme = ThemeChoice::Dark; app.apply_theme(ctx) } },
     Action { label: "Thème du système", icon: "theme-system", shortcut: cmd(Key::Num9), enabled: always, run: |app, ctx| { app.theme = ThemeChoice::System; app.apply_theme(ctx) } },
     // the list or the tree of a folder, not a file in the viewer
+    // the PDF shown: the zone drawn on a page (tool Zone, or Alt-drag), else the page at the top
+    #[cfg(feature = "pdf")]
+    Action { label: "Copier comme inclusion", icon: "link", shortcut: None, enabled: |a| a.pdf_inclusion().is_some(), run: |app, ctx| {
+        if let Some(text) = app.pdf_inclusion() { ctx.copy_text(text); }
+    }},
     Action { label: "Enregistrer comme vue…", icon: "folder-plus", shortcut: None, enabled: |a| a.viewer_path().is_none() && a.view != crate::app::ViewMode::Icons, run: |app, _| app.save_view_as_vues() },
     Action { label: "Barre de vue (filtres, tri, couleurs)", icon: "sliders", shortcut: None, enabled: |_| true, run: |app, _| app.view_bar = !app.view_bar },
     Action { label: "Lignes confortables (32 points, sinon compactes)", icon: "rows", shortcut: None, enabled: always, run: |app, _| {

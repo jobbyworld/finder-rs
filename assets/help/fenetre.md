@@ -5,6 +5,8 @@
 
 ![La fenêtre du Finder et le nom de ses parties](bytes://help/fenetre.svg)
 
+Un clic sur une partie du schéma ouvre sa page de l’aide.
+
 Chaque partie a un seul nom, utilisé dans toute l’aide.
 
 ## Les noms

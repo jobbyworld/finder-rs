@@ -680,6 +680,22 @@ pub enum Fit {
 pub enum Tool {
     Select,
     Hand,
+    /// a rectangle drawn on a page (also Alt-drag with `Select`): the zone of an excerpt
+    Zone,
+}
+
+/// A zone drawn on a page: the page (from 0) and the rectangle in points of the page shown (its rotation applied,
+/// from its top left corner, y down: the `viewrect` of an excerpt), whatever the rotation of the view
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Zone {
+    page: usize,
+    rect: Rect,
+}
+
+/// The point of the page under `pos`, inside the page
+fn clamp_to_page(geo: &Geo, pos: Pos2) -> Pos2 {
+    let p = geo.from_screen(pos);
+    Pos2::new(p.x.clamp(0.0, geo.w), p.y.clamp(0.0, geo.h))
 }
 
 /// A boundary between two characters of the document: the page (from 0) and the place in its text.
@@ -768,6 +784,11 @@ pub struct PdfView {
     busy: bool,
     sel: Option<Selection>,
     copy_request: bool,
+    zone: Option<Zone>,
+    /// the page (from 0) and the point of it where the zone being drawn started
+    zone_from: Option<(usize, Pos2)>,
+    /// a zone was drawn to its end (the button released) at the last frame: `take_drawn_zone` gives it once
+    zone_done: bool,
     search: Option<Arc<Search>>,
     /// a search asked, started at the next frame (it needs the context and the open document)
     pending_search: Option<(String, bool)>,
@@ -815,6 +836,9 @@ impl PdfView {
             busy: false,
             sel: None,
             copy_request: false,
+            zone: None,
+            zone_from: None,
+            zone_done: false,
             search: None,
             pending_search: None,
             hit: 0,
@@ -937,6 +961,7 @@ impl PdfView {
         match self.tool {
             Tool::Select => "select",
             Tool::Hand => "hand",
+            Tool::Zone => "zone",
         }
     }
 
@@ -944,7 +969,8 @@ impl PdfView {
         self.tool = match tool {
             "select" => Tool::Select,
             "hand" => Tool::Hand,
-            other => return Err(format!("tool is \"select\" or \"hand\", not {other:?}")),
+            "zone" => Tool::Zone,
+            other => return Err(format!("tool is \"select\", \"hand\" or \"zone\", not {other:?}")),
         };
         Ok(())
     }
@@ -980,6 +1006,23 @@ impl PdfView {
     /// Removes the selection
     pub fn clear_selection(&mut self) {
         self.sel = None;
+    }
+
+    /// The zone drawn on a page (tool `"zone"`, or Alt-drag): its page, from 1, and left, top, width, height in points
+    /// of the page as it is shown (its own rotation applied, from its top left corner), the `viewrect` of an excerpt
+    pub fn zone(&self) -> Option<(usize, [f32; 4])> {
+        self.zone.map(|z| (z.page + 1, [z.rect.left(), z.rect.top(), z.rect.width(), z.rect.height()]))
+    }
+
+    /// The zone drawn to its end since the last call (the button released on a zone of at least two points), once:
+    /// the moment to copy it, as a screenshot is taken when the rectangle is let go
+    pub fn take_drawn_zone(&mut self) -> Option<(usize, [f32; 4])> {
+        if std::mem::take(&mut self.zone_done) { self.zone() } else { None }
+    }
+
+    /// Draws a zone (page from 1, left, top, width, height in points), or removes it with None
+    pub fn set_zone(&mut self, zone: Option<(usize, [f32; 4])>) {
+        self.zone = zone.filter(|(page, _)| *page >= 1).map(|(page, [l, t, w, h])| Zone { page: page - 1, rect: Rect::from_min_size(Pos2::new(l, t), Vec2::new(w, h)) });
     }
 
     /// Puts the selected text in the clipboard (at the next frame)
@@ -1118,6 +1161,7 @@ pub fn pdf_view(ui: &mut egui::Ui, view: &mut PdfView, options: &PdfViewOptions)
         None => (None, false),
     };
     if resolved.as_ref().map(|d| d.id) != view.doc.as_ref().map(|d| d.id) {
+        let replaced = view.keep_place;
         // a first document keeps the page asked for, another one starts at the first page, unless it
         // replaces the one shown (`replace_doc`): then it opens where that one was
         if view.keep_place {
@@ -1131,6 +1175,11 @@ pub fn pdf_view(ui: &mut egui::Ui, view: &mut PdfView, options: &PdfViewOptions)
         }
         view.offset = Vec2::ZERO;
         view.sel = None;
+        // a file saved again keeps its zone, another document loses it
+        if !replaced {
+            view.zone = None;
+        }
+        view.zone_from = None;
         if let Some(old) = view.search.take() {
             old.cancel.store(true, Ordering::Relaxed);
         }
@@ -1317,6 +1366,9 @@ pub fn pdf_view(ui: &mut egui::Ui, view: &mut PdfView, options: &PdfViewOptions)
     let dark = view.dark;
     let search = view.search.clone();
     let mut out_sel = sel;
+    let mut out_zone = view.zone;
+    let mut zone_from = view.zone_from;
+    let mut zone_done = false;
     let mut out_link: Option<crate::pdf_nav::Target> = None;
     let mut edge = 0.0f32;
 
@@ -1429,11 +1481,23 @@ pub fn pdf_view(ui: &mut egui::Ui, view: &mut PdfView, options: &PdfViewOptions)
                     }
                 }
             }
+            if let Some(zone) = out_zone.filter(|z| z.page == page) {
+                let r = geo.rect_to_screen(zone.rect);
+                let accent = ui.visuals().selection.stroke.color;
+                painter.rect_filled(r, 0.0, ui.visuals().selection.bg_fill.gamma_multiply(0.25));
+                painter.rect_stroke(r, 0.0, Stroke::new(1.5, accent), egui::StrokeKind::Middle);
+                let size = format!("{:.0} × {:.0} pt", zone.rect.width(), zone.rect.height());
+                let font = FontId::proportional(finder_style::scale::text::S);
+                let label = painter.layout_no_wrap(size, font, accent);
+                let at = Pos2::new(r.left(), (r.top() - label.size().y - 2.0).max(geo.rect.top()));
+                painter.rect_filled(Rect::from_min_size(at, label.size()).expand(2.0), 3.0, ui.visuals().extreme_bg_color);
+                painter.galley(at, label, accent);
+            }
             if let (Some(pos), Some(text)) = (response.hover_pos(), doc.cached_text(page)) {
                 if let Some(link) = text.links.iter().find(|l| geo.rect_to_screen(l.rect).contains(pos)) {
                     over_link = true;
                     painter.rect_stroke(geo.rect_to_screen(link.rect), 1.0, Stroke::new(1.0, Color32::from_rgba_unmultiplied(60, 120, 255, 160)), egui::StrokeKind::Outside);
-                    if response.clicked() {
+                    if response.clicked() && tool != Tool::Zone {
                         out_link = Some(link.target.clone());
                     }
                 }
@@ -1442,8 +1506,10 @@ pub fn pdf_view(ui: &mut egui::Ui, view: &mut PdfView, options: &PdfViewOptions)
 
         // the cursor
         if response.hovered() || response.dragged() {
-            if over_link {
+            if over_link && zone_from.is_none() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            } else if tool == Tool::Zone || zone_from.is_some() || (tool == Tool::Select && ui.input(|i| i.modifiers.alt)) {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
             } else if tool == Tool::Hand {
                 // a hand: the open and the closed hand of macOS, the pointing hand elsewhere (on Windows the
                 // "grab" cursors of egui are the four arrows of a move)
@@ -1466,8 +1532,40 @@ pub fn pdf_view(ui: &mut egui::Ui, view: &mut PdfView, options: &PdfViewOptions)
             }
         }
 
+        // the zone: a rectangle drawn on one page, from the page where the drag started (tool Zone, or Alt-drag)
+        let alt = ui.input(|i| i.modifiers.alt);
+        let zoning = zone_from.is_some() || tool == Tool::Zone || (tool == Tool::Select && alt && response.drag_started_by(egui::PointerButton::Primary));
+        if zoning {
+            if let Some(pos) = pointer {
+                if response.drag_started_by(egui::PointerButton::Primary) {
+                    zone_from = page_at(pos).map(|(page, geo)| (page, clamp_to_page(&geo, pos)));
+                    out_sel = None;
+                } else if response.dragged_by(egui::PointerButton::Primary) {
+                    if let Some((page, from)) = zone_from {
+                        if let Some((_, geo)) = geos.iter().find(|(p, _)| *p == page) {
+                            out_zone = Some(Zone { page, rect: Rect::from_two_pos(from, clamp_to_page(geo, pos)) });
+                        }
+                    }
+                    if pos.y < clip.top() + 24.0 {
+                        edge = -(24.0 - (pos.y - clip.top()).max(0.0)) * 0.8;
+                    } else if pos.y > clip.bottom() - 24.0 {
+                        edge = (24.0 - (clip.bottom() - pos.y).max(0.0)) * 0.8;
+                    }
+                } else if response.clicked() && tool == Tool::Zone && out_link.is_none() {
+                    out_zone = None;
+                }
+            }
+            if !response.dragged() && !response.drag_started() {
+                // a zone of less than two points is a click
+                out_zone = out_zone.filter(|z| z.rect.width() >= 2.0 && z.rect.height() >= 2.0);
+                if zone_from.take().is_some() && out_zone.is_some() {
+                    zone_done = true;
+                }
+            }
+        }
+
         // the selection with the mouse
-        if tool == Tool::Select && out_link.is_none() {
+        if tool == Tool::Select && out_link.is_none() && !zoning {
             if let Some(pos) = pointer {
                 if response.drag_started_by(egui::PointerButton::Primary) {
                     if let Some(b) = boundary(pos) {
@@ -1518,6 +1616,9 @@ pub fn pdf_view(ui: &mut egui::Ui, view: &mut PdfView, options: &PdfViewOptions)
         }
     }
     view.sel = out_sel;
+    view.zone = out_zone;
+    view.zone_from = zone_from;
+    view.zone_done |= zone_done;
     if edge != 0.0 {
         view.set_offset = Some(Vec2::new(view.offset.x, (view.offset.y + edge).max(0.0)));
         ctx.request_repaint();
@@ -1530,8 +1631,9 @@ pub fn pdf_view(ui: &mut egui::Ui, view: &mut PdfView, options: &PdfViewOptions)
 
     // Escape removes the selection, Ctrl+C (Cmd+C) copies it
     if hover.is_some() && !typing {
-        if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        if (view.sel.is_some() || view.zone.is_some()) && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             view.sel = None;
+            view.zone = None;
         }
     }
     let copy_event = hover.is_some() && !typing && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy)));
@@ -1632,6 +1734,72 @@ pub fn pdf_thumbnail(ui: &mut egui::Ui, doc: &mut PdfDocument, page: usize, opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The frames of a viewer of the sample PDF, 600 by 800 points; `events` are given to the next frame
+    fn frame(ctx: &egui::Context, view: &mut PdfView, events: Vec<egui::Event>, modifiers: Modifiers) {
+        let mut events = events;
+        events.insert(0, egui::Event::ModifiersChanged(modifiers));
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 800.0))), events, ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| pdf_view(ui, view, &PdfViewOptions::default()));
+        out.textures_delta.clear();
+    }
+
+    /// A drag from `a` to `b`, one frame at each step, as a person does it
+    fn drag(ctx: &egui::Context, view: &mut PdfView, a: Pos2, b: Pos2, modifiers: Modifiers) {
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers };
+        frame(ctx, view, vec![egui::Event::PointerMoved(a), button(a, true)], modifiers);
+        for k in 1..=4 {
+            frame(ctx, view, vec![egui::Event::PointerMoved(a + (b - a) * (k as f32 / 4.0))], modifiers);
+        }
+        frame(ctx, view, vec![button(b, false)], modifiers);
+        frame(ctx, view, vec![], Modifiers::NONE);
+    }
+
+    fn sample_view() -> (egui::Context, PdfView) {
+        let dir = std::env::temp_dir().join(format!("finder-pdf-zone-{}-{:?}", std::process::id(), std::thread::current().id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("one.pdf");
+        std::fs::write(&path, crate::pdf::sample::pdf()).unwrap();
+        let doc = Arc::new(Mutex::new(PdfDocument::open(path.to_string_lossy().into_owned(), None, true)));
+        let mut view = PdfView::new(Some(doc), "width", 1.0, true, 1).unwrap();
+        let ctx = egui::Context::default();
+        for _ in 0..3 {
+            frame(&ctx, &mut view, vec![], Modifiers::NONE);
+        }
+        (ctx, view)
+    }
+
+    #[test]
+    fn a_zone_is_drawn_with_its_tool_or_with_alt_and_escape_removes_it() {
+        let (ctx, mut view) = sample_view();
+        let (a, b) = (Pos2::new(100.0, 100.0), Pos2::new(400.0, 250.0));
+        // the tool of the zone
+        view.set_tool("zone").unwrap();
+        drag(&ctx, &mut view, a, b, Modifiers::NONE);
+        let (page, [l, t, w, h]) = view.zone().expect("a zone");
+        assert_eq!(page, 1);
+        // the page fills the width: the zone keeps the proportions of the drag, in points of the page (612 wide)
+        assert!((w / h - 300.0 / 150.0).abs() < 0.02, "{w} x {h}");
+        assert!(l > 0.0 && t > 0.0 && l + w < 612.0, "{l} {t} {w}");
+        assert!(view.selected_text().is_empty());
+        // given once, when the button is released
+        assert_eq!(view.take_drawn_zone().map(|z| z.0), Some(1));
+        assert_eq!(view.take_drawn_zone(), None);
+        // a click of the tool removes it
+        drag(&ctx, &mut view, a, a, Modifiers::NONE);
+        assert_eq!(view.zone(), None);
+        assert_eq!(view.take_drawn_zone(), None, "a click copies nothing");
+        // Alt-drag with the selection tool
+        view.set_tool("select").unwrap();
+        drag(&ctx, &mut view, a, b, Modifiers::ALT);
+        assert!(view.zone().is_some(), "Alt draws a zone");
+        // Escape over the pages removes it
+        frame(&ctx, &mut view, vec![egui::Event::PointerMoved(a), egui::Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }], Modifiers::NONE);
+        assert_eq!(view.zone(), None);
+        // a drag without Alt selects text, it draws no zone
+        drag(&ctx, &mut view, a, b, Modifiers::NONE);
+        assert_eq!(view.zone(), None);
+    }
 
     #[test]
     fn a_point_goes_to_the_screen_and_back_for_every_rotation() {

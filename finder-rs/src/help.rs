@@ -230,9 +230,11 @@ mod tests {
         }
         // every link `help:` of a page names a page that exists, and a chapter that is one of its headings
         for p in PAGES {
-            for (at, _) in p.text.match_indices("(help:") {
-                let url = &p.text[at + 1..];
-                let url = &url[..url.find(')').expect("a closed link")];
+            // the links of the text, and those of the nodes of a mermaid diagram (`click A href "help:…"`)
+            let links = p.text.match_indices("(help:").map(|(at, _)| (at + 1, ')')).chain(p.text.match_indices("href \"help:").map(|(at, _)| (at + 6, '"')));
+            for (at, end) in links {
+                let url = &p.text[at..];
+                let url = &url[..url.find(end).expect("a closed link")];
                 let (key, chapter) = parse_link(url).expect("a link of the help");
                 let target = if key.is_empty() { p } else { &PAGES[page(key).unwrap_or_else(|| panic!("{}: no page {key}", p.key))] };
                 if let Some(chapter) = chapter {
@@ -240,6 +242,28 @@ mod tests {
                     assert!(found, "{}: no chapter {chapter} in {}", p.key, target.key);
                 }
             }
+        }
+    }
+
+    /// The diagram of the window links each part to its page (a chapter for the sections), and every link leads
+    /// somewhere
+    #[test]
+    fn the_parts_of_the_diagram_lead_to_their_page() {
+        let svg = std::str::from_utf8(WINDOW_DIAGRAM_SVG).unwrap();
+        let mut keys = Vec::new();
+        for (at, _) in svg.match_indices("href=\"") {
+            let url = &svg[at + 6..];
+            let url = &url[..url.find('"').unwrap()];
+            let (key, chapter) = parse_link(url).unwrap_or_else(|| panic!("{url}: a link of the help"));
+            let target = &PAGES[page(key).unwrap_or_else(|| panic!("{url}: no page {key}"))];
+            if let Some(chapter) = chapter {
+                let found = target.text.lines().filter_map(|l| l.strip_prefix('#')).map(|l| slug(l.trim_start_matches('#'))).any(|s| s == chapter);
+                assert!(found, "{url}: no chapter {chapter} in {}", target.key);
+            }
+            keys.push(key);
+        }
+        for key in ["barre-d-outils", "barre-laterale", "vues-de-fichiers", "barre-de-vue", "terminal", "dock", "panneau-de-droite", "barre-du-bas"] {
+            assert!(keys.contains(&key), "the diagram links to {key}");
         }
     }
 
