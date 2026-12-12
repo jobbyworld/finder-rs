@@ -439,7 +439,8 @@ pub fn show(
     if !available.is_finite() || columns.is_empty() {
         return out;
     }
-    let row_height = options.row_height.unwrap_or(ui.spacing().interact_size.y);
+    // the rows hold their line of text whatever the font size: the bands and the selection cover it
+    let row_height = finder_style::grid_style::fit_row(ui, options.row_height.unwrap_or(ui.spacing().interact_size.y));
     let header_height = ui.spacing().interact_size.y + 6.0;
 
     let keys: Vec<String> = columns.iter().map(|c| c.key.clone()).collect();

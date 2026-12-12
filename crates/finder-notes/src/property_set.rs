@@ -416,8 +416,8 @@ pub fn property_set(ui: &mut Ui, state: &mut PropertySetState, props: &[Property
     let pane_height = if described { 64.0 } else { 0.0 };
     let mut body_height = (ui.available_height() - pane_height - if described { 6.0 } else { 0.0 }).max(80.0);
     if o.fit {
-        let rows: f32 = items.iter().map(|i| match i { Item::Header { .. } => o.row_height, Item::Row(p) => row_height(p, o.row_height) }).sum();
-        body_height = rows.max(o.row_height).min(o.max_height);
+        let rows: f32 = items.iter().map(|i| match i { Item::Header { .. } => finder_style::grid_style::fit_row(ui, o.row_height), Item::Row(p) => row_height(p, finder_style::grid_style::fit_row(ui, o.row_height)) }).sum();
+        body_height = rows.max(finder_style::grid_style::fit_row(ui, o.row_height)).min(o.max_height);
     }
     if o.inline {
         ui.scope(|ui| {
@@ -475,7 +475,7 @@ fn toolbar(ui: &mut Ui, state: &mut PropertySetState, o: &PropertySetOptions) {
 }
 
 fn header(ui: &mut Ui, state: &mut PropertySetState, group: &str, count: usize, o: &PropertySetOptions) {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), o.row_height), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), finder_style::grid_style::fit_row(ui, o.row_height)), Sense::click());
     let visuals = ui.visuals().clone();
     let fill = visuals.widgets.noninteractive.weak_bg_fill.gamma_multiply(if response.hovered() { 1.0 } else { 0.7 });
     ui.painter().rect_filled(rect, finder_style::style::fit_radius(ui.visuals(), 0.0), fill);
@@ -492,7 +492,7 @@ fn header(ui: &mut Ui, state: &mut PropertySetState, group: &str, count: usize, 
 
 fn row(ui: &mut Ui, state: &mut PropertySetState, p: &Property, o: &PropertySetOptions, changes: &mut Vec<Change>) {
     let width = ui.available_width();
-    let height = row_height(p, o.row_height);
+    let height = row_height(p, finder_style::grid_style::fit_row(ui, o.row_height));
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), Sense::click());
     let visuals = ui.visuals().clone();
     let selected = state.selected.as_deref() == Some(p.id.as_str());

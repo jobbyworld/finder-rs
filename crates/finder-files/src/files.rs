@@ -21,6 +21,21 @@ use crate::watcher::{entry, expand, lock, Core, Entry};
 pub use finder_style::grid_style::{list_icon_size, list_row_height, name_size, reset_style_tokens, tree_icon_size, update_list_icon_size, update_name_size, update_tree_icon_size};
 pub use finder_widgets::view_input::{dots_width, lock_arrows, paint_dots, read_keys, selection_colors, Keys};
 
+/// The height of a line of the texts of a row: the font of the names or the body font of the other columns,
+/// the taller
+pub fn text_line(ui: &egui::Ui) -> f32 {
+    let name = name_font(ui.style());
+    let body = TextStyle::Body.resolve(ui.style());
+    ui.fonts_mut(|f| f.row_height(&name).max(f.row_height(&body)))
+}
+
+/// The height of a row that holds its texts: `wanted` (the density, the icon) unless the line of text needs more,
+/// with 4 points above and below it
+pub fn fit_row(ui: &egui::Ui, wanted: f32) -> f32 {
+    finder_style::grid_style::row_for_text(wanted, text_line(ui))
+}
+
+
 fn name_font(style: &egui::Style) -> FontId {
     let mut font = TextStyle::Body.resolve(style);
     if let Some(size) = name_size(style.visuals.dark_mode) {
@@ -1324,8 +1339,13 @@ pub fn draw_folder_in(
     let mut menus = Menus::new();
 
     let width = viewport;
+    // a row of the list holds its icon and its texts, whatever the sizes of the icons and of the fonts: the bands
+    // and the selection, drawn on the rows, then cover their content
+    if let Shape::List { row_height, .. } = &mut shape {
+        *row_height = fit_row(ui, *row_height);
+    }
     if let Shape::Icons { icon, tile, per_row, .. } = &mut shape {
-        let line = ui.text_style_height(&TextStyle::Body);
+        let line = text_line(ui);
         let min_w = (*icon + 44.0).max(84.0);
         *per_row = ((width / min_w).floor() as usize).max(1);
         *tile = Vec2Size {
@@ -2119,7 +2139,9 @@ pub fn draw_tree(
     let ctx = ui.ctx().clone();
     // a row of the tree is the interaction height and the gap under it: together, the row of the density
     let gap = ui.spacing().item_spacing.y;
-    ui.spacing_mut().interact_size.y = (finder_style::grid_style::row_height() - gap).max(16.0);
+    // the row also holds its icon and its line of text, whatever their sizes
+    let side = tree_icon_size(ui.visuals().dark_mode);
+    ui.spacing_mut().interact_size.y = (fit_row(ui, finder_style::grid_style::row_height().max(side + 6.0)) - gap).max(16.0);
 
     let id = ui.make_persistent_id(&view.borrow().id);
     {

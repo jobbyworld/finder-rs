@@ -11,9 +11,30 @@ A file manager in pure Rust, built on [egui](https://github.com/emilk/egui): one
   (Vue, Édition, Source), mermaid diagrams.
 - **`.vues` files**: views of the database as a table, a calendar or a kanban, embedded in notes
   ([docs/vues-format.md](docs/vues-format.md)).
-- **PDF viewer** (search, selection, links), image and code viewers, a **terminal** (a shell, and a Python prompt) in the dock.
+- **PDF viewer** (search, selection, links), image and code viewers, a **terminal** (a shell, and a Python prompt) in the
+  *Tiroir du bas*.
 - **Look**: light and dark themes, native glass and blur, style sheets (`assets/style_sheets`), a settings window
   (Cmd+,) with a search over every setting and three dispositions of the window (unified, split, disjoint).
+
+## The parts of the window
+
+![The parts of the window: Barre d'outils, Barre latérale, Vue centrale, Barre de vue, Onglets d'outils, Tiroir du bas, Panneau de droite, Barre du bas](assets/help/fenetre.svg)
+
+Each part has one name, used in the help and in the docs (the names are French, as the interface is):
+
+| Name | What it is |
+|---|---|
+| *Barre d'outils* | the band at the top: navigation, name of the folder, views, search, the button of the *Panneau de droite*, the theme |
+| *Barre latérale* | the column at the left: Favoris, Emplacements, Étiquettes |
+| *Vue centrale* | the folder (tree, list, icons) or the file open in its place, in tabs |
+| *Barre de vue* | the buttons *Lignes*, *Champs*, *Filtre*, *Tri*, *Couleur* above the files of the *Vue centrale* |
+| *Tiroir du bas* | the tabs below the *Vue centrale*: Shell, Python, Base SQL, Aide |
+| *Onglets d'outils* | Récents, Recherche, Index, Activités, opened at the right of the *Vue centrale* |
+| *Dock* | the *Vue centrale*, the *Onglets d'outils* and the *Tiroir du bas* together: its tabs can be dragged and split |
+| *Panneau de droite* | the column at the right, on the selection: Aperçu, Actions, Étiquettes, Propriétés |
+| *Barre du bas* | the band at the bottom: the path, the count |
+
+The page *Les parties de la fenêtre* of the help (F1) says the same; the diagram is `assets/help/fenetre.svg`.
 
 ## Build and run
 
@@ -60,7 +81,7 @@ cargo build --profile dist -p finder-rs --no-default-features --features pdf
 Cmd+Left and Cmd+Right back and forward, Cmd+Up parent, Cmd+Down or Enter open, Backspace parent (or closes the file
 open in the viewer), Cmd+A, Cmd+C / X / V, Cmd+D duplicate, Cmd+Backspace trash, F2 rename, Cmd+Shift+N new folder,
 Cmd+N new window, Cmd+1 / 2 / 3 tree, list, icons, Cmd+7 / 8 / 9 light, dark, system theme, Cmd+Shift+. hidden files,
-Cmd+B sidebar, Cmd+J panes, Cmd+T terminal, Cmd+L type a path, Cmd+, settings (Ctrl on Windows and Linux).
+Cmd+B *Barre latérale*, Cmd+J *Panneau de droite* (*Volets*), Cmd+T Shell tab, Cmd+L type a path, Cmd+, settings (Ctrl on Windows and Linux).
 Every action is also in the palette.
 
 ## Layout of the repository
