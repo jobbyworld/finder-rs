@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use eframe::egui::{self, Color32, Key, Modifiers, RichText};
-use finder_widgets::icons;
 use finder_style::style;
 use finder_files::transfer::Transfer;
 use finder_files::watcher::{default_core, expand, lock, Core, Entry};

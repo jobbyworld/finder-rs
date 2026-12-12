@@ -101,85 +101,95 @@ impl FinderApp {
         views::show(self, ui);
     }
 
+    /// What the preview shows: the one file selected when it is a PDF, a markdown note or a picture; nothing else
+    /// (no selection, several, a folder, the file open in the viewer, another kind of file), and the section of the preview is then hidden
+    pub fn preview_target(&self) -> Option<(PathBuf, PreviewKind)> {
+        if self.selected.len() != 1 {
+            return None;
+        }
+        let one = self.selected.iter().next()?;
+        // a folder, or the file the viewer already shows
+        if one.is_dir() || self.viewer_path() == Some(one.as_path()) {
+            return None;
+        }
+        let ext = one.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let kind = if ext == "pdf" && cfg!(feature = "pdf") {
+            PreviewKind::Pdf
+        } else if ext == "md" || ext == "markdown" {
+            PreviewKind::Markdown
+        } else if model::is_image(one) {
+            PreviewKind::Image
+        } else {
+            return None;
+        };
+        Some((one.clone(), kind))
+    }
+
     #[cfg(feature = "pdf")]
-    /// The pages, title and author of a PDF, and its first page
+    /// The first page of a PDF, as wide as the section
     pub(crate) fn pdf_preview(&mut self, ui: &mut egui::Ui, path: &Path) {
         if self.preview_pdf.as_ref().map(|(p, _)| p.as_path()) != Some(path) {
             let doc = finder_pdf::pdf_view::PdfDocument::open(path.to_string_lossy().into_owned(), None, false);
             self.preview_pdf = Some((path.to_path_buf(), doc));
         }
         if let Some((_, doc)) = self.preview_pdf.as_mut() {
-            let info = doc.info();
-            egui::Grid::new("pdf-infos").num_columns(2).show(ui, |ui| {
-                ui.weak("Pages");
-                ui.label(info.pages.map(|p| p.to_string()).unwrap_or_default());
-                ui.end_row();
-                for (label, value) in [("Titre", &info.title), ("Auteur", &info.author)] {
-                    if let Some(v) = value {
-                        ui.weak(label);
-                        ui.label(v);
-                        ui.end_row();
-                    }
-                }
+            let size = ui.available_width().min(ui.available_height().max(120.0) * 0.75).max(80.0);
+            let options = finder_pdf::pdf_view::ThumbnailOptions { size, label: false, ..Default::default() };
+            ui.vertical_centered(|ui| {
+                let _ = finder_pdf::pdf_view::pdf_thumbnail(ui, doc, 1, &options);
             });
-            ui.add_space(6.0);
-            let options = finder_pdf::pdf_view::ThumbnailOptions { size: (ui.available_width() - 12.0).min(260.0), label: false, ..Default::default() };
-            let _ = finder_pdf::pdf_view::pdf_thumbnail(ui, doc, 1, &options);
         }
     }
 
     #[cfg(not(feature = "pdf"))]
     pub(crate) fn pdf_preview(&mut self, _ui: &mut egui::Ui, _path: &Path) {}
 
+    /// The preview of the file selected (see `preview_target`), in the height of its section (which the person sets
+    /// and the layout keeps): the first page of a PDF, the note drawn, the picture
     pub fn preview(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(6.0);
-        let selection: Vec<&Entry> = self.items.iter().filter(|e| self.selected.contains(&e.path)).collect();
-        match selection.as_slice() {
-            [] => {
-                ui.weak(model::count(self.items.len(), "élément", "éléments"));
-            }
-            [one] => {
-                let e = (*one).clone();
-                if let Some(uri) = icons::icon_uri(ui.ctx(), &e.path.to_string_lossy(), 96.0) {
-                    ui.vertical_centered(|ui| ui.add(egui::Image::new(uri).fit_to_exact_size(egui::vec2(96.0, 96.0))));
-                }
-                ui.label(RichText::new(&e.name).strong());
-                ui.weak(model::kind_of(&e));
-                ui.separator();
-                egui::Grid::new("infos").num_columns(2).show(ui, |ui| {
-                    if !e.is_dir {
-                        ui.weak("Taille");
-                        ui.label(model::human_size(e.size));
-                        ui.end_row();
-                    }
-                    ui.weak("Modifié");
-                    ui.label(model::format_date(e.modified));
-                    ui.end_row();
+        let Some((path, kind)) = self.preview_target() else { return };
+        ui.add_space(4.0);
+        match kind {
+            PreviewKind::Pdf => self.pdf_preview(ui, &path),
+            PreviewKind::Image => {
+                let room = ui.available_size();
+                ui.vertical_centered(|ui| {
+                    ui.add(egui::Image::new(file_uri(&path)).max_size(room).maintain_aspect_ratio(true).corner_radius(6.0));
                 });
-                ui.separator();
-                if e.path.extension().is_some_and(|x| x.eq_ignore_ascii_case("pdf")) && cfg!(feature = "pdf") {
-                    self.pdf_preview(ui, &e.path);
-                } else if model::is_image(&e.path) {
-                    let uri = file_uri(&e.path);
-                    ui.add(egui::Image::new(uri).max_width(ui.available_width()).corner_radius(6.0));
-                } else if model::is_text(&e.path) && e.size < 512 * 1024 {
-                    if self.preview_text.as_ref().map(|(p, _)| p) != Some(&e.path) {
-                        let text = std::fs::read_to_string(&e.path).unwrap_or_default();
-                        let text: String = text.chars().take(6000).collect();
-                        self.preview_text = Some((e.path.clone(), text));
-                    }
-                    if let Some((_, text)) = &self.preview_text {
-                        egui::ScrollArea::vertical().show(ui, |ui| {
-                            ui.add(egui::Label::new(RichText::new(text).monospace().small()).wrap());
-                        });
-                    }
-                }
             }
-            many => {
-                ui.label(RichText::new(format!("{} éléments", many.len())).strong());
-                let total: u64 = many.iter().filter(|e| !e.is_dir).map(|e| e.size).sum();
-                ui.weak(model::human_size(total));
+            PreviewKind::Markdown => {
+                if self.preview_text.as_ref().map(|(p, _)| p) != Some(&path) {
+                    // the body of the note (not its front matter: the properties pane shows it), its first 200 Ko
+                    let text = std::fs::read_to_string(&path).unwrap_or_default();
+                    let body = finder_notes::frontmatter::split(&text).body;
+                    let mut end = body.len().min(200 * 1024);
+                    while !body.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    self.preview_text = Some((path.clone(), body[..end].to_owned()));
+                }
+                if let Some((_, text)) = &self.preview_text {
+                    let options = finder_text::markdown::MarkdownOptions {
+                        id: format!("preview-{}", path.display()),
+                        open_links: false,
+                        max_width: Some(ui.available_width()),
+                        ..Default::default()
+                    };
+                    let text = text.clone();
+                    egui::ScrollArea::vertical().id_salt("preview-note").auto_shrink([false, false]).show(ui, |ui| {
+                        let _ = finder_text::markdown::show(ui, &text, &options);
+                    });
+                }
             }
         }
     }
+
+}
+
+/// The kinds of file the preview shows
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PreviewKind {
+    Pdf,
+    Markdown,
+    Image,
 }

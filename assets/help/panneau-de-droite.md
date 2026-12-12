@@ -18,7 +18,7 @@ Les sections, leur ordre, leur hauteur et la largeur sont gardés entre deux lan
 
 ## Aperçu
 
-L’élément sélectionné : son icône, son nom, son type, sa taille et sa date ; la première page d’un PDF, une image, ou le début d’un fichier texte. Plusieurs éléments : leur nombre et leur taille totale.
+Le fichier sélectionné quand c’est un PDF (sa première page), une note Markdown (rendue, sans ses propriétés) ou une image. Sa hauteur se règle avec la poignée sous la section et reste mémorisée. Sans rien à montrer (aucune sélection, plusieurs éléments, un dossier, un autre type de fichier, le fichier déjà ouvert dans la visionneuse), la section disparaît. Le nom, la taille et les dates sont dans [Propriétés](#propriétés).
 
 ## Actions
 

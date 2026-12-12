@@ -1,7 +1,6 @@
 //! What the views show: sorting, filtering, the history of the folders and the texts of the columns.
 
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
@@ -132,7 +131,7 @@ impl History {
     }
 }
 
-pub use finder_files::files::{count, human_size, kind as kind_of};
+pub use finder_files::files::{count, human_size};
 
 pub fn is_image(path: &Path) -> bool {
     #[cfg(feature = "heic")]
@@ -149,13 +148,6 @@ pub fn is_text(path: &Path) -> bool {
         ext.as_str(),
         "md" | "txt" | "rst" | "log" | "py" | "rs" | "js" | "ts" | "c" | "h" | "cpp" | "java" | "go" | "sh" | "toml" | "json" | "yaml" | "yml" | "css" | "html" | "xml" | "csv" | "ini" | "cfg" | "feature" | "pq"
     )
-}
-
-pub fn format_date(time: Option<SystemTime>) -> String {
-    match time {
-        Some(t) => chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d %H:%M").to_string(),
-        None => String::new(),
-    }
 }
 
 /// The item that gets the selection once `gone` are removed from `items`: the one after the last of them, else the
