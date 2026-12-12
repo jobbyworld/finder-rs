@@ -51,9 +51,74 @@ pub enum Shown {
     Filled,
 }
 
+/// The group of what the system knows of an item, listed first in the pane
+const SYSTEM_GROUP: &str = "Système";
+
+fn is_system(p: &Property) -> bool {
+    p.id.starts_with("sys.")
+}
+
+/// The rows of the group *Système*, read only: the name, the extension, the dates of creation, of modification and
+/// of last opening (the later of the one the app keeps in its base and, on macOS, the one of the system)
+fn system_rows(app: &FinderApp, path: &std::path::Path) -> Vec<Property> {
+    let meta = std::fs::metadata(path).ok();
+    let format = finder_files::files::HUMAN_DATES;
+    let date = |t: Option<std::time::SystemTime>| if t.is_some() { finder_files::files::date(t, format) } else { String::new() };
+    let opened = [app.opened_at(path), system_last_used(path)].into_iter().flatten().max();
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let extension = if path.is_dir() { String::new() } else { path.extension().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default() };
+    [
+        ("sys.name", "Nom", name, ""),
+        ("sys.extension", "Extension", extension, ""),
+        ("sys.created", "Création", date(meta.as_ref().and_then(|m| m.created().ok())), "Date de création du fichier"),
+        ("sys.modified", "Modification", date(meta.as_ref().and_then(|m| m.modified().ok())), "Date de la dernière modification du fichier"),
+        ("sys.opened", "Ouverture", date(opened), "Date de la dernière ouverture : la plus récente des deux : celle que l'app garde dans sa base, et sur macOS celle du système (kMDItemLastUsedDate)"),
+    ]
+    .into_iter()
+    .map(|(id, label, value, description)| {
+        let mut p = Property::new(id, label, Kind::Readonly);
+        p.group = SYSTEM_GROUP.to_owned();
+        p.value = value;
+        p.description = description.to_owned();
+        p
+    })
+    .collect()
+}
+
+/// The date of last use that the system keeps for a file (macOS: `kMDItemLastUsedDate` of Spotlight), read once per
+/// path and kept: `mdls` takes a few milliseconds
+#[cfg(target_os = "macos")]
+fn system_last_used(path: &std::path::Path) -> Option<std::time::SystemTime> {
+    use std::collections::HashMap;
+    thread_local! {
+        static SEEN: std::cell::RefCell<HashMap<std::path::PathBuf, Option<std::time::SystemTime>>> = Default::default();
+    }
+    if let Some(known) = SEEN.with(|s| s.borrow().get(path).copied()) {
+        return known;
+    }
+    let read = || {
+        let out = std::process::Command::new("mdls").args(["-raw", "-name", "kMDItemLastUsedDate"]).arg(path).output().ok()?;
+        let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        let time = chrono::DateTime::parse_from_str(&text, "%Y-%m-%d %H:%M:%S %z").ok()?;
+        Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(time.timestamp()).ok()?))
+    };
+    let found = read();
+    SEEN.with(|s| s.borrow_mut().insert(path.to_path_buf(), found));
+    found
+}
+
+#[cfg(not(target_os = "macos"))]
+fn system_last_used(_path: &std::path::Path) -> Option<std::time::SystemTime> {
+    None
+}
+
 /// Whether a row is listed for the choice `shown`
 fn listed(p: &Property, shown: Shown) -> bool {
     use finder_notes::property_set::Origin;
+    if is_system(p) {
+        // what the system knows of the file is listed with all the properties and with those that have a value
+        return shown != Shown::File;
+    }
     match shown {
         Shown::All => true,
         Shown::File => p.origin == Origin::File,
@@ -613,6 +678,17 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
             return;
         }
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string_lossy().into_owned());
+        // the icon of the file (the one of the system, else a folder or a page), then its name
+        let side = 18.0;
+        match finder_widgets::icons::entry_icon_uri(ui.ctx(), &path, path.is_dir(), side) {
+            Some(uri) => {
+                ui.add(egui::Image::new(uri).fit_to_exact_size(egui::vec2(side, side)));
+            }
+            None => {
+                let glyph = if path.is_dir() { finder_widgets::icons::Glyph::Folder } else { finder_widgets::icons::Glyph::Document };
+                ui.add(glyph.image(ui.visuals().text_color(), side));
+            }
+        }
         ui.label(RichText::new(name).strong());
         if !selected {
             // the item the properties are of when nothing is selected: the file in the viewer, else the folder
@@ -636,7 +712,9 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
         let values = app.tags.as_ref().map(|s| s.meta_values_of(&path)).unwrap_or_default();
         let from_file = app.tags.as_ref().map(|s| s.meta_from_file(&path)).unwrap_or_default();
         let resolved: Vec<Rc<Resolved>> = defs.iter().map(|d| if d.ty == MetaType::Formula { Rc::new(Resolved::None) } else { app.meta_resolved(d, &path) }).collect();
-        defs.iter().zip(&resolved).map(|(def, resolved)| property_of(app, def, resolved, values.get(&def.id).map(String::as_str), from_file.contains(&def.id), &path)).collect()
+        let mut rows = system_rows(app, &path);
+        rows.extend(defs.iter().zip(&resolved).map(|(def, resolved)| property_of(app, def, resolved, values.get(&def.id).map(String::as_str), from_file.contains(&def.id), &path)));
+        rows
     };
     // the second line: the filter, and at its end two menus of icons, the order (by group or by name) and the
     // properties listed (all, those that have a value, those of the markdown); the count is in the hint of the filter
