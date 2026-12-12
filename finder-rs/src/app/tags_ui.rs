@@ -189,7 +189,7 @@ impl FinderApp {
                         }
                     }
                 }
-                ui.weak(format!("{count} élément(s) avec cette étiquette ou ses sous-étiquettes"));
+                ui.weak(format!("{} avec cette étiquette ou ses sous-étiquettes", crate::model::count(count, "élément", "éléments")));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.add(egui::Button::image(glyphs::image(glyphs::CLOSE, 12.0, ui.visuals().text_color())).frame(false).min_size(egui::vec2(28.0, 22.0))).on_hover_text("Revenir au dossier").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         close = true;

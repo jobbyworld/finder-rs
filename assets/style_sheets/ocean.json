@@ -137,7 +137,7 @@
    "pane_rounding": 14,
    "pane_margin": 10,
    "unified_gap": 10,
-   "help_list_width": 170,
+   "help_list_width": 210,
    "help_text_width": 680,
    "danger": "#e5484d",
    "dialog_fill": "#f2f8fff5"
@@ -160,7 +160,7 @@
    "pane_rounding": 14,
    "pane_margin": 10,
    "unified_gap": 10,
-   "help_list_width": 170,
+   "help_list_width": 210,
    "help_text_width": 680,
    "danger": "#e5484d",
    "dialog_fill": "#0b2540f5"

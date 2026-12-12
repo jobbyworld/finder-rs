@@ -450,6 +450,10 @@ pub fn header(
         let icon_room = if cell.icon.is_some() { ICON_SIZE + 4.0 } else { 0.0 };
         let reserved = 26.0 + if filterable { 18.0 } else { 0.0 } + icon_room;
         let text = galley(ui, &cell.title, rect.width() - reserved, color);
+        if text.elided {
+            // a title cut short is read whole under the pointer
+            let _ = body.clone().on_hover_text(&cell.title);
+        }
         // a tinted header is read like a bar of tabs: its titles sit where the titles of the tabs do,
         // under the gap above the tabs
         let middle = if opts.tinted { rect.center().y + TAB_TOP_GAP / 2.0 } else { rect.center().y };
@@ -818,6 +822,11 @@ pub fn hscroll_wheel(ui: &egui::Ui, state: &mut ColumnsState, zones: &Zones, are
         state.scroll -= wheel;
     }
     state.scroll = state.scroll.clamp(0.0, zones.max_scroll());
+}
+
+/// The room a view leaves under its last row when its columns scroll, so that [`hscroll_bar`] covers no row
+pub fn hscroll_room(zones: &Zones) -> f32 {
+    if zones.max_scroll() > 0.0 && zones.room >= 40.0 { 14.0 } else { 0.0 }
 }
 
 /// A thin scroll bar at the bottom of `area`, under the columns that scroll

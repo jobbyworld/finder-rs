@@ -90,24 +90,34 @@ pub fn to_str(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
+/// A size in French: "999 octets", "1,5 Ko", "12 Mo" (powers of 1000, as the Finder of macOS)
 pub fn human_size(size: u64) -> String {
-    let mut size = size as f64;
-    for unit in ["bytes", "KB", "MB", "GB", "TB"] {
-        if size < 1000.0 || unit == "TB" {
-            return if unit == "bytes" {
-                format!("{size:.0} {unit}")
-            } else {
-                format!("{size:.1} {unit}")
-            };
+    if size < 1000 {
+        return count(size as usize, "octet", "octets");
+    }
+    let mut value = size as f64;
+    for unit in ["Ko", "Mo", "Go", "To"] {
+        value /= 1000.0;
+        if value < 1000.0 || unit == "To" {
+            let number = if value < 10.0 { format!("{value:.1}").trim_end_matches(".0").replace('.', ",") } else { format!("{value:.0}") };
+            return format!("{number} {unit}");
         }
-        size /= 1000.0;
     }
     unreachable!()
 }
 
+/// `n` and its noun, in the singular for 0 and 1 as French wants it: "1 dossier", "0 fichier", "3 fichiers"
+pub fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n <= 1 { one } else { many })
+}
+
+/// What is shown where an item has no value (a folder's size, a missing date)
+pub const NO_VALUE: &str = "—";
+
+/// The kind of an item in French, from its extension: "Dossier", "Document PDF", "Fichier SH"...
 pub fn kind(e: &Entry) -> String {
     if e.is_dir {
-        return "Folder".into();
+        return if e.path.extension().is_some_and(|x| x.eq_ignore_ascii_case("app")) { "Application" } else { "Dossier" }.into();
     }
     let ext = e
         .path
@@ -116,28 +126,31 @@ pub fn kind(e: &Entry) -> String {
         .unwrap_or_default();
     let known = match ext.as_str() {
         "" => "Document",
-        "txt" => "Plain text",
-        "md" | "markdown" => "Markdown",
-        "py" => "Python script",
-        "rs" => "Rust source",
+        "txt" | "log" => "Texte brut",
+        "md" | "markdown" => "Note Markdown",
+        "vues" => "Vue de données",
+        "py" => "Script Python",
+        "rs" => "Source Rust",
+        "sh" | "zsh" | "bash" => "Script shell",
         "js" | "ts" => "Script",
+        "c" | "h" | "cpp" | "java" | "go" => "Code source",
         "json" => "JSON",
         "toml" | "yaml" | "yml" | "ini" | "cfg" => "Configuration",
-        "html" | "htm" => "HTML page",
-        "css" => "Style sheet",
-        "pdf" => "PDF document",
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "heic" => "Image",
-        "svg" => "SVG image",
+        "html" | "htm" => "Page HTML",
+        "css" => "Feuille de style",
+        "pdf" => "Document PDF",
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "heic" | "ico" => "Image",
+        "svg" => "Image SVG",
         "mp3" | "wav" | "flac" | "aac" | "m4a" | "ogg" => "Audio",
-        "mp4" | "mov" | "mkv" | "avi" | "webm" => "Video",
+        "mp4" | "mov" | "mkv" | "avi" | "webm" => "Vidéo",
         "zip" | "gz" | "tgz" | "tar" | "7z" | "rar" | "xz" | "bz2" => "Archive",
-        "doc" | "docx" | "odt" | "rtf" | "pages" => "Text document",
-        "xls" | "xlsx" | "ods" | "csv" | "numbers" => "Spreadsheet",
-        "ppt" | "pptx" | "odp" | "key" => "Presentation",
+        "doc" | "docx" | "odt" | "rtf" | "pages" => "Document texte",
+        "xls" | "xlsx" | "ods" | "csv" | "numbers" => "Tableur",
+        "ppt" | "pptx" | "odp" | "key" => "Présentation",
         "app" => "Application",
-        "dmg" | "iso" => "Disk image",
-        "exe" | "msi" => "Program",
-        _ => return format!("{} file", ext.to_uppercase()),
+        "dmg" | "iso" => "Image disque",
+        "exe" | "msi" => "Programme",
+        _ => return format!("Fichier {}", ext.to_uppercase()),
     };
     known.into()
 }
@@ -154,7 +167,7 @@ pub fn date(time: Option<SystemTime>, format: &str) -> String {
                 local.format(format).to_string()
             }
         }
-        None => "--".into(),
+        None => NO_VALUE.into(),
     }
 }
 
@@ -190,6 +203,13 @@ pub fn truncated(ui: &egui::Ui, text: &str, width: f32, color: Option<Color32>) 
         text = text.color(color);
     }
     egui::WidgetText::from(text).into_galley(ui, Some(TextWrapMode::Truncate), width.max(1.0), TextStyle::Body)
+}
+
+/// A text cut short by [`truncated`] is read whole under the pointer
+fn tip_if_cut(ui: &egui::Ui, galley: &egui::Galley, rect: Rect, key: impl std::hash::Hash + std::fmt::Debug, text: &str) {
+    if galley.elided && ui.rect_contains_pointer(rect) {
+        let _ = ui.interact(rect, ui.scope_id().with(("cut", key)), Sense::hover()).on_hover_text(text);
+    }
 }
 
 fn truncated_name(ui: &egui::Ui, text: &str, width: f32, color: Option<Color32>) -> Arc<egui::Galley> {
@@ -1190,17 +1210,19 @@ pub fn paint_list_row(
                 }
                 let galley = truncated_name(ui, &e.name, cell.right() - left - 6.0 - dots - if dots > 0.0 { 8.0 } else { 0.0 }, text_color);
                 let color = text_color.unwrap_or(ui.visuals().text_color());
+                tip_if_cut(ui, &galley, cell, (&e.path, 0), &e.name);
                 ui.painter().galley(pos2(left, cell.center().y - galley.size().y / 2.0), galley, color);
             }
             other => {
                 let text = match other {
                     SortBy::Modified => date(e.modified, date_format),
-                    SortBy::Size if e.is_dir => "--".into(),
+                    SortBy::Size if e.is_dir => NO_VALUE.into(),
                     SortBy::Size => human_size(e.size),
                     _ => kind(e),
                 };
                 let color = text_color.unwrap_or(ui.visuals().weak_text_color());
                 let galley = truncated(ui, &text, width - 16.0, Some(color));
+                tip_if_cut(ui, &galley, cell, (&e.path, other as u8 + 1), &text);
                 let left = if other == SortBy::Size {
                     cell.right() - 8.0 - galley.size().x // numbers are right aligned
                 } else {
@@ -1419,7 +1441,7 @@ pub fn draw_folder_in(
             seen_offset = viewport.min.y;
             let origin = ui.max_rect().min;
             let width = ui.max_rect().width();
-            let height = shape.content_height(n).max(viewport.height());
+            let height = (shape.content_height(n) + columns::hscroll_room(&zones)).max(viewport.height());
             ui.allocate_rect(Rect::from_min_size(origin, vec2(width, height)), Sense::hover());
 
             // the background: a click clears the selection, a drag draws a rubber band
@@ -1841,12 +1863,13 @@ pub fn with_tree_accessory<'a>(
                 Column::Sort(sort) => {
                     let text = match sort {
                         SortBy::Modified => date(entry.modified, date_format),
-                        SortBy::Size if entry.is_dir => "--".into(),
+                        SortBy::Size if entry.is_dir => NO_VALUE.into(),
                         SortBy::Size => human_size(entry.size),
                         _ => kind(entry),
                     };
                     let color = ui.visuals().weak_text_color();
                     let galley = truncated(ui, &text, width - 8.0, Some(color));
+                    tip_if_cut(ui, &galley, visible, (&entry.path, *sort as u8 + 1), &text);
                     let left = if *sort == SortBy::Size { cell.right() - 4.0 - galley.size().x } else { cell.left() + 4.0 };
                     ui.painter().with_clip_rect(visible).galley(pos2(left, cell.center().y - galley.size().y / 2.0), galley, color);
                 }
@@ -2289,6 +2312,9 @@ pub fn draw_tree(
         add_tree_nodes(builder, &nodes, &ctx, show_root, activatable_dirs, hooks, &columns, layout.as_ref(), date_format)
     });
     ui.set_clip_rect(full_clip);
+    if let Some(l) = layout.as_ref().filter(|l| l.finite) {
+        ui.add_space(columns::hscroll_room(&l.zones)); // the last row scrolls above the bar
+    }
     // the separators of the columns, one line over all the rows (not one piece per row)
     if let Some(l) = layout.as_ref().filter(|l| l.finite) {
         let line = finder_style::grid_style::look(ui.visuals()).column_line;
@@ -2516,7 +2542,7 @@ fn grid_rows(nodes: &[Node], parent: Option<&str>, ctx: &egui::Context, columns:
             cells.push(match column {
                 Column::Extra(_) => String::new(),
                 Column::Sort(SortBy::Modified) => date(e.modified, date_format),
-                Column::Sort(SortBy::Size) if e.is_dir => "--".into(),
+                Column::Sort(SortBy::Size) if e.is_dir => NO_VALUE.into(),
                 Column::Sort(SortBy::Size) => human_size(e.size),
                 Column::Sort(_) => kind(e),
             });

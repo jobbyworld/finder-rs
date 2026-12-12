@@ -124,15 +124,16 @@ fn sheet_number(name: &str, dark: bool, default: f32) -> f32 {
 /// The pane: the list of the pages at the left, the page at the right
 pub fn pane(state: &mut HelpState, ui: &mut egui::Ui) {
     let dark = ui.visuals().dark_mode;
-    let list_width = sheet_number("help_list_width", dark, 170.0);
+    let list_width = sheet_number("help_list_width", dark, 210.0);
     let text_width = sheet_number("help_text_width", dark, 680.0);
     let page = state.page.min(PAGES.len() - 1);
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.set_width(list_width);
             for (n, p) in PAGES.iter().enumerate() {
-                let item = egui::Button::selectable(n == page, p.title).wrap_mode(egui::TextWrapMode::Truncate);
-                if ui.add_sized([list_width, 0.0], item).clicked() && n != page {
+                // the title at the left (a grow atom after it), cut short with an ellipsis and read whole under the pointer
+                let item = egui::Button::selectable(n == page, (p.title, egui::Atom::grow())).truncate().min_size(egui::vec2(list_width, 0.0));
+                if ui.add(item).on_hover_text(p.title).clicked() && n != page {
                     state.open(p.key, None);
                 }
             }

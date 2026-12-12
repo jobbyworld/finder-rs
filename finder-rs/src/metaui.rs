@@ -242,7 +242,7 @@ fn cell(ui: &mut egui::Ui, app: &FinderApp, def: &MetaDef, path: &std::path::Pat
     let (rich, hint) = match &*resolved {
         Resolved::Own(_) => (RichText::new(text), None),
         Resolved::Inherited { from, .. } => (RichText::new(text).italics().weak(), Some(format!("Hérité de {from}"))),
-        Resolved::Summary(s) => (RichText::new(format!("≈ {text}")).italics().weak(), Some(format!("Résumé de {} élément(s) dans ce dossier", s.items))),
+        Resolved::Summary(s) => (RichText::new(format!("≈ {text}")).italics().weak(), Some(format!("Résumé de {} dans ce dossier", crate::model::count(s.items, "élément", "éléments")))),
         Resolved::None => return,
     };
     let label = ui.add(egui::Label::new(rich).truncate().selectable(false));
@@ -546,7 +546,7 @@ fn property_of(app: &FinderApp, def: &MetaDef, resolved: &Resolved, stored: Opti
                 let name = std::path::Path::new(from).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| from.clone());
                 format!("↳ {} · hérité de {name}", resolved_text(def, resolved, &date_text_of(def)))
             }
-            Resolved::Summary(s) => format!("≈ {} · résumé de {} élément(s)", resolved_text(def, resolved, &date_text_of(def)), s.items),
+            Resolved::Summary(s) => format!("≈ {} · résumé de {}", resolved_text(def, resolved, &date_text_of(def)), crate::model::count(s.items, "élément", "éléments")),
             _ => String::new(),
         };
     }
@@ -574,7 +574,8 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string_lossy().into_owned());
         ui.label(RichText::new(name).strong());
         if !selected {
-            ui.weak("(dossier affiché)");
+            // the item the properties are of when nothing is selected: the file in the viewer, else the folder
+            ui.weak(if path.is_dir() { "(dossier affiché)" } else if path.extension().is_some_and(|x| x == "md") { "(note ouverte)" } else { "(fichier ouvert)" });
         }
     });
     ui.horizontal(|ui| {
@@ -706,7 +707,7 @@ fn rows_of_many(app: &FinderApp, defs: &[MetaDef], paths: &[PathBuf]) -> Vec<Pro
             let mut distinct: Vec<Option<&str>> = own.clone();
             distinct.sort();
             distinct.dedup();
-            p.note = format!("mixte · {} valeurs", distinct.len());
+            p.note = format!("mixte · {}", crate::model::count(distinct.len(), "valeur", "valeurs"));
             if def.ty == MetaType::Choice {
                 let lists: Vec<Vec<i64>> = own.iter().map(|v| v.map(decode_ids).unwrap_or_default()).collect();
                 p.selected = common_ids(&lists).iter().map(|i| i.to_string()).collect();
@@ -1081,7 +1082,7 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
         },
         |ui| {
             crate::glyphs::modal_visuals(ui);
-            ui.weak(format!("{} propriété(s)", items.len()));
+            ui.weak(crate::model::count(items.len(), "propriété", "propriétés"));
         },
     ));
     manager.win = win;
@@ -1259,7 +1260,7 @@ fn rule_preview(ui: &mut egui::Ui, preview: &Preview) {
         });
     });
     if *count > shown.len() {
-        ui.weak(format!("… et {} autre(s)", count - shown.len()));
+        ui.weak(format!("… et {}", crate::model::count(count - shown.len(), "autre", "autres")));
     }
 }
 

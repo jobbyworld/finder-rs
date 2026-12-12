@@ -117,7 +117,7 @@ The definitions of the meta properties (see `crates/finder-notes/src/meta.rs`).
 | `name` | TEXT NOT NULL UNIQUE | name of the property |
 | `type` | TEXT NOT NULL | `text`, `longtext`, `number`, `bool`, `date`, `choice` or `formula` (a name, so a type can be added with no migration) |
 | `description` | TEXT NOT NULL DEFAULT `''` | |
-| `config` | TEXT NOT NULL DEFAULT `'{}'` | JSON: for a `choice` `mode` (`closed` or `open`), `multiple`, `options` (`id`, `label`, `color`), `next_id`; for a `text` or a `choice` `link` (`none`, `email`, `url` or `tel`: the values are addresses and a button opens them); for a `number` `unit`, `decimals`; for a `formula` `formula`, a template like an f-string (`{filename} {Statut}`) |
+| `config` | TEXT NOT NULL DEFAULT `'{}'` | JSON: for a `choice` `mode` (`closed` or `open`), `multiple`, `options` (`id`, `label`, `color`), `next_id`; for a `text` or a `choice` `link` (`none`, `email`, `url` or `tel`: the values are addresses and a button opens them); for a `number` `unit`, `decimals`; for a `formula` `formula`, a template like an f-string (`{filename} {Statut}`); a field with no value alone between `()`, `[]` or `«»` takes the pair away |
 | `position` | INTEGER NOT NULL DEFAULT 0 | order of the properties |
 
 ### `meta_lists`

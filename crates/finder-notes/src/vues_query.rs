@@ -1195,10 +1195,13 @@ impl Query {
                         return o;
                     }
                 }
-                kept[a].0.path.cmp(&kept[b].0.path)
+                path_order(&kept[a].0.path, &kept[b].0.path)
             });
             let mut slots: Vec<Option<(RowData, Arc<NoteData>)>> = kept.into_iter().map(Some).collect();
             kept = order.into_iter().filter_map(|i| slots[i].take()).collect();
+        } else {
+            // the base gives the rows by path in byte order: "fichier-102" before "fichier-12"
+            kept.sort_by(|a, b| path_order(&a.0.path, &b.0.path));
         }
         let total = kept.len();
         if let Some(n) = self.limit {
@@ -1208,11 +1211,32 @@ impl Query {
     }
 }
 
+/// Paths in natural order, folder by folder ("fichier-12" before "fichier-102")
+fn path_order(a: &str, b: &str) -> std::cmp::Ordering {
+    let (mut x, mut y) = (a.split('/'), b.split('/'));
+    loop {
+        match (x.next(), y.next()) {
+            (Some(p), Some(q)) => match finder_widgets::columns::natural_cmp(p, q).then_with(|| p.cmp(q)) {
+                std::cmp::Ordering::Equal => {}
+                o => return o,
+            },
+            (p, q) => return p.is_some().cmp(&q.is_some()),
+        }
+    }
+}
+
 // ---- tests
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rows_without_a_sort_come_in_natural_order() {
+        assert!(path_order("/a/fichier-12.md", "/a/fichier-102.md").is_lt());
+        assert!(path_order("/a/b/z.md", "/a/b2/a.md").is_lt());
+        assert!(path_order("/a/b", "/a/b/c").is_lt());
+    }
     use crate::meta::{ChoiceOption, Config};
     use chrono::NaiveDate;
     use rusqlite::{types::Value, Connection};

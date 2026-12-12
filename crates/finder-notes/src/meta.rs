@@ -732,7 +732,8 @@ pub fn resolved_column_value(def: &MetaDef, resolved: &Resolved) -> Value {
 /// `{a if b else c}` is `a` when `b` has a value (not empty, not `0`, `non`, `false`), else `c`; `b` may compare
 /// two terms with `==`, `!=`, `<`, `<=`, `>`, `>=` (as numbers when both are, else as texts, case ignored); a term
 /// is a name, a number or a text in quotes (`{"urgent" if Priorité >= 3 else ""}`). `{{` and `}}` are a brace. A name that
-/// has no value gives nothing; what the app puts in names (`parent.Client`) is up to `var`.
+/// has no value gives nothing, and takes away the pair of signs it is alone in with the spaces before them
+/// (`{stem} ({Statut})` is `rapport` when `Statut` is empty); what the app puts in names (`parent.Client`) is up to `var`.
 pub fn eval_formula(template: &str, var: &dyn Fn(&str) -> Option<String>) -> String {
     let mut out = String::new();
     let mut chars = template.chars().peekable();
@@ -762,7 +763,22 @@ pub fn eval_formula(template: &str, var: &dyn Fn(&str) -> Option<String>) -> Str
                     break;
                 }
                 let (body, spec) = split_spec(&expr);
-                out.push_str(&apply_spec(eval_expr(body, var), spec.trim()));
+                let value = apply_spec(eval_expr(body, var), spec.trim());
+                // a field with no value between a pair of signs takes the pair away, and the spaces before it:
+                // `{stem} ({Statut})` is `rapport`, not `rapport ()`
+                let close = match out.chars().last() {
+                    Some('(') => Some(')'),
+                    Some('[') => Some(']'),
+                    Some('«') => Some('»'),
+                    _ => None,
+                };
+                if value.is_empty() && close.is_some() && chars.peek().copied() == close {
+                    chars.next();
+                    out.pop();
+                    out.truncate(out.trim_end().len());
+                    continue;
+                }
+                out.push_str(&value);
             }
             c => out.push(c),
         }
@@ -1453,7 +1469,10 @@ mod tests {
         assert_eq!(eval_formula("{prix:.2f} €", &var), "3.14 €");
         assert_eq!(eval_formula("n°{n:03d}", &var), "n°007");
         assert_eq!(eval_formula("{{filename}} = {filename}", &var), "{filename} = rapport.pdf");
-        assert_eq!(eval_formula("[{unknown}]", &var), "[]");
+        assert_eq!(eval_formula("[{unknown}]", &var), "", "a pair around a field with no value goes away");
+        assert_eq!(eval_formula("{filename} ({unknown})", &var), "rapport.pdf");
+        assert_eq!(eval_formula("{filename} ({Statut})", &var), "rapport.pdf (en cours)");
+        assert_eq!(eval_formula("({unknown} {Statut})", &var), "( en cours)", "only a field alone between the signs");
         assert_eq!(eval_formula("open {Statut", &var), "open {Statut", "an unclosed brace stays as it is");
         assert_eq!(eval_formula("{prix:wat}", &var), "3.14159", "a spec that is not known leaves the value");
     }
@@ -1513,7 +1532,7 @@ mod tests {
         assert_eq!(eval_formula("{\"cher\" if prix > 10 else \"bon marché\"}", &var), "cher");
         assert_eq!(eval_formula("{\"cher\" if prix > 100 else \"bon marché\"}", &var), "bon marché");
         assert_eq!(eval_formula("{\"oui\" if Statut == \"En Cours\" else \"non\"}", &var), "oui", "a text compares with no case");
-        assert_eq!(eval_formula("[{\"x\" if inconnu}]", &var), "[]", "no else gives nothing");
+        assert_eq!(eval_formula("<{\"x\" if inconnu}>", &var), "<>", "no else gives nothing");
         assert_eq!(eval_formula("{Statut if prix else \"-\":upper}", &var), "EN COURS");
         assert_eq!(eval_formula("{modified:%Y}", &var), "2025");
         assert_eq!(eval_formula("{Échéance:%d/%m à %H:%M}", &var), "12/03 à 09:10");

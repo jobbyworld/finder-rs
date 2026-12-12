@@ -296,7 +296,7 @@ fn hooks(app: &FinderApp) -> Hooks<'_> {
         icon: None,
         width: 140.0,
         cell: Box::new(move |ui, path| {
-            ui.add(egui::Label::new(egui::RichText::new(finder_files::files::date(app.opened_at(path), DATE_FORMAT).replace("--", "")).weak()).selectable(false));
+            ui.add(egui::Label::new(egui::RichText::new(finder_files::files::date(app.opened_at(path), DATE_FORMAT)).weak()).truncate().selectable(false));
         }),
         ty: DataType::Date,
         value: Some(Box::new(move |path| match app.opened_at(path).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) {

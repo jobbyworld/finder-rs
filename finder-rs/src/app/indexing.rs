@@ -67,7 +67,7 @@ impl FinderApp {
             return;
         }
         let (written, unknown) = store.apply_meta_rules();
-        self.activity.push_back(format!("Règles des propriétés : {written} valeur(s) écrite(s)"));
+        self.activity.push_back(format!("Règles des propriétés : {}", crate::model::count(written, "valeur écrite", "valeurs écrites")));
         if !unknown.is_empty() {
             self.activity.push_back(format!("Règles des propriétés : propriété inconnue : {}", unknown.join(", ")));
         }

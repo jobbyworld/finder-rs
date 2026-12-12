@@ -136,7 +136,7 @@ impl FinderApp {
         let selection: Vec<&Entry> = self.items.iter().filter(|e| self.selected.contains(&e.path)).collect();
         match selection.as_slice() {
             [] => {
-                ui.weak(format!("{} éléments", self.items.len()));
+                ui.weak(model::count(self.items.len(), "élément", "éléments"));
             }
             [one] => {
                 let e = (*one).clone();

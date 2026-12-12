@@ -4,9 +4,7 @@
 > `metaui.rs` (Propriétés), `search.rs` (Recherche), `indexsearch.rs` (Index) et `activity_pane` de `dock.rs`. À
 > changer avec eux.
 
-À droite du [dock](help:dock), une colonne de **sections** qui se replient : Aperçu, Actions, Étiquettes, Propriétés,
-Récents, Recherche, Index, Activités. **Volets** (⌘J) la montre ou la masque ; le clic droit sur ce bouton choisit les
-sections présentes.
+À droite du [dock](help:dock), une colonne de **sections** qui se replient : Aperçu, Actions, Étiquettes, Propriétés, Récents, Recherche, Index, Activités. **Volets** (⌘J) la montre ou la masque ; le clic droit sur ce bouton choisit les sections présentes.
 
 ## Les sections
 
@@ -20,36 +18,24 @@ Les sections, leur ordre, leur hauteur et la largeur sont gardés entre deux lan
 
 ## Aperçu
 
-L’élément sélectionné : son icône, son nom, son type, sa taille et sa date ; la première page d’un PDF, une image, ou
-le début d’un fichier texte. Plusieurs éléments : leur nombre et leur taille totale.
+L’élément sélectionné : son icône, son nom, son type, sa taille et sa date ; la première page d’un PDF, une image, ou le début d’un fichier texte. Plusieurs éléments : leur nombre et leur taille totale.
 
 ## Actions
 
-La [palette des actions](help:barre-d-outils#la-palette-des-actions), toujours ouverte : un champ de recherche, les
-actions possibles avec leurs raccourcis, et la page des étiquettes.
+La [palette des actions](help:barre-d-outils#la-palette-des-actions), toujours ouverte : un champ de recherche, les actions possibles avec leurs raccourcis, et la page des étiquettes.
 
 ## Étiquettes
 
-Pour mettre des étiquettes sur la sélection : un champ *Chercher ou créer un tag* (un chemin `Travail/Facture` crée
-l’étiquette sous sa parente ; Entrée pose la première trouvée, ou crée celle tapée), puis l’arbre des étiquettes avec
-une case chacune : cochée si tous les éléments sélectionnés l’ont, vide si aucun, mixte si certains. Une étiquette
-posée sur un dossier vaut pour ce qu’il contient. L’arbre se range comme celui de la
-[barre latérale](help:barre-laterale#etiquettes) ; la pastille de couleur change sa couleur.
+Pour mettre des étiquettes sur la sélection : un champ *Chercher ou créer un tag* (un chemin `Travail/Facture` crée l’étiquette sous sa parente ; Entrée pose la première trouvée, ou crée celle tapée), puis l’arbre des étiquettes avec une case chacune : cochée si tous les éléments sélectionnés l’ont, vide si aucun, mixte si certains. Une étiquette posée sur un dossier vaut pour ce qu’il contient. L’arbre se range comme celui de la [barre latérale](help:barre-laterale#etiquettes) ; la pastille de couleur change sa couleur.
 
 ## Propriétés
 
-Les **méta-propriétés** de l’élément sélectionné (ou du dossier affiché) : une ligne par propriété, avec l’éditeur de
-son type (texte, texte long, nombre, date, case, liste d’options, formule). Plusieurs éléments sélectionnés : une
-valeur commune pour tous. Une valeur posée sur un dossier vaut pour ce qu’il contient, en italique, *hérité de …*, sauf
-une valeur propre. Les propriétés se montrent *Par groupe* ou *A–Z*, avec un filtre.
+Les **méta-propriétés** de l’élément sélectionné (ou du dossier affiché) : une ligne par propriété, avec l’éditeur de son type (texte, texte long, nombre, date, case, liste d’options, formule). Plusieurs éléments sélectionnés : une valeur commune pour tous. Une valeur posée sur un dossier vaut pour ce qu’il contient, en italique, *hérité de …*, sauf une valeur propre. Les propriétés se montrent *Par groupe* ou *A–Z*, avec un filtre.
 
-- **Gérer les propriétés…** : la fenêtre des définitions (nom, type, description, groupe, options d’une liste,
-  partage des options), avec *Chercher ou créer une propriété…* ; une propriété se glisse dans un autre groupe ;
-- **Règles d’indexation…** : des motifs de chemins qui remplissent des propriétés à partir des noms des dossiers, avec
-  un aperçu de ce qu’ils remplissent.
+- **Gérer les propriétés…** : la fenêtre des définitions (nom, type, description, groupe, options d’une liste, partage des options), avec *Chercher ou créer une propriété…* ; une propriété se glisse dans un autre groupe ;
+- **Règles d’indexation…** : des motifs de chemins qui remplissent des propriétés à partir des noms des dossiers, avec un aperçu de ce qu’ils remplissent.
 
-Les propriétés sont aussi des colonnes de la [liste](help:vues-de-fichiers#la-liste) et des champs `meta.*` des
-[fichiers .vues](help:vues).
+Les propriétés sont aussi des colonnes de la [liste](help:vues-de-fichiers#la-liste) et des champs `meta.*` des [fichiers .vues](help:vues).
 
 ## Récents
 
@@ -57,20 +43,12 @@ Les éléments ouverts en dernier, les plus récents en haut, en cartes ; *Charg
 
 ## Recherche
 
-Une recherche sur le disque, dans le dossier affiché et ses sous-dossiers : *Nom contient…* (casse et accents ignorés),
-les types (Dossiers, Images, PDF, Documents, Audio, Vidéos, Archives, Code, Autres), la taille minimale et maximale,
-*Modifié depuis (jours)*, le nombre de pages d’un PDF, *Inclure les fichiers cachés*. Les résultats arrivent pendant
-la recherche ; *Arrêter* l’interrompt.
+Une recherche sur le disque, dans le dossier affiché et ses sous-dossiers : *Nom contient…* (casse et accents ignorés), les types (Dossiers, Images, PDF, Documents, Audio, Vidéos, Archives, Code, Autres), la taille minimale et maximale, *Modifié depuis (jours)*, le nombre de pages d’un PDF, *Inclure les fichiers cachés*. Les résultats arrivent pendant la recherche ; *Arrêter* l’interrompt.
 
 ## Index
 
-Une recherche dans la **base du Finder** (ce qui a été visité ou indexé), immédiate : le nom, les critères des PDF
-(*Critères PDF* : titre, auteur, sujet, créateur, pages, dates, chiffré, droits…) et les propriétés (*+ Ajouter un
-critère*). *Tout l’index* cherche partout, sinon dans le dossier affiché. *Indexer « … »* enregistre le dossier et ses
-PDF dans l’index ; une ligne dit combien d’éléments et de PDF l’index connaît.
+Une recherche dans la **base du Finder** (ce qui a été visité ou indexé), immédiate : le nom, les critères des PDF (*Critères PDF* : titre, auteur, sujet, créateur, pages, dates, chiffré, droits…) et les propriétés (*+ Ajouter un critère*). *Tout l’index* cherche partout, sinon dans le dossier affiché. *Indexer « … »* enregistre le dossier et ses PDF dans l’index ; une ligne dit combien d’éléments et de PDF l’index connaît.
 
 ## Activités
 
-Les indexations en cours (avec *Annuler*), les **dossiers surveillés** (une épingle garde un dossier surveillé même
-quand aucune vue ne l’affiche ; *Retirer* arrête de le surveiller) et le **journal** des évènements, avec *Vider le
-journal*.
+Les indexations en cours (avec *Annuler*), les **dossiers surveillés** (une épingle garde un dossier surveillé même quand aucune vue ne l’affiche ; *Retirer* arrête de le surveiller) et le **journal** des évènements, avec *Vider le journal*.
