@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600" width="900" height="600" font-family="Helvetica, Arial, sans-serif">
+  <title>Les parties de la fenêtre du Finder</title>
+  <rect x="0" y="0" width="900" height="600" rx="16" fill="#eef0f3"/>
+  <rect x="20" y="20" width="860" height="560" rx="14" fill="#f8f9fa" stroke="#aeb4bd" stroke-width="1.5"/>
+
+  <!-- la barre latérale, sur toute la hauteur -->
+  <rect x="32" y="32" width="170" height="536" rx="10" fill="#d3d8df" stroke="#9aa1ab"/>
+  <text x="117" y="62" text-anchor="middle" font-size="15" font-weight="700" fill="#1f2933">Barre latérale</text>
+  <rect x="46" y="84" width="142" height="30" rx="7" fill="#e6e9ee"/>
+  <text x="117" y="104" text-anchor="middle" font-size="12" fill="#3b4552">Favoris</text>
+  <rect x="46" y="124" width="142" height="30" rx="7" fill="#e6e9ee"/>
+  <text x="117" y="144" text-anchor="middle" font-size="12" fill="#3b4552">Emplacements</text>
+  <rect x="46" y="164" width="142" height="30" rx="7" fill="#e6e9ee"/>
+  <text x="117" y="184" text-anchor="middle" font-size="12" fill="#3b4552">Étiquettes</text>
+  <text x="117" y="548" text-anchor="middle" font-size="11" fill="#4a5563">espace libre du disque</text>
+
+  <!-- la barre d'outils -->
+  <rect x="214" y="32" width="654" height="44" rx="10" fill="#c3c9d2" stroke="#9aa1ab"/>
+  <text x="541" y="51" text-anchor="middle" font-size="15" font-weight="700" fill="#1f2933">Barre d’outils</text>
+  <text x="541" y="67" text-anchor="middle" font-size="11" fill="#3b4552">navigation, nom du dossier, vues, recherche, panneau de droite, thème</text>
+
+  <!-- le dock -->
+  <rect x="214" y="86" width="478" height="434" rx="12" fill="none" stroke="#6b7480" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <text x="226" y="102" font-size="12" font-weight="700" fill="#3b4552">Le dock</text>
+
+  <!-- la vue centrale -->
+  <rect x="224" y="110" width="296" height="264" rx="10" fill="#ffffff" stroke="#8b929c"/>
+  <rect x="234" y="118" width="62" height="18" rx="6" fill="#d3d8df"/>
+  <text x="265" y="131" text-anchor="middle" font-size="10" fill="#3b4552">dossier</text>
+  <rect x="300" y="118" width="62" height="18" rx="6" fill="#e6e9ee"/>
+  <text x="331" y="131" text-anchor="middle" font-size="10" fill="#3b4552">note.md</text>
+  <rect x="234" y="144" width="276" height="24" rx="6" fill="#e6e9ee" stroke="#b5bbc4"/>
+  <text x="372" y="160" text-anchor="middle" font-size="12" font-weight="700" fill="#1f2933">Barre de vue</text>
+  <text x="372" y="250" text-anchor="middle" font-size="15" font-weight="700" fill="#1f2933">Vue centrale</text>
+  <text x="372" y="270" text-anchor="middle" font-size="11" fill="#3b4552">le dossier (arbre, liste, icônes)</text>
+  <text x="372" y="285" text-anchor="middle" font-size="11" fill="#3b4552">ou le fichier ouvert,</text>
+  <text x="372" y="300" text-anchor="middle" font-size="11" fill="#3b4552">dans des onglets</text>
+
+  <!-- les onglets d'outils -->
+  <rect x="530" y="110" width="152" height="264" rx="10" fill="#e6e9ee" stroke="#6b7480" stroke-dasharray="5 4"/>
+  <text x="606" y="236" text-anchor="middle" font-size="14" font-weight="700" fill="#1f2933">Onglets d’outils</text>
+  <text x="606" y="256" text-anchor="middle" font-size="11" fill="#3b4552">Récents, Recherche,</text>
+  <text x="606" y="271" text-anchor="middle" font-size="11" fill="#3b4552">Index, Activités</text>
+  <text x="606" y="291" text-anchor="middle" font-size="10" fill="#4a5563">ouverts à droite du dossier</text>
+
+  <!-- le tiroir du bas -->
+  <rect x="224" y="384" width="458" height="126" rx="10" fill="#cfd5dd" stroke="#8b929c"/>
+  <text x="453" y="440" text-anchor="middle" font-size="15" font-weight="700" fill="#1f2933">Tiroir du bas</text>
+  <text x="453" y="460" text-anchor="middle" font-size="11" fill="#3b4552">en onglets : Shell, Python, Base SQL, Aide</text>
+
+  <!-- le panneau de droite -->
+  <rect x="704" y="86" width="164" height="434" rx="10" fill="#d3d8df" stroke="#9aa1ab"/>
+  <text x="786" y="116" text-anchor="middle" font-size="15" font-weight="700" fill="#1f2933">Panneau de droite</text>
+  <rect x="718" y="136" width="136" height="30" rx="7" fill="#e6e9ee"/>
+  <text x="786" y="156" text-anchor="middle" font-size="12" fill="#3b4552">Aperçu</text>
+  <rect x="718" y="176" width="136" height="30" rx="7" fill="#e6e9ee"/>
+  <text x="786" y="196" text-anchor="middle" font-size="12" fill="#3b4552">Actions</text>
+  <rect x="718" y="216" width="136" height="30" rx="7" fill="#e6e9ee"/>
+  <text x="786" y="236" text-anchor="middle" font-size="12" fill="#3b4552">Étiquettes</text>
+  <rect x="718" y="256" width="136" height="30" rx="7" fill="#e6e9ee"/>
+  <text x="786" y="276" text-anchor="middle" font-size="12" fill="#3b4552">Propriétés</text>
+
+  <!-- la barre du bas -->
+  <rect x="214" y="528" width="654" height="40" rx="10" fill="#c3c9d2" stroke="#9aa1ab"/>
+  <text x="541" y="545" text-anchor="middle" font-size="15" font-weight="700" fill="#1f2933">Barre du bas</text>
+  <text x="541" y="560" text-anchor="middle" font-size="11" fill="#3b4552">le chemin à gauche, le compte et l’état à droite</text>
+</svg>

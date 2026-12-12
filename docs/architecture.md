@@ -35,15 +35,32 @@ A new module goes in the crate of its theme and must not import a crate above it
 | `app/*.rs` | the methods of `FinderApp` by theme: `tabs`, `navigation`, `indexing`, `file_ops`, `appearance`, `bars`, `tags_ui`, `preview`, `dialogs`, `docks` |
 | `app/settings.rs`, `app/zones.rs`, `app/appearance.rs` | the settings window ("Réglages…", Ctrl/Cmd+,): a viewport of its own with pages, a search over every setting and cards by group; the Appearance page (the disposition Unified / Split / Disjoint, the schema of the zones, the background System / Manual); the rows of the settings and the `Look` saved to a sheet |
 | `actions.rs` | one registry of actions, read by the pane, the context menu, the palette and the shortcuts |
-| `dock.rs` | the dock (`egui_tiles`): folders, files and terminals in tabs, layout saved; `side_content` draws the pane of a section |
-| `sidepanel.rs` | the panel on the right: the other panes as sections that fold (`SidePanel`: sections and width saved; the folding is `closed_sections` under `volet:<title>`) |
+| `dock.rs` | the dock (`egui_tiles`): the *Vue centrale* (a tab per folder), the *Tiroir du bas* (terminals, Base SQL, Aide) and the *Onglets d'outils* (Récents, Recherche, Index, Activités), layout saved; `side_content` draws the pane of a section |
+| `sidepanel.rs` | the *Panneau de droite* (Aperçu, Actions, Étiquettes, Propriétés): its panes as sections that fold (`SidePanel`: sections and width saved; the folding is `closed_sections` under `volet:<title>`) |
 | `views.rs`, `viewer.rs` | the file views fed with the folder, selection and sort; the viewer (markdown, code, image, PDF) |
 | `notes.rs`, `notelinks.rs` | the notes: properties, body edited through a guarded queue, links asked of the database (the watcher and the sheet around `finder_store::notelinks`) |
 | `tagsui.rs`, `metaui.rs`, `search.rs`, `indexsearch.rs`, `sqlpane.rs`, `vuesbody.rs` | the panes of tags, properties, search, index, SQL, and a `.vues` in the viewer (the criteria and queries are in `finder-store`) |
-| `help.rs` | the help: the pages of `assets/help/*.md` compiled in (`PAGES`), the pane *Aide* of the dock (`Pane::Help`) and its links `help:<page>#<chapitre>` ([help-todo.md](help-todo.md)) |
+| `help.rs` | the help: the pages of `assets/help/*.md` compiled in (`PAGES`), the pane *Aide* of the *Tiroir du bas* (`Pane::Help`), its links `help:<page>#<chapitre>` and the diagram of the window `assets/help/fenetre.svg` (`WINDOW_DIAGRAM`, given to egui as `bytes://help/fenetre.svg`) ([help-todo.md](help-todo.md)) |
 | `terminals.rs`, `terminals_off.rs` | the shell and Python panes; the same names doing nothing without the feature |
 | `sheets.rs`, `cards.rs`, `glyphs.rs` | style sheets, the cards of the look, the icons of the bars |
 | `model.rs`, `openapps.rs` | folder, history and note modes; opening a file with another app |
+
+## The parts of the window
+
+The window has nine named parts; the help page `fenetre` (*Les parties de la fenêtre*) and the diagram `assets/help/fenetre.svg`
+define them, and every help page and doc uses these names. The code draws them as follows.
+
+| Name | In the code |
+|---|---|
+| *Barre d'outils* | `app/bars.rs` (`toolbar`); the theme button is `theme_control` of `app/appearance.rs` |
+| *Barre latérale* | `app/bars.rs` (`sidebar`, `sidebar_top`, `sidebar_bottom`), the full height of the window |
+| *Vue centrale* | `Pane::Central(n)` of `dock.rs`, one tab per folder; a file open replaces the list in the same tab |
+| *Barre de vue* | `finder_widgets::view_bar`, drawn at the top of a file view |
+| *Tiroir du bas* | the panes `Shell`, `Python`, `Sql`, `Help` of the dock (`in_drawer`), below the folder; `central_min_height` keeps the folder tall enough |
+| *Onglets d'outils* | `dock::TOOLS` (`Search`, `Index`, `Recent`, `Activity`), added at the right of the folder |
+| *Dock* | the `egui_tiles` tree of `dock.rs`: the three parts above; its tabs are shown or hidden one by one in the menu of the theme button (`dock::tabs`) |
+| *Panneau de droite* | `sidepanel.rs`, `dock::SIDE`; the button *Volets* (⌘J, `show_dock`) shows it and its right-click menu (`dock::menu`) checks its sections and resets the layout |
+| *Barre du bas* | `app/bars.rs` (`bottom_bar`, `path_bar`, `status_bar`) |
 
 ## Features
 
