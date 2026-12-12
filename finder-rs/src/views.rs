@@ -105,6 +105,15 @@ impl Views {
         out
     }
 
+    /// What `f` makes of the columns of the list or of the tree (None for the icons, or the list while it is drawn)
+    pub fn with_columns<R>(&self, mode: ViewMode, f: impl FnOnce(&finder_widgets::columns::ColumnsState) -> R) -> Option<R> {
+        match mode {
+            ViewMode::List => self.list.as_ref().map(|l| f(&l.columns)),
+            ViewMode::Tree => Some(f(&self.tree.borrow().columns)),
+            ViewMode::Icons => None,
+        }
+    }
+
     /// Gives the list and the tree the filters kept between two runs
     pub fn set_filters(&mut self, filters: &BTreeMap<String, SavedFilters>) {
         if let (Some(list), Some(f)) = (&mut self.list, filters.get("list")) {

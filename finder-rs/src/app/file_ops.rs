@@ -95,6 +95,70 @@ impl FinderApp {
         }
     }
 
+    /// *Enregistrer comme vue…*: the list or the tree as it is shown (columns, sort, groups, filters, colors) written
+    /// as a `.vues` of the current folder, then its renaming starts
+    pub fn save_view_as_vues(&mut self) {
+        let mode = self.view;
+        let folder = self.folder().to_path_buf();
+        let defs = self.meta_defs();
+        let library = self.library();
+        let field = |key: &str| -> Option<String> {
+            match key {
+                "Étiquettes" => Some("file.tags".to_owned()),
+                "Dernière ouverture" => Some("file.lastOpened".to_owned()),
+                _ => defs.iter().find(|d| crate::metaui::column_key(d) == key).map(|d| format!("meta.{}", d.name)),
+            }
+        };
+        // a tag is shown by its name and named in a `.vues` by its path from the top of the tree
+        let value = |field: &str, value: &str| -> String {
+            if field != "file.tags" {
+                return value.to_owned();
+            }
+            let wanted = value.trim().to_lowercase();
+            library.paths.iter().find(|p| p.rsplit('/').next().is_some_and(|leaf| leaf.to_lowercase() == wanted)).cloned().unwrap_or_else(|| value.trim().to_owned())
+        };
+        let name = if mode == ViewMode::Tree { "Arbre" } else { "Liste" };
+        let written = self.views.with_columns(mode, |state| {
+            let mut columns: Vec<String> = state.catalog.iter().map(|(k, _)| k.clone()).collect();
+            if !columns.iter().any(|k| k == "name") {
+                columns.insert(0, "name".to_owned());
+            }
+            finder_notes::vues_from_bar::vues_from_bar(&finder_notes::vues_from_bar::BarView {
+                state,
+                name,
+                columns: &columns,
+                recursive: mode == ViewMode::Tree,
+                field: &field,
+                value: &value,
+                defs: &defs,
+            })
+        });
+        let Some(written) = written else {
+            self.notice = Some("Enregistrer comme vue : seules la liste et l'arbre ont une barre de vue".to_owned());
+            return;
+        };
+        // Vue liste.vues, Vue liste 2.vues... never over a file
+        let stem = format!("Vue {}", name.to_lowercase());
+        for n in 1..1000 {
+            let file = folder.join(if n == 1 { format!("{stem}.vues") } else { format!("{stem} {n}.vues") });
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&file).and_then(|mut f| std::io::Write::write_all(&mut f, written.text.as_bytes())) {
+                Ok(()) => {
+                    if !written.left_out.is_empty() {
+                        self.notice = Some(format!("Vue enregistrée sans : {}", written.left_out.join(" ; ")));
+                    }
+                    self.select_after = vec![file.clone()];
+                    self.start_rename(file);
+                    return;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => {
+                    self.notice = Some(format!("Impossible d'enregistrer la vue: {e}"));
+                    return;
+                }
+            }
+        }
+    }
+
     /// A new folder in the current folder holding the selected items, then its renaming starts
     pub fn group_selection(&mut self) {
         let paths = self.selected_paths();

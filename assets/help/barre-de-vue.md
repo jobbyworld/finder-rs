@@ -52,3 +52,15 @@ Le clic droit sur l’en-tête ouvre le même réglage des colonnes que le bouto
 Gardés entre deux lancements : la barre affichée ou non, les filtres de la liste, de l’arbre et des icônes (ceux de la barre avec leur interrupteur et leur épingle, et ceux des entonnoirs, sauf celui du nom qui est le champ de recherche). Le tri suivant, le groupement et les couleurs durent jusqu’à la fermeture de l’application.
 
 Un dossier qui doit toujours se présenter d’une façon a sa place dans un [fichier .vues](help:vues).
+
+## Enregistrer comme vue
+
+L’action **Enregistrer comme vue…** (palette, ⌘P) écrit la liste ou l’arbre tel qu’il est montré dans un fichier `.vues` du dossier (*Vue liste.vues*, *Vue arbre.vues*), dont le nom se tape aussitôt. Le fichier a une vue en tableau avec :
+
+- les colonnes affichées, dans leur ordre, avec leurs largeurs et les colonnes épinglées à gauche ;
+- le tri (la clé principale puis les suivantes) et le groupement ;
+- les filtres de la barre, avec leur interrupteur et leur épingle, et ceux des entonnoirs (sauf le nom, qui est le champ de recherche) ;
+- les règles de couleur.
+
+La liste prend les éléments du dossier seul, l’arbre ceux des sous-dossiers aussi. Une valeur est écrite comme le `.vues` la lit : *1,5 Mo* devient un nombre d’octets, *lundi* une date, une étiquette son chemin dans l’arbre. Un filtre sur la colonne **Type** n’a pas d’équivalent dans un `.vues` : il est noté en commentaire dans le fichier et signalé ; pour le tri, le groupement et les colonnes, *Type* devient l’extension.
+
