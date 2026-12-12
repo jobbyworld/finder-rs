@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The lists of choices of the menus look like the settings of the columns.** The list that opens from *+ Ajouter* or from the choice of a column (view bar, `.vues` bar, Index pane) is 260 points wide instead of the width of the screen, its search field is framed with the look of the fields of the app (it was flat, lost on a white menu), and its sections have a chevron that folds them and the count of their items; the rows are 26 points high, and a title that is cut shows whole on hover.
+
 - **A visible focus on the text fields.** The field that has the focus gets a ring of the accent color (`finder_style::style::focus_ring`, drawn at the end of the frame): egui outlined it with the ink of the selection, white, which vanished on the light theme. The search fields of the palette and of the Actions section have a margin above and below.
 
 - **Light theme: the fields and the buttons have an outline again.** The glass style drew it white in both themes, so on the white of a popup or of the right panel a text field (the name of a view, *Rechercher une action…*) had no edge; it is now a dark line in the light theme (black at 15 %, 25 % under the pointer) and stays pale in the dark one.
