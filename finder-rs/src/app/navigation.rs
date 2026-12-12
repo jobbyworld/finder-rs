@@ -177,7 +177,17 @@ impl FinderApp {
         match request.path {
             // ⌘ held: the link, or the item of a view, opens in a new tab (a file or a folder)
             Some(path) if new_tab && path.exists() => self.open_in_new_tab(path),
-            Some(path) => self.follow(&path),
+            Some(path) => {
+                self.follow(&path);
+                // the excerpt of a PDF in a note: the PDF opens at its page, at the top of its zone
+                #[cfg(feature = "pdf")]
+                if request.heading.is_some() && path.extension().is_some_and(|x| x.eq_ignore_ascii_case("pdf")) {
+                    let (page, y) = finder_pdf::pdf_excerpt::top_of_zone(&path, request.heading.as_deref());
+                    if let Some(viewer) = self.viewer.as_mut() {
+                        viewer.go_to_pdf(page, y);
+                    }
+                }
+            }
             None => self.ask_create(&request.name),
         }
     }

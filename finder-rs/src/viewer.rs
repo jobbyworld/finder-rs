@@ -295,6 +295,15 @@ impl Viewer {
         }
     }
 
+    /// A PDF shown goes to a page (from 1) and to a height in it, in points from its top (the excerpt of a note that
+    /// was clicked)
+    #[cfg(feature = "pdf")]
+    pub fn go_to_pdf(&mut self, page: usize, y: f32) {
+        if let Body::Pdf(p) = &mut self.body {
+            p.view.go_to(page, y);
+        }
+    }
+
     /// A line for a few seconds under the properties of the note (false: the viewer shows no note)
     pub fn say(&mut self, line: String) -> bool {
         match &mut self.body {

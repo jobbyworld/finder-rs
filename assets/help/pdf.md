@@ -32,6 +32,7 @@ Un PDF qui demande un mot de passe montre un champ *Mot de passe* dans la barre 
 
 - la section *Aperçu* du [panneau de droite](help:panneau-de-droite#apercu) montre la première page du PDF sélectionné ;
 - la vue en icônes montre des miniatures des PDF ;
-- les données d’un PDF (pages, titre, auteur, droits) sont lues par l’indexation et se cherchent dans l’onglet [Index](help:panneau-de-droite#index) du dock et sont des champs `pdf.*` des [fichiers .vues](help:vues).
+- les données d’un PDF (pages, titre, auteur, droits) sont lues par l’indexation et se cherchent dans l’onglet [Index](help:panneau-de-droite#index) du dock et sont des champs `pdf.*` des [fichiers .vues](help:vues) ;
+- dans une note, `![[doc.pdf#page=3&viewrect=72,100,300,200|400]]` montre un extrait d’une page : voir [un extrait de PDF](help:notes#un-extrait-de-pdf).
 
 La visionneuse de PDF n’existe que si l’application est construite avec le PDF.

@@ -117,18 +117,36 @@ impl egui_md::WikiHost for VaultHost {
     }
 }
 
-/// The `.vues` embedded in a note of the Édition mode: drawn by the views of the viewer
-struct VuesEmbeds;
+/// The files embedded in a note of the Édition mode that are drawn, not linked: a `.vues` by the views of the
+/// viewer, a PDF as an excerpt of a page (`![[doc.pdf#page=3&viewrect=72,100,300,200|400]]`, see `finder_pdf::pdf_excerpt`)
+struct FileEmbeds;
 
-impl egui_md::EmbedHost for VuesEmbeds {
+thread_local! {
+    /// the excerpts of PDF clicked since the editor was last drawn: the file, and the page and zone of the link
+    static PDF_CLICKS: RefCell<Vec<OpenRequest>> = const { RefCell::new(Vec::new()) };
+}
+
+impl egui_md::EmbedHost for FileEmbeds {
     fn handles(&self, ext: &str) -> bool {
-        ext == "vues"
+        ext == "vues" || (cfg!(feature = "pdf") && ext == "pdf")
     }
     fn show(&self, ui: &mut egui::Ui, cx: &egui_md::EmbedCtx<'_>) {
         let Some(path) = cx.path.as_deref().filter(|p| p.is_file()) else {
             ui.label("Introuvable");
             return;
         };
+        #[cfg(feature = "pdf")]
+        if cx.ext == "pdf" {
+            let response = finder_pdf::pdf_excerpt::show(ui, path, cx.section, cx.size);
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let page = finder_pdf::pdf_excerpt::Excerpt::parse(cx.section).map(|e| e.page).unwrap_or(1);
+            let response = response.on_hover_text(format!("{name}, page {page} : un clic l’ouvre")).on_hover_cursor(egui::CursorIcon::PointingHand);
+            if response.clicked() {
+                let request = OpenRequest { path: Some(path.to_path_buf()), name, heading: cx.section.map(str::to_owned), block: None };
+                PDF_CLICKS.with_borrow_mut(|c| c.push(request));
+            }
+            return;
+        }
         // the height of the link: `|400` in points, `|auto` is 0
         let height = match cx.height {
             egui_md::EmbedHeight::Default => None,
@@ -690,7 +708,7 @@ impl NoteEditor {
             let host = |dark| VaultHost { path: self.path.clone(), core: core.clone(), dark };
             editor.set_wikilink_host(host(dark));
             let (resolver, cache) = (host(dark), RefCell::new(EmbedCache::new()));
-            editor.set_embed_host(VuesEmbeds);
+            editor.set_embed_host(FileEmbeds);
             editor.set_include_resolver(move |name| embed_text(&resolver, &cache, name));
             self.md_text = self.edit_text.clone();
             self.md = Some(editor);
@@ -718,6 +736,7 @@ impl NoteEditor {
         if fold_sections() {
             finder_text::markdown::folds_after(editor, Some(&fold_key), 0, &mut self.folds);
         }
+        opens.extend(PDF_CLICKS.with_borrow_mut(std::mem::take));
         if let Some(link) = out.wikilink_clicked {
             opens.push(open_request(&self.path, core, dark, &link));
         }
