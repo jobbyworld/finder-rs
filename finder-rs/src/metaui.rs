@@ -28,6 +28,37 @@ pub struct MetaUi {
     path: Option<PathBuf>,
     /// the look of the property set: by group or by name, the groups folded, the filter
     set: finder_notes::property_set::PropertySetState,
+    /// which properties the pane lists (kept between two runs, `Saved::properties_shown`)
+    pub shown: Shown,
+}
+
+impl MetaUi {
+    /// The state at the start: the choice of the properties listed that was kept
+    pub fn showing(shown: Shown) -> Self {
+        MetaUi { shown, ..Default::default() }
+    }
+}
+
+/// Which properties the pane lists
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum Shown {
+    /// every property of the base
+    #[default]
+    All,
+    /// those written in the file (the front matter of a note)
+    File,
+    /// those that have a value: their own, inherited, a summary or a formula that gives something
+    Filled,
+}
+
+/// Whether a row is listed for the choice `shown`
+fn listed(p: &Property, shown: Shown) -> bool {
+    use finder_notes::property_set::Origin;
+    match shown {
+        Shown::All => true,
+        Shown::File => p.origin == Origin::File,
+        Shown::Filled => p.origin != Origin::None && (p.origin != Origin::Formula || !p.value.trim().is_empty()) || !p.selected.is_empty(),
+    }
 }
 
 #[derive(Default)]
@@ -612,6 +643,33 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
         let resolved: Vec<Rc<Resolved>> = defs.iter().map(|d| if d.ty == MetaType::Formula { Rc::new(Resolved::None) } else { app.meta_resolved(d, &path) }).collect();
         defs.iter().zip(&resolved).map(|(def, resolved)| property_of(app, def, resolved, values.get(&def.id).map(String::as_str), from_file.contains(&def.id), &path)).collect()
     };
+    // the choice of the properties listed, a segmented control of icons: all (a list), those of the file (a note, the
+    // mark of a value written in the file), those that have a value (a check); the count of what is listed beside it
+    let total = rows.len();
+    ui.horizontal(|ui| {
+        use crate::glyphs;
+        let choices = [Shown::All, Shown::File, Shown::Filled];
+        let on = |c: Shown| app.meta.shown == c;
+        let segments = glyphs::segmented(ui, "properties-shown", 14.0, &[
+            glyphs::cell(glyphs::LIST, on(Shown::All), "Toutes les propriétés de la base"),
+            glyphs::cell(glyphs::by_name("note"), on(Shown::File), "Les propriétés écrites dans le fichier (l'en-tête d'une note)"),
+            glyphs::cell(glyphs::by_name("check"), on(Shown::Filled), "Les propriétés renseignées : une valeur propre, héritée d'un dossier, un résumé ou une formule"),
+        ]);
+        if let Some(i) = segments.clicked {
+            app.meta.shown = choices[i];
+        }
+        let listed_count = rows.iter().filter(|p| listed(p, app.meta.shown)).count();
+        ui.weak(if app.meta.shown == Shown::All { format!("{total} propriétés") } else { format!("{listed_count} sur {total}") });
+    });
+    let shown = app.meta.shown;
+    let rows: Vec<Property> = rows.into_iter().filter(|p| listed(p, shown)).collect();
+    if rows.is_empty() && total > 0 {
+        ui.weak(match shown {
+            Shown::File => "Aucune propriété écrite dans ce fichier.",
+            _ => "Aucune propriété renseignée.",
+        });
+        return;
+    }
     let mut options = PropertySetOptions::new(egui::Id::unique("meta-set"));
     // the state of the editors is the one of these items: another selection starts afresh
     options.key = if many { format!("{} éléments: {}", paths.len(), paths.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("|")) } else { path.to_string_lossy().into_owned() };

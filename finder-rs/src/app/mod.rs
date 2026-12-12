@@ -266,6 +266,8 @@ struct Saved {
     scroll_overflow: bool,
     /// the block of the properties above a note (else the properties pane is their one list)
     properties_block: bool,
+    /// the properties the pane lists: all, those of the file, those that have a value
+    properties_shown: crate::metaui::Shown,
     /// the bar of tabs is shown for a dock that holds one folder only
     always_show_tabs: bool,
     note_folds: std::collections::BTreeMap<String, Vec<usize>>,
@@ -327,6 +329,7 @@ impl Default for Saved {
             narrow_column: false,
             scroll_overflow: false,
             properties_block: false,
+            properties_shown: Default::default(),
             always_show_tabs: false,
             note_folds: Default::default(),
         }
@@ -839,7 +842,7 @@ impl FinderApp {
             tag_filter: None,
             tags_query: String::new(),
             tag_state: Default::default(),
-            meta: Default::default(),
+            meta: crate::metaui::MetaUi::showing(saved.properties_shown),
             meta_cache: Default::default(),
             meta_edits: Default::default(),
             pending_pane: None,
@@ -946,6 +949,7 @@ impl eframe::App for FinderApp {
             floating_toc: crate::notes::floating_toc(),
             narrow_column: crate::notes::narrow_column(),
             properties_block: crate::notes::properties_block(),
+            properties_shown: self.meta.shown,
             scroll_overflow: crate::notes::scroll_overflow(),
             always_show_tabs: dock::always_show_tabs(),
             note_folds: {

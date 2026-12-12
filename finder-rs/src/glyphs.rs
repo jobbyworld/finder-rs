@@ -73,6 +73,7 @@ pub fn by_name(name: &str) -> Glyph {
         "folder" => glyph!("folder"),
         "folder-plus" => glyph!("folder-plus"),
         "folder-up" => glyph!("folder-up"),
+        "check" => glyph!("check"),
         "gear" => glyph!("gear"),
         "grid" => glyph!("grid"),
         "group" => glyph!("group"),
