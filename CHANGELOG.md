@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Rows fit their text:** the rows of the list, the tree, the grids of `.vues`, the properties pane and the tag trees are at least a line of their font and 4 points above and below it, rounded to a whole point (`grid_style::fit_row`); the height of the density and of the icon still apply when they ask for more. With a large font the bands and the selection covered only part of the text; they now cover the row. The tiles of the icon view count the font of the names too.
 - **Accessibility and captures (UX audit, continuous part).**
   - *The tabs of the dock in the menu of the theme:* the toolbar has no terminal button any more; the menu of the theme button lists the tabs of the dock (Shell, Python, Base SQL, Activités, Récents, Index, Recherche, Aide) with an eye each, open for a tab shown, closed for one taken away: a click shows or hides it, the menu stays open. *Volets* (⌘J) shows or hides the right panel only, and its menu no longer lists the tabs; ⌘T shows or hides the tab of the shell. A tab is hidden by taking it away, so a layout saved with hidden tabs comes back whole.
   - *Names for a screen reader:* the buttons that show only an icon, the cells of the segmented controls (with their state), the tabs of the dock (title, the one shown) and their crosses, the window buttons, the pins and titles of the sections, the chips of the filters and their switches, the check boxes of the tags are named (`finder_widgets::a11y`: `tip`, `name`, `toggle`); their tooltip is that name.

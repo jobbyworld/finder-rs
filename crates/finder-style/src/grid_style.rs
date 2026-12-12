@@ -170,6 +170,19 @@ pub fn update_list_icon_size(dark: bool, size: Option<f32>) {
     LIST_ICON_SIZE.write().unwrap_or_else(|e| e.into_inner())[usize::from(dark)] = size;
 }
 
+/// The height of a row that holds a line of the body font: `wanted` unless the text needs more, with 4 points above
+/// and below it, rounded up to a whole point (the bands of the rows then fall on whole points). For the rows of the
+/// lists, trees, grids and property sets: their bands and their selection cover the text whatever the font size
+pub fn fit_row(ui: &egui::Ui, wanted: f32) -> f32 {
+    let body = egui::TextStyle::Body.resolve(ui.style());
+    row_for_text(wanted, ui.fonts_mut(|f| f.row_height(&body)))
+}
+
+/// A row of `wanted` points, at least a line of `line` points and its margins tall
+pub fn row_for_text(wanted: f32, line: f32) -> f32 {
+    wanted.max(line + 8.0).ceil()
+}
+
 /// The height of a row of the list for icons of this side: `base` unless the icon needs more room
 pub fn list_row_height(base: f32, icon: f32) -> f32 {
     base.max(icon + 8.0)
@@ -212,4 +225,19 @@ pub fn comfort() -> bool {
 /// The height of a row of the views in the density chosen (a list with big icons makes its rows higher still)
 pub fn row_height() -> f32 {
     if comfort() { COMFORT_ROW } else { COMPACT_ROW }
+}
+
+#[cfg(test)]
+mod row_tests {
+    use super::*;
+
+    #[test]
+    fn a_row_holds_its_line_of_text_on_whole_points() {
+        // the density wins while the text fits
+        assert_eq!(row_for_text(28.0, 16.0), 28.0);
+        // a large font makes the row taller: the line and 4 points above and below
+        assert_eq!(row_for_text(28.0, 26.5), 35.0);
+        // a large icon (the row asked for) keeps its height
+        assert_eq!(row_for_text(56.0, 26.5), 56.0);
+    }
 }

@@ -250,7 +250,7 @@ pub fn show<K: Clone + Eq + Hash + std::fmt::Debug + Send + Sync + 'static>(
         let key = &row.key;
         let id = o.id.with(("row", key));
         let sense = if o.movable { Sense::click_and_drag() } else { Sense::click() };
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), o.row_height), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), finder_style::grid_style::fit_row(ui, o.row_height)), Sense::hover());
         let response = ui.interact(rect, id, sense);
         drawn.push((index, rect));
         if o.movable && response.drag_started() {
@@ -263,7 +263,7 @@ pub fn show<K: Clone + Eq + Hash + std::fmt::Debug + Send + Sync + 'static>(
 
         // the chevron: its own click folds, the rest of the row selects
         let chevron = row.has_children.then(|| {
-            let hit = Rect::from_center_size(egui::pos2(x + 7.0, rect.center().y), vec2(20.0, o.row_height.min(24.0)));
+            let hit = Rect::from_center_size(egui::pos2(x + 7.0, rect.center().y), vec2(20.0, finder_style::grid_style::fit_row(ui, o.row_height).min(24.0)));
             ui.interact(hit, id.with("chevron"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand)
         });
         // the trash, in place of the count: seen while the row is under the pointer (and no row is moved), or armed
