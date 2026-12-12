@@ -1,169 +1,228 @@
 {
- "name": "ocean",
- "description": "Bleus froids, coins très arrondis, coudes arrondis, triangles",
- "opacity": 1.0,
- "light": {
-  "colors.panel": "#eef3f8ff",
-  "colors.window": "#eef3f8ff",
-  "colors.text_edit_bg": "#ffffffff",
-  "colors.striped_bg": "#1f5fa00c",
-  "colors.code_bg": "#dde7f2ff",
-  "colors.text": "#2c3e55ff",
-  "colors.strong_text": "#0b1a2cff",
-  "colors.weak_text": "#2c3e5599",
-  "colors.hyperlink": "#1f6fd6ff",
-  "colors.selection_bg": "#9cc7f5ff",
-  "colors.selection_stroke": "#1b4f94ff",
-  "colors.separator": "#c3d3e6ff",
-  "widgets.noninteractive.fill": "#eef3f8ff",
-  "widgets.inactive.fill": "#dde7f2ff",
-  "widgets.inactive.weak_fill": "#dde7f2ff",
-  "widgets.hovered.fill": "#cddceeff",
-  "widgets.hovered.weak_fill": "#cddceeff",
-  "widgets.active.fill": "#b9cee8ff",
-  "widgets.active.weak_fill": "#b9cee8ff",
-  "widgets.open.fill": "#cddceeff",
-  "widgets.open.weak_fill": "#cddceeff",
-  "widgets.noninteractive.rounding": 10,
-  "widgets.inactive.rounding": 10,
-  "widgets.hovered.rounding": 10,
-  "widgets.active.rounding": 10,
-  "widgets.open.rounding": 10,
-  "window.rounding": 10,
-  "window.menu_rounding": 10,
-  "window.stroke": [
-   1.0,
-   "#c3d3e6ff"
-  ],
-  "grid.row_line": [
-   1.0,
-   "#c3d3e699"
-  ],
-  "grid.column_line": [
-   1.0,
-   "#c3d3e6ff"
-  ],
-  "grid.guide_line": [
-   1.5,
-   "#7aa5d8ff"
-  ],
-  "grid.guide_radius": 7.0,
-  "grid.chevron": "triangle",
-  "grid.chevron_color": "#2c3e5599",
-  "grid.chevron_hover_color": "#0b1a2cff",
-  "grid.chevron_size": 4.0,
-  "popups.dropdown_fill": "#eaf4ffff",
-  "popups.menu_fill": "#eaf4fff5",
-  "popups.tooltip_fill": "#eaf4fff5",
-  "menu.hovered.weak_fill": "#2f8fd8c0",
-  "menu.inactive.rounding": 8,
-  "sidebar.inactive.weak_fill": "#2f8fd822",
-  "popups.window_fill": "#f2f8ffff"
- },
- "dark": {
-  "colors.panel": "#14202eff",
-  "colors.window": "#14202eff",
-  "colors.text_edit_bg": "#0e1722ff",
-  "colors.striped_bg": "#ffffff0a",
-  "colors.code_bg": "#0b131cff",
-  "colors.text": "#c5d6eaff",
-  "colors.strong_text": "#f2f8ffff",
-  "colors.weak_text": "#c5d6ea99",
-  "colors.hyperlink": "#6aaaf5ff",
-  "colors.selection_bg": "#1f4f8aff",
-  "colors.selection_stroke": "#a8d0ffff",
-  "colors.separator": "#2b3c52ff",
-  "widgets.noninteractive.fill": "#14202eff",
-  "widgets.inactive.fill": "#1f3248ff",
-  "widgets.inactive.weak_fill": "#1f3248ff",
-  "widgets.hovered.fill": "#27405cff",
-  "widgets.hovered.weak_fill": "#27405cff",
-  "widgets.active.fill": "#2f4e72ff",
-  "widgets.active.weak_fill": "#2f4e72ff",
-  "widgets.open.fill": "#27405cff",
-  "widgets.open.weak_fill": "#27405cff",
-  "widgets.noninteractive.rounding": 10,
-  "widgets.inactive.rounding": 10,
-  "widgets.hovered.rounding": 10,
-  "widgets.active.rounding": 10,
-  "widgets.open.rounding": 10,
-  "window.rounding": 10,
-  "window.menu_rounding": 10,
-  "window.stroke": [
-   1.0,
-   "#2b3c52ff"
-  ],
-  "grid.row_line": [
-   1.0,
-   "#2b3c5299"
-  ],
-  "grid.column_line": [
-   1.0,
-   "#2b3c52ff"
-  ],
-  "grid.guide_line": [
-   1.5,
-   "#4a78b0ff"
-  ],
-  "grid.guide_radius": 7.0,
-  "grid.chevron": "triangle",
-  "grid.chevron_color": "#c5d6ea99",
-  "grid.chevron_hover_color": "#f2f8ffff",
-  "grid.chevron_size": 4.0,
-  "popups.dropdown_fill": "#0b2540ff",
-  "popups.menu_fill": "#0b2540f5",
-  "popups.tooltip_fill": "#0b2540f5",
-  "menu.hovered.weak_fill": "#2f8fd8c0",
-  "menu.inactive.rounding": 8,
-  "sidebar.inactive.weak_fill": "#2f8fd833",
-  "popups.window_fill": "#0f2a46ff"
- },
- "app": {
+  "name": "ocean",
+  "description": "Bleus froids, coins très arrondis, coudes arrondis, triangles",
+  "opacity": 1.0,
+  "primitives": {
+    "blue.50": "#eef5fd",
+    "blue.100": "#dde7f2",
+    "blue.150": "#c5d6ec",
+    "blue.200": "#afccec",
+    "blue.300": "#6aaaf5",
+    "blue.350": "#7aa5d8",
+    "blue.500": "#308bd5",
+    "blue.650": "#1e5495",
+    "blue.700": "#2f4e72",
+    "blue.750": "#2a3e56",
+    "blue.800": "#1f3248",
+    "blue.850": "#0f243a",
+    "blue.900": "#0c1826",
+    "red.400": "#e5484d",
+    "white": "#ffffff",
+    "radius.none": 0,
+    "radius.s": 8,
+    "radius.m": 10,
+    "radius.l": 16,
+    "space.1": 4,
+    "space.2": 8,
+    "space.3": 12,
+    "space.4": 16,
+    "space.6": 24,
+    "space.8": 32
+  },
+  "roles": {
+    "light": {
+      "ink": "{blue.750}",
+      "ink.strong": "{blue.900}",
+      "ink.weak": "{blue.750}/60",
+      "link": "{blue.500}",
+      "selection": "{blue.200}",
+      "selection.ink": "{blue.650}",
+      "surface.panel": "{blue.50}",
+      "surface.window": "{blue.50}",
+      "line": "{blue.150}",
+      "surface.field": "{white}",
+      "surface.code": "{blue.100}",
+      "surface.stripe": "{blue.650}/4.7",
+      "surface.menu": "{blue.50}/96"
+    },
+    "dark": {
+      "ink": "{blue.150}",
+      "ink.strong": "{blue.50}",
+      "ink.weak": "{blue.150}/60",
+      "link": "{blue.300}",
+      "selection": "{blue.650}",
+      "selection.ink": "{blue.150}",
+      "surface.panel": "{blue.850}",
+      "surface.window": "{blue.850}",
+      "line": "{blue.750}",
+      "surface.field": "{blue.900}",
+      "surface.code": "{blue.900}",
+      "surface.stripe": "{white}/4",
+      "surface.menu": "{blue.850}/96"
+    }
+  },
   "light": {
-   "edge": [
-    1,
-    "#2f8fd855"
-   ],
-   "line": [
-    1,
-    "#2f8fd844"
-   ],
-   "hover_fill": "#2f8fd826",
-   "select_fill": "#2f8fd855",
-   "item_rounding": 10,
-   "card_rounding": 14,
-   "dialog_rounding": 18,
-   "dock_rounding": 16,
-   "pane_rounding": 14,
-   "pane_margin": 10,
-   "unified_gap": 10,
-   "help_list_width": 210,
-   "help_text_width": 680,
-   "danger": "#e5484d",
-   "dialog_fill": "#f2f8fff5"
+    "colors.panel": "{surface.panel}",
+    "colors.window": "{surface.window}",
+    "colors.text_edit_bg": "{surface.field}",
+    "colors.striped_bg": "{surface.stripe}",
+    "colors.code_bg": "{surface.code}",
+    "colors.text": "{ink}",
+    "colors.strong_text": "{ink.strong}",
+    "colors.weak_text": "{ink.weak}",
+    "colors.hyperlink": "{link}",
+    "colors.selection_bg": "{selection}",
+    "colors.selection_stroke": "{selection.ink}",
+    "colors.separator": "{line}",
+    "widgets.noninteractive.fill": "{surface.panel}",
+    "widgets.inactive.fill": "{surface.code}",
+    "widgets.inactive.weak_fill": "{surface.code}",
+    "widgets.hovered.fill": "{blue.150}",
+    "widgets.hovered.weak_fill": "{blue.150}",
+    "widgets.active.fill": "{blue.200}",
+    "widgets.active.weak_fill": "{blue.200}",
+    "widgets.open.fill": "{blue.150}",
+    "widgets.open.weak_fill": "{blue.150}",
+    "widgets.noninteractive.rounding": "{radius.m}",
+    "widgets.inactive.rounding": "{radius.m}",
+    "widgets.hovered.rounding": "{radius.m}",
+    "widgets.active.rounding": "{radius.m}",
+    "widgets.open.rounding": "{radius.m}",
+    "window.rounding": "{radius.m}",
+    "window.menu_rounding": "{radius.m}",
+    "window.stroke": [
+      1.0,
+      "{line}"
+    ],
+    "grid.row_line": [
+      1.0,
+      "{blue.150}/60"
+    ],
+    "grid.column_line": [
+      1.0,
+      "{line}"
+    ],
+    "grid.guide_line": [
+      1.5,
+      "{blue.350}"
+    ],
+    "grid.guide_radius": "{radius.s}",
+    "grid.chevron": "triangle",
+    "grid.chevron_color": "{ink.weak}",
+    "grid.chevron_hover_color": "{ink.strong}",
+    "grid.chevron_size": 4.0,
+    "popups.dropdown_fill": "{blue.50}",
+    "popups.menu_fill": "{surface.menu}",
+    "popups.tooltip_fill": "{surface.menu}",
+    "menu.hovered.weak_fill": "{blue.500}/75.3",
+    "menu.inactive.rounding": "{radius.s}",
+    "sidebar.inactive.weak_fill": "{blue.500}/13.3",
+    "popups.window_fill": "{blue.50}"
   },
   "dark": {
-   "edge": [
-    1,
-    "#2f8fd855"
-   ],
-   "line": [
-    1,
-    "#2f8fd844"
-   ],
-   "hover_fill": "#2f8fd826",
-   "select_fill": "#2f8fd855",
-   "item_rounding": 10,
-   "card_rounding": 14,
-   "dialog_rounding": 18,
-   "dock_rounding": 16,
-   "pane_rounding": 14,
-   "pane_margin": 10,
-   "unified_gap": 10,
-   "help_list_width": 210,
-   "help_text_width": 680,
-   "danger": "#e5484d",
-   "dialog_fill": "#0b2540f5"
+    "colors.panel": "{surface.panel}",
+    "colors.window": "{surface.window}",
+    "colors.text_edit_bg": "{surface.field}",
+    "colors.striped_bg": "{surface.stripe}",
+    "colors.code_bg": "{surface.code}",
+    "colors.text": "{ink}",
+    "colors.strong_text": "{ink.strong}",
+    "colors.weak_text": "{ink.weak}",
+    "colors.hyperlink": "{link}",
+    "colors.selection_bg": "{selection}",
+    "colors.selection_stroke": "{selection.ink}",
+    "colors.separator": "{line}",
+    "widgets.noninteractive.fill": "{surface.panel}",
+    "widgets.inactive.fill": "{blue.800}",
+    "widgets.inactive.weak_fill": "{blue.800}",
+    "widgets.hovered.fill": "{blue.750}",
+    "widgets.hovered.weak_fill": "{blue.750}",
+    "widgets.active.fill": "{blue.700}",
+    "widgets.active.weak_fill": "{blue.700}",
+    "widgets.open.fill": "{blue.750}",
+    "widgets.open.weak_fill": "{blue.750}",
+    "widgets.noninteractive.rounding": "{radius.m}",
+    "widgets.inactive.rounding": "{radius.m}",
+    "widgets.hovered.rounding": "{radius.m}",
+    "widgets.active.rounding": "{radius.m}",
+    "widgets.open.rounding": "{radius.m}",
+    "window.rounding": "{radius.m}",
+    "window.menu_rounding": "{radius.m}",
+    "window.stroke": [
+      1.0,
+      "{line}"
+    ],
+    "grid.row_line": [
+      1.0,
+      "{blue.750}/60"
+    ],
+    "grid.column_line": [
+      1.0,
+      "{line}"
+    ],
+    "grid.guide_line": [
+      1.5,
+      "{blue.500}"
+    ],
+    "grid.guide_radius": "{radius.s}",
+    "grid.chevron": "triangle",
+    "grid.chevron_color": "{ink.weak}",
+    "grid.chevron_hover_color": "{ink.strong}",
+    "grid.chevron_size": 4.0,
+    "popups.dropdown_fill": "{blue.850}",
+    "popups.menu_fill": "{surface.menu}",
+    "popups.tooltip_fill": "{surface.menu}",
+    "menu.hovered.weak_fill": "{blue.500}/75.3",
+    "menu.inactive.rounding": "{radius.s}",
+    "sidebar.inactive.weak_fill": "{blue.500}/20",
+    "popups.window_fill": "{blue.850}"
+  },
+  "app": {
+    "light": {
+      "edge": [
+        1,
+        "{blue.500}/33.3"
+      ],
+      "line": [
+        1,
+        "{blue.500}/26.7"
+      ],
+      "hover_fill": "{blue.500}/15",
+      "select_fill": "{blue.500}/33.3",
+      "item_rounding": "{radius.m}",
+      "card_rounding": "{radius.l}",
+      "dialog_rounding": "{radius.l}",
+      "dock_rounding": "{radius.l}",
+      "pane_rounding": "{radius.l}",
+      "pane_margin": "{space.2}",
+      "unified_gap": "{space.2}",
+      "help_list_width": 210,
+      "help_text_width": 680,
+      "danger": "{red.400}",
+      "dialog_fill": "{blue.50}/96"
+    },
+    "dark": {
+      "edge": [
+        1,
+        "{blue.500}/33.3"
+      ],
+      "line": [
+        1,
+        "{blue.500}/26.7"
+      ],
+      "hover_fill": "{blue.500}/15",
+      "select_fill": "{blue.500}/33.3",
+      "item_rounding": "{radius.m}",
+      "card_rounding": "{radius.l}",
+      "dialog_rounding": "{radius.l}",
+      "dock_rounding": "{radius.l}",
+      "pane_rounding": "{radius.l}",
+      "pane_margin": "{space.2}",
+      "unified_gap": "{space.2}",
+      "help_list_width": 210,
+      "help_text_width": 680,
+      "danger": "{red.400}",
+      "dialog_fill": "{surface.menu}"
+    }
   }
- }
 }

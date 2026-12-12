@@ -271,7 +271,7 @@ impl FinderApp {
                 screen.center(),
                 egui::Align2::CENTER_CENTER,
                 format!("Déposer pour {} dans « {} »", if operation == "move" { "déplacer" } else { "copier" }, folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
-                egui::FontId::proportional(20.0),
+                egui::FontId::proportional(finder_style::scale::text::XL),
                 Color32::WHITE,
             );
         }

@@ -240,6 +240,8 @@ struct Saved {
     /// an accent chosen with the color picker
     accent_custom: Option<[u8; 3]>,
     show_hidden: bool,
+    /// the rows of the views in the comfortable density (32 points), else compact (24)
+    comfort_rows: bool,
     /// Windows: the folders in the blue of the Finder, not the yellow of the Explorer
     blue_folders: bool,
     /// reload the style sheet when its file changes
@@ -308,6 +310,7 @@ impl Default for Saved {
             looks: Default::default(),
             accent_custom: None,
             show_hidden: false,
+            comfort_rows: false,
             blue_folders: !cfg!(target_os = "macos"),
             watch_sheet: false,
             dock: None,
@@ -408,6 +411,8 @@ pub struct FinderApp {
     custom_titlebar: bool,
     terminals: Terminals,
     pub show_hidden: bool,
+    /// the rows of the views in the comfortable density (`Saved::comfort_rows`)
+    pub comfort_rows: bool,
     /// the bar of the list and of the tree is shown even when nothing of it applies (`Saved::view_bar`)
     pub view_bar: bool,
     blue_folders: bool,
@@ -654,6 +659,7 @@ impl FinderApp {
             looks: self.looks.clone(),
             accent_custom: self.accent_custom,
             show_hidden: self.show_hidden,
+            comfort_rows: self.comfort_rows,
             blue_folders: self.blue_folders,
             sheet_name: Some(self.sheet.clone()),
             show_dock: false,
@@ -724,6 +730,7 @@ impl FinderApp {
         let sheet = saved.sheet_name.clone().unwrap_or_else(|| "finder".to_owned());
         crate::sheets::set_current(&sheet);
         let core = default_core();
+        finder_style::grid_style::set_comfort(saved.comfort_rows);
         let mut views = Views::new(&core, &folder, saved.show_hidden);
         views.set_column_widths(&saved.column_widths);
         views.set_hidden_columns(&saved.hidden_columns);
@@ -788,6 +795,7 @@ impl FinderApp {
             custom_titlebar,
             terminals: Terminals::new(&folder_for_terminal, font_path.as_deref()),
             show_hidden: saved.show_hidden,
+            comfort_rows: saved.comfort_rows,
             view_bar: saved.view_bar,
             blue_folders: saved.blue_folders,
             closed_sections: saved.closed_sections.iter().cloned().collect(),
@@ -920,6 +928,7 @@ impl eframe::App for FinderApp {
             looks: self.looks.clone(),
             accent_custom: self.accent_custom,
             show_hidden: self.show_hidden,
+            comfort_rows: self.comfort_rows,
             blue_folders: self.blue_folders,
             watch_sheet: self.watch_sheet,
             dock: self.dock.as_ref().and_then(|d| serde_json::to_string(d).ok()),
@@ -1338,9 +1347,6 @@ fn exists_fast(path: &Path) -> bool {
     probe(format!("exists:{}", path.display()), true, 5.0, move || owned.exists())
 }
 
-/// The heights of the top and bottom bands, in the sidebar and in the body
-/// The color of the error texts ((220, 90, 90))
-pub const ERROR_COLOR: egui::Color32 = egui::Color32::from_rgb(220, 90, 90);
 
 pub const TOP_H: f32 = 40.0;
 /// the key of the rectangle of the header of a tag, which the dock leaves clear of the sheet of its pane

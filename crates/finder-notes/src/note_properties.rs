@@ -417,7 +417,7 @@ fn rename_bar(ui: &mut Ui, state: &mut NotePropertiesState, fm: &Frontmatter, o:
         ui.label(format!("{} {}", o.rename_label, from));
         let (enter, escape) = name_field(ui, &mut buffer, &o.name_hint, first);
         let to = buffer.trim().to_owned();
-        let ok = ui.button("OK").clicked() || enter;
+        let ok = ui.add(finder_widgets::button::button(finder_widgets::button::Role::Primary, "OK")).clicked() || enter;
         if escape || finder_widgets::icons::close_button(ui).clicked() {
             done = true;
         } else if ok && !to.is_empty() && to != from {

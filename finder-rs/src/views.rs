@@ -19,7 +19,6 @@ use crate::app::{FinderApp, ViewMode};
 use crate::model::SortKey;
 use crate::tagsui;
 
-const ROW_HEIGHT: f32 = 24.0;
 const DATE_FORMAT: &str = finder_files::files::HUMAN_DATES;
 /// The size of the icons of the icon view
 pub const ICON_SIZE: f32 = 56.0;
@@ -494,7 +493,7 @@ pub fn show(app: &mut FinderApp, ui: &mut egui::Ui) {
             Shape::Icons { icon: app.icon_view_size.unwrap_or(ICON_SIZE), tile: Vec2Size { w: 1.0, h: 1.0 }, per_row: 1, catalog, headers: headers(), groups: vec![] }
         } else {
             let columns: Vec<(Column, f32)> = catalog.into_iter().map(|c| (c, 0.0)).collect();
-            Shape::List { columns, headers: headers(), date_format: DATE_FORMAT.into(), row_height: finder_files::files::list_row_height(ROW_HEIGHT, finder_files::files::list_icon_size(ui.visuals().dark_mode)), groups: vec![] }
+            Shape::List { columns, headers: headers(), date_format: DATE_FORMAT.into(), row_height: finder_files::files::list_row_height(finder_style::grid_style::row_height(), finder_files::files::list_icon_size(ui.visuals().dark_mode)), groups: vec![] }
         };
         let menus = {
             let hooks = hooks(app);

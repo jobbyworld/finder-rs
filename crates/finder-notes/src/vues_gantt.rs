@@ -196,8 +196,8 @@ pub fn gantt_view(ui: &mut Ui, state: &mut GanttViewState, input: &CalendarInput
     }
 
     let v = ui.visuals().clone();
-    let font = FontId::proportional(12.0);
-    let small = FontId::proportional(10.5);
+    let font = FontId::proportional(finder_style::scale::text::S);
+    let small = FontId::proportional(finder_style::scale::text::XS);
     let accent = v.selection.bg_fill;
     let grid = v.widgets.noninteractive.bg_stroke.color.gamma_multiply(0.6);
     let date_movable = layout.date.as_deref().and_then(|d| date_def(input.defs, d)).is_some();
