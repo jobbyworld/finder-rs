@@ -2,9 +2,13 @@
 
 ## Unreleased
 
+- **Accessibility and captures (UX audit, continuous part).**
+  - *Names for a screen reader:* the buttons that show only an icon, the cells of the segmented controls (with their state), the tabs of the dock (title, the one shown) and their crosses, the window buttons, the pins and titles of the sections, the chips of the filters and their switches, the check boxes of the tags are named (`finder_widgets::a11y`: `tip`, `name`, `toggle`); their tooltip is that name.
+  - *Focus visible from the keyboard:* the control reached with Tab gets a ring of the accent around it; a click does not leave one (`finder_style::style::focus_ring`).
+  - *`cargo xtask shots`:* the captures listed in `xtask/shots.txt`, each in a fresh home, saved in `target/shots`; `--compare DIR` lists those that changed. `FINDER_ACTION=label` runs an action at the start (or `palette`), so that a capture shows a pane or a dialog.
 - **The screen reorganized (UX audit, phase 3, without the right panel, which waits for a decision).**
   - *Toolbar while a file is open:* the buttons of the views (tree, list, icons) are hidden, its modes (Édition / Source, Vue / Source) take their place; ↑ keeps its meaning, up one level: from the file to its folder (it closed the file under a ✕ before; ⌘↑ does the same).
-  - *Theme and settings:* one button at the right of the toolbar (its icon is the theme chosen) opens a menu with Clair, Sombre, Thème du système and Réglages…; the bottom bar keeps the path and the count.
+  - *Theme and settings:* one button at the right of the toolbar (its icon is the theme chosen) opens a menu with Clair, Sombre, Thème du système, Réglages… and Aide (F1); the bottom bar keeps the path and the count.
   - *The origin of a value* is marked at the right of the name of a property: written in the file (a note), kept in the base, inherited from a folder, a summary of the folder, computed by a formula (a tooltip says it).
   - *Bottom drawer:* the help opens in the tabs of the terminals, below the folder (a drawer is made when there is no terminal), and the folder keeps 240 points of height over it (`central_min_height` of the `"app"` section).
   - *One list of the properties:* the properties pane is it. It shows the keys of the front matter of a note with the other properties, and the mark of a value says « écrite dans le fichier » only for a value read from the front matter (`meta_values.source = fm`, `MetaStore::meta_from_file`); a value typed in the app on a file that is not a note, or written by a rule, is « gardée dans la base ». The *Propriétés* block above a note is an option (*Réglages › Notes › Bloc Propriétés dans la note*, off by default), shown anyway while the panes are hidden, where it is the only place of the properties.

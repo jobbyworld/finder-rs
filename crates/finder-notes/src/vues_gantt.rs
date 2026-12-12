@@ -153,13 +153,13 @@ pub fn gantt_view(ui: &mut Ui, state: &mut GanttViewState, input: &CalendarInput
         let page = Duration::days((shown_days * 3 / 4).max(1));
         let side = ui.text_style_height(&egui::TextStyle::Button);
         let icon = |name: &str, bytes: &'static [u8], ui: &Ui| egui::Image::from_bytes(format!("bytes://glyph/{name}.svg"), bytes).tint(ui.visuals().text_color()).fit_to_exact_size(vec2(side, side));
-        if ui.add(egui::Button::image(icon("chevron-left", CHEVRON_LEFT, ui))).on_hover_text("Plus tôt").clicked() {
+        if finder_widgets::a11y::tip(ui.add(egui::Button::image(icon("chevron-left", CHEVRON_LEFT, ui))), "Plus tôt").clicked() {
             state.origin = Some(origin - page);
         }
         if ui.button("Aujourd’hui").clicked() {
             state.origin = Some(today - Duration::days(shown_days / 5));
         }
-        if ui.add(egui::Button::image(icon("chevron-right", CHEVRON_RIGHT, ui))).on_hover_text("Plus tard").clicked() {
+        if finder_widgets::a11y::tip(ui.add(egui::Button::image(icon("chevron-right", CHEVRON_RIGHT, ui))), "Plus tard").clicked() {
             state.origin = Some(origin + page);
         }
         ui.add_space(8.0);

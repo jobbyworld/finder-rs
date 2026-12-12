@@ -218,6 +218,10 @@ impl FinderApp {
                 super::settings::request_open(ui.ctx());
                 ui.close();
             }
+            if ui.add(egui::Button::image_and_text(glyphs::image(glyphs::by_name("help"), 14.0, tint), "Aide").shortcut_text("F1")).clicked() {
+                self.show_help("", None);
+                ui.close();
+            }
         });
         if before != self.theme {
             self.apply_theme(ui.ctx());

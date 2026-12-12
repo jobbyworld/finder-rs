@@ -51,9 +51,8 @@ pub fn segmented(ui: &mut Ui, id: &str, size: f32, cells: &[Cell]) -> Segments {
         let cell_rect = Rect::from_min_size(rect.min + egui::vec2(cell_size.x * i as f32, 0.0), cell_size);
         let sense = if c.enabled { Sense::click() } else { Sense::hover() };
         let mut response = ui.interact(cell_rect, ui.scope_id().with((id, i)), sense);
-        if !c.tip.is_empty() {
-            response = response.on_hover_text(c.tip.as_str());
-        }
+        // the tip is the name of the cell for a screen reader, with its state
+        response = crate::a11y::toggle(response, &c.tip, c.on);
         if c.on {
             ui.painter().rect_filled(cell_rect.shrink(2.0), inner, visuals.selection.bg_fill);
         } else if response.hovered() && c.enabled {

@@ -1,14 +1,14 @@
 # L'audit UX : ce qui reste à faire
 
-L'audit de l'expérience et du design system (décembre 2026) prévoit quatre phases. Les phases 0 à 2 sont faites,
-dans les PR #74, #75 et #76 :
+L'audit de l'expérience et du design system (décembre 2026) prévoit quatre phases, faites dans les PR #74 à #77 ;
+la partie « En continu » est commencée sur la branche `ux-phase-4`. Les phases :
 - phase 0 : formats en français, contexte exact, ordre naturel, points de suspension ;
 - phase 1 : lisible sur tout fond ;
 - phase 2 : feuilles en trois niveaux sur des échelles fermées, tailles de texte, densités, boutons par rôle.
 
 ## Phase 3 : réorganiser l'écran
 
-Fait sur la branche `ux-phase-3` : la barre d'outils en mode fichier, le thème et les réglages dans la barre
+Fait dans la PR #77 : la barre d'outils en mode fichier, le thème et les réglages dans la barre
 d'outils, la provenance des valeurs marquée dans le volet Propriétés, l'aide dans le tiroir du bas avec la hauteur
 minimale de la vue centrale, la liste unique des propriétés (le volet ; le bloc en tête d'une note devient une option).
 Reste : le panneau de droite, à arbitrer.
@@ -25,9 +25,17 @@ Reste : le panneau de droite, à arbitrer.
 
 ## En continu
 
-- `cargo xtask shots` : refaire les captures dans un dossier personnel isolé (`FINDER_SHOT`, avec un état injecté)
-  et les comparer à chaque changement de style.
-- Une variable `FINDER_ACTION`, pour capturer aussi la palette, les dialogues et les menus. Les captures ne peuvent
-  pas les ouvrir aujourd'hui.
-- Des libellés d'accessibilité (AccessKit) sur les boutons d'icône, et un focus visible au clavier sur tous les
-  contrôles (les champs de texte ont leur anneau depuis la phase 2).
+Fait sur `ux-phase-4` :
+- `cargo xtask shots` : les captures de `xtask/shots.txt`, chacune dans un dossier personnel neuf, dans
+  `target/shots` ; `--compare DIR` liste celles qui ont changé (comparaison octet par octet).
+- `FINDER_ACTION` : une action lancée au démarrage (son libellé, ou son début ; `palette`), pour capturer la palette,
+  un volet, un dialogue.
+- Les noms d'accessibilité (AccessKit) des boutons d'icône, des cellules des contrôles segmentés, des onglets et de
+  leurs croix, des boutons de la fenêtre, des épingles et des puces de filtre (`finder_widgets::a11y`).
+- Le focus visible au clavier : un anneau de l'accent autour du contrôle atteint par Tab (`style::focus_ring`).
+
+Reste :
+- Les menus et la fenêtre des réglages ne sont pas capturés (un clic pour l'un, une fenêtre à part pour l'autre).
+- La comparaison des captures est octet par octet : un écart d'un pixel compte autant qu'un volet déplacé.
+- Les contrôles dessinés à la main qui restent sans nom : les lignes des listes de menus, la grille, le kanban, le
+  calendrier ; à vérifier avec VoiceOver.

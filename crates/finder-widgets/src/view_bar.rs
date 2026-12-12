@@ -473,9 +473,14 @@ fn chip(ui: &mut egui::Ui, id: Id, switch: Option<bool>, lead: Lead, text: &str,
     let size = vec2(pad + knob_w + icon + gap + galley.size().x + gap + end + pad - 2.0, 24.0);
     let (rect, body) = ui.allocate_exact_size(size, Sense::click());
     let cross = Rect::from_center_size(pos2(rect.right() - pad + 2.0 - end / 2.0, rect.center().y), vec2(end + 2.0, end + 2.0));
-    let cross_hit = ui.interact(cross, id.with("cross"), Sense::click());
+    let cross_hit = crate::a11y::name(ui.interact(cross, id.with("cross"), Sense::click()), &format!("Retirer {text}"));
     let knob = Rect::from_min_size(pos2(rect.left() + pad, rect.center().y - 5.0), vec2(18.0, 10.0));
-    let knob_hit = switch.map(|_| ui.interact(knob.expand(3.0), id.with("switch"), Sense::click()));
+    let knob_hit = switch.map(|state| {
+        let label = format!("Activer {text}");
+        let hit = ui.interact(knob.expand(3.0), id.with("switch"), Sense::click());
+        hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, state, &label));
+        hit
+    });
     let over_part = cross_hit.hovered() || knob_hit.as_ref().is_some_and(|k| k.hovered());
     let over = ui.rect_contains_pointer(rect);
     let v = ui.visuals();
@@ -910,7 +915,7 @@ fn rule_row(
             let side = ui.text_style_height(&egui::TextStyle::Body);
             let tint = if *pin { ui.visuals().hyperlink_color } else { ui.visuals().weak_text_color() };
             let image = egui::Image::from_bytes("bytes://finder-columns-pin.svg", ICON_PIN).tint(tint).fit_to_exact_size(vec2(side, side));
-            if ui.add(egui::Button::image(image).frame(false)).on_hover_text(if *pin { "Désépingler (ne plus montrer au-dessus du tableau)" } else { "Épingler au-dessus du tableau" }).clicked() {
+            if crate::a11y::tip(ui.add(egui::Button::image(image).frame(false)), if *pin { "Désépingler (ne plus montrer au-dessus du tableau)" } else { "Épingler au-dessus du tableau" }).clicked() {
                 *pin = !*pin;
             }
         }

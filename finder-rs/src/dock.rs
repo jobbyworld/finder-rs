@@ -394,8 +394,12 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
         let draggable = self.is_tile_draggable(tiles, tile_id);
         let response = ui.interact(rect, id, if draggable { Sense::click_and_drag() } else { Sense::click() });
         let response = if draggable { response.on_hover_cursor(self.tab_hover_cursor_icon()) } else { response };
+        // for a screen reader: a tab, its title and whether it is the one shown
+        let title = galley.text().to_owned();
+        let active = state.active;
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, active, &title));
         if ui.is_rect_visible(rect) && !state.is_being_dragged {
-            let close = state.closable.then(|| ui.interact(tab_paint::close_rect(rect, x_margin), ui.auto_id_with("tab_close_btn"), Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::Default));
+            let close = state.closable.then(|| finder_widgets::a11y::name(ui.interact(tab_paint::close_rect(rect, x_margin), ui.auto_id_with("tab_close_btn"), Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::Default), &format!("Fermer l'onglet {title}")));
             let size = look.icon_size;
             let paint_icon = move |ui: &egui::Ui, spot: egui::Rect, color: egui::Color32| {
                 if let Some(icon) = icon {

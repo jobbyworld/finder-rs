@@ -999,6 +999,22 @@ impl eframe::App for FinderApp {
                 _ => {}
             }
         }
+        // for the checks of the look: an action run at the start (FINDER_ACTION=the label of an action, its start
+        // enough, case ignored; `palette` opens the palette), so that the captures show a dialog, the settings, a pane
+        if let Ok(wanted) = std::env::var("FINDER_ACTION") {
+            if ui.ctx().cumulative_frame_nr() == 25 {
+                let wanted = wanted.trim().to_lowercase();
+                if wanted == "palette" {
+                    self.open_palette();
+                } else if let Some(action) = crate::actions::ACTIONS.iter().find(|a| a.label.to_lowercase() == wanted).or_else(|| crate::actions::ACTIONS.iter().find(|a| a.label.to_lowercase().starts_with(&wanted))) {
+                    let ctx = ui.ctx().clone();
+                    if (action.enabled)(self) {
+                        (action.run)(self, &ctx);
+                    }
+                    finder_style::dlog!("captures", "FINDER_ACTION : {}", action.label);
+                }
+            }
+        }
         // for the checks of the look: a pane of the dock shown by itself (FINDER_PANE=activity, tags, recent...)
         if let Some(name) = std::env::var_os("FINDER_PANE") {
             if ui.ctx().cumulative_frame_nr() == 20 {

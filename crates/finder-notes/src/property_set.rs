@@ -732,7 +732,7 @@ fn editor(ui: &mut Ui, state: &mut PropertySetState, p: &Property, o: &PropertyS
 pub fn link_buttons(ui: &mut Ui, kind: crate::meta::LinkKind, values: &[String]) {
     for value in values {
         let (Some(href), Some(glyph)) = (kind.href(value), kind.glyph()) else { continue };
-        if ui.add(egui::Button::image(glyph.image(ui.visuals().text_color().gamma_multiply(0.75), 14.0)).frame(false)).on_hover_text(format!("Ouvrir {value}")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        if finder_widgets::a11y::tip(ui.add(egui::Button::image(glyph.image(ui.visuals().text_color().gamma_multiply(0.75), 14.0)).frame(false)), &format!("Ouvrir {value}")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             finder_style::links::open_link(ui.ctx(), &href);
         }
     }
@@ -743,7 +743,7 @@ fn date_calendar(ui: &mut Ui, state: &mut PropertySetState, p: &Property, field:
     use finder_widgets::date_pick::{date_picker_at, parse_label};
     let today = chrono::Local::now().date_naive();
     let open = state.date_open.as_ref().is_some_and(|(id, _)| *id == p.id);
-    let button = ui.add_enabled(p.editable(), egui::Button::image(finder_widgets::icons::Glyph::Calendar.image(ui.visuals().text_color().gamma_multiply(0.75), 14.0)).frame(false));
+    let button = finder_widgets::a11y::tip(ui.add_enabled(p.editable(), egui::Button::image(finder_widgets::icons::Glyph::Calendar.image(ui.visuals().text_color().gamma_multiply(0.75), 14.0)).frame(false)), "Choisir une date");
     if button.clicked() {
         state.date_open = if open { None } else { Some((p.id.clone(), parse_label(&p.value, &p.date, today))) };
     }

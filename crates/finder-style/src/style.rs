@@ -631,13 +631,26 @@ pub fn scale_text(ui: &mut egui::Ui, factor: f32) {
     }
 }
 
-/// The ring of the focused text field: egui outlines it with the ink of the selection (`selection.stroke`), white
-/// on the light theme, which vanishes on a white popup or panel. Called at the end of a frame, it draws a line of the
-/// accent (the fill of the selection, opaque) around the field that has the focus, on its layer and in its clip.
+/// The ring of the focus, called at the end of a frame. A text field: egui outlines it with the ink of the selection
+/// (`selection.stroke`), white on the light theme, which vanishes on a white popup or panel; a line of the accent
+/// (the fill of the selection, opaque) is drawn inside it. Any other control (a button, a cell, a tab), when the
+/// keyboard brought the focus to it: a ring of the accent just around it, on its layer and in its clip.
 pub fn focus_ring(ctx: &egui::Context) {
+    // the keyboard moves the focus (Tab, the arrows) until the pointer is pressed: only then is the focus of a button
+    // shown, a click does not leave a ring behind
+    let id_nav = egui::Id::unique("finder-style-keyboard-nav");
+    let (keys, pointer) = ctx.input(|i| (i.key_pressed(egui::Key::Tab), i.pointer.any_pressed()));
+    let mut keyboard = ctx.data(|d| d.get_temp::<bool>(id_nav)).unwrap_or(false);
+    if keys {
+        keyboard = true;
+    } else if pointer {
+        keyboard = false;
+    }
+    ctx.data_mut(|d| d.insert_temp(id_nav, keyboard));
     let Some(id) = ctx.memory(|m| m.focused()) else { return };
-    if egui::TextEdit::load_state(ctx, id).is_none() {
-        return; // only the text fields: the other widgets show their focus themselves
+    let text_field = egui::TextEdit::load_state(ctx, id).is_some();
+    if !text_field && !keyboard {
+        return;
     }
     let Some(response) = ctx.read_response(id) else { return };
     if !response.visible() || response.interact_rect.width() < 4.0 {
@@ -646,11 +659,13 @@ pub fn focus_ring(ctx: &egui::Context) {
     let visuals = ctx.global_style().visuals.clone();
     let accent = visuals.selection.bg_fill.to_opaque();
     let radius = visuals.widgets.active.corner_radius;
-    let clip = response.interact_rect.expand(2.0);
-    ctx.layer_painter(response.layer_id).with_clip_rect(clip).rect_stroke(
-        response.rect,
-        radius,
-        egui::Stroke::new(1.5, accent),
-        egui::StrokeKind::Inside,
-    );
+    if text_field {
+        // inside the field, over its outline (the field draws its own frame up to its edge)
+        let clip = response.interact_rect.expand(2.0);
+        ctx.layer_painter(response.layer_id).with_clip_rect(clip).rect_stroke(response.rect, radius, egui::Stroke::new(1.5, accent), egui::StrokeKind::Inside);
+    } else {
+        // any other control reached by the keyboard: a ring just around it
+        let clip = response.interact_rect.expand(4.0);
+        ctx.layer_painter(response.layer_id).with_clip_rect(clip).rect_stroke(response.interact_rect.expand(1.0), radius, egui::Stroke::new(2.0, accent), egui::StrokeKind::Outside);
+    }
 }
