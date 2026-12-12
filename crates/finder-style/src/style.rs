@@ -541,15 +541,18 @@ pub fn glass_style(style: &mut Style, tint: Option<Color32>) {
     widgets.noninteractive.weak_bg_fill = with_alpha(base, 0);
     widgets.noninteractive.bg_stroke = Stroke::new(1.0, highlight(if dark { 30 } else { 120 }));
 
+    // the outline of a field or a button is a line of the ink of the theme: pale on the dark theme, dark on the
+    // light one (a white outline vanishes on the white of a popup)
+    let outline = |alpha: u8| if dark { highlight(alpha) } else { Color32::from_black_alpha(alpha) };
     for (widget, alpha, stroke_alpha) in [
-        (&mut widgets.inactive, fill, if dark { 35 } else { 170 }),
-        (&mut widgets.hovered, hover, if dark { 70 } else { 230 }),
-        (&mut widgets.active, active, if dark { 90 } else { 255 }),
-        (&mut widgets.open, active, if dark { 90 } else { 255 }),
+        (&mut widgets.inactive, fill, if dark { 35 } else { 38 }),
+        (&mut widgets.hovered, hover, if dark { 70 } else { 64 }),
+        (&mut widgets.active, active, if dark { 90 } else { 90 }),
+        (&mut widgets.open, active, if dark { 90 } else { 90 }),
     ] {
         widget.bg_fill = highlight(alpha);
         widget.weak_bg_fill = highlight(alpha);
-        widget.bg_stroke = Stroke::new(1.0, highlight(stroke_alpha));
+        widget.bg_stroke = Stroke::new(1.0, outline(stroke_alpha));
         widget.corner_radius = CornerRadius::same(10);
         widget.expansion = 0.0;
     }
