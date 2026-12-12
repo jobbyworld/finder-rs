@@ -25,9 +25,45 @@ Les propriétés de la note sont celles du panneau de droite, qui montre l’en-
 - `[texte](autre.md#partie)` : un fichier à côté de la note ;
 - un lien web s’ouvre dans le navigateur.
 
+## Les liens d’un diagramme ou d’un SVG
+
+Dans un diagramme mermaid, `click` lie un nœud à un titre de la note ou à une autre note ; un clic sur le nœud l’ouvre (la main le montre au survol, la cible s’affiche en bulle) :
+
+```mermaid
+flowchart LR
+  A[Contexte] --> B[Décision] --> C[Suite]
+  click A href "#Contexte"
+  click B "[[Décisions 2026#Budget]]"
+  click C "suite.md#Calendrier"
+```
+
+- `"#Titre"` : un titre de cette note ;
+- `"[[Autre note]]"`, `"[[Autre note#Titre]]"` : une autre note, comme un [lien](help:notes#les-liens) (une note qui manque est proposée à la création) ;
+- `"fichier.md#Titre"` : un fichier à côté de la note ; une adresse `https://…` s’ouvre dans le navigateur.
+
+Une image SVG de la note (`![[schema.svg]]`, `![](img/schema.svg)`) suit ses liens de la même façon : chaque `<a href="…">` du fichier devient une zone cliquable, avec les mêmes cibles. Une cible relative l’est au dossier du SVG (`autre.md` dans `img/schema.svg` ouvre `img/autre.md`).
+
 ## Les inclusions
 
-`![[Autre note]]` montre l’autre note **dans** celle-ci, dans un cadre avec son titre (un clic sur le titre l’ouvre) ; `![[Autre note#Titre]]` une seule section, `![[image.png|300]]` une image (300 points de large), `![[Vue.vues]]` une [vue](help:vues) ; un PDF inclus est un lien vers le fichier. Le contenu inclus se lit seulement : il se modifie dans sa propre note. Une note incluse qui manque, ou qui s’inclut elle-même, est dite dans son cadre. Un changement de la note incluse sur le disque se voit après un instant.
+`![[Autre note]]` montre l’autre note **dans** celle-ci, dans un cadre avec son titre (un clic sur le titre l’ouvre) ; `![[Autre note#Titre]]` une seule section, `![[image.png|300]]` une image (300 points de large), `![[Vue.vues]]` une [vue](help:vues), `![[doc.pdf#page=3]]` un [extrait de PDF](help:notes#un-extrait-de-pdf). Le contenu inclus se lit seulement : il se modifie dans sa propre note. Une note incluse qui manque, ou qui s’inclut elle-même, est dite dans son cadre. Un changement de la note incluse sur le disque se voit après un instant.
+
+## Un extrait de PDF
+
+`![[doc.pdf]]` montre la première page du PDF dans la note. Après `#`, en option, séparés par `&`, avec les noms et l’unité du PDF : le **point** (1/72 de pouce).
+
+- `page=3` : la page (à partir de 1) ;
+- `viewrect=gauche,haut,largeur,hauteur` : la zone montrée, comme dans un lien vers un PDF d’Acrobat (ses paramètres d’ouverture) : depuis le coin en haut à gauche de la page telle qu’elle s’affiche, y vers le bas (`viewrect=72,100,300,200`) ;
+- `fitr=gauche,bas,droite,haut` : la même zone écrite comme une destination `/FitR` du fichier : dans l’espace du PDF, y vers le haut depuis le bas de la page (`fitr=72,492,372,692` sur une page Letter de 792 points de haut). Les nombres d’une destination du PDF se recopient tels quels.
+
+Sans zone, la page entière.
+
+Après la barre, en option, la taille en points : `|400` la largeur, `|x200` la hauteur, `|400x200` la zone tenue dans 400 sur 200. La zone garde ses proportions. Sans taille, elle est montrée à sa taille (un point de la page pour un point de l’écran), au plus la largeur de la colonne.
+
+```
+![[rapport.pdf#page=2&viewrect=0,396,612,396|500]]
+```
+
+Un clic sur l’extrait ouvre le PDF à sa page, en haut de sa zone. Un PDF changé sur le disque est redessiné. Une page qui n’existe pas, une zone hors de la page, un PDF protégé par un mot de passe ou une option inconnue sont dits à la place de l’extrait. L’extrait se voit dans le mode Édition ; l’aperçu du panneau de droite ne montre pas les inclusions.
 
 ## L’enregistrement
 
