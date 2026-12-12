@@ -47,7 +47,7 @@ fn disposition_icon(ui: &mut egui::Ui, d: Disposition) -> egui::Response {
         let max = egui::pos2(area.min.x + edge(&cols, *c1) + cols[*c1], area.min.y + edge(&rows, *r1) + rows[*r1]);
         painter.rect_filled(Rect::from_min_max(min, max), 2.0, text.gamma_multiply(if *strong { 0.55 } else { 0.28 }));
     }
-    painter.text(egui::pos2(rect.center().x, rect.bottom() - 11.0), Align2::CENTER_CENTER, name, FontId::proportional(12.0), text);
+    painter.text(egui::pos2(rect.center().x, rect.bottom() - 11.0), Align2::CENTER_CENTER, name, FontId::proportional(finder_style::scale::text::S), text);
     response
 }
 
@@ -235,7 +235,7 @@ fn window_schema(ui: &mut egui::Ui, dark: bool, self_outline: &dyn Fn(bool) -> (
         // the label stays readable on a light block as on a dark one
         let fill = color(b);
         let light = 0.299 * f32::from(fill.r()) + 0.587 * f32::from(fill.g()) + 0.114 * f32::from(fill.b()) > 150.0;
-        painter.text(rect.center(), Align2::CENTER_CENTER, b.label(), FontId::proportional(10.5), if light { Color32::from_gray(60) } else { Color32::WHITE });
+        painter.text(rect.center(), Align2::CENTER_CENTER, b.label(), FontId::proportional(finder_style::scale::text::XS), if light { Color32::from_gray(60) } else { Color32::WHITE });
         if hovered == Some(b) {
             painter.rect_filled(slot(b), 0.0, highlight.gamma_multiply(0.5));
             painter.rect_filled(rect, r, highlight);

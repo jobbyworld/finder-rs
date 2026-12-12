@@ -25,7 +25,7 @@ impl FinderApp {
                     if ui.button("Annuler").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                         keep = false;
                     }
-                    if ui.button("Renommer").clicked() || (edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
+                    if ui.add(finder_widgets::button::button(finder_widgets::button::Role::Primary, "Renommer")).clicked() || (edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
                         apply = true;
                     }
                 });
@@ -68,7 +68,7 @@ impl FinderApp {
                     if ui.button("Garder").clicked() {
                         keep = false;
                     }
-                    let forget = ui.button(RichText::new("Oublier leurs étiquettes et propriétés").color(crate::sheets::color("danger", ui.visuals().dark_mode).unwrap_or(Color32::RED)));
+                    let forget = ui.add(finder_widgets::button::button(finder_widgets::button::Role::Danger, "Oublier leurs étiquettes et propriétés"));
                     if forget.clicked() {
                         yes = true;
                     }
@@ -95,7 +95,7 @@ impl FinderApp {
                     if ui.button("Annuler").clicked() {
                         keep = false;
                     }
-                    let delete = ui.button(RichText::new("Supprimer").color(crate::sheets::color("danger", ui.visuals().dark_mode).unwrap_or(Color32::RED)));
+                    let delete = ui.add(finder_widgets::button::button(finder_widgets::button::Role::Danger, "Supprimer"));
                     // the button that confirms has the focus when the window opens: Enter validates, Tab goes to Annuler
                     let id = egui::Id::unique("delete-focus");
                     if !ctx.data(|d| d.get_temp::<bool>(id).unwrap_or(false)) {
@@ -129,7 +129,7 @@ impl FinderApp {
                     if ui.button("Annuler").clicked() {
                         keep = false;
                     }
-                    let delete = ui.button(RichText::new("Supprimer").color(crate::sheets::color("danger", ui.visuals().dark_mode).unwrap_or(Color32::RED)));
+                    let delete = ui.add(finder_widgets::button::button(finder_widgets::button::Role::Danger, "Supprimer"));
                     // the button that confirms has the focus when the window opens: Enter validates, Tab goes to Annuler
                     let id = egui::Id::unique("delete-focus");
                     if !ctx.data(|d| d.get_temp::<bool>(id).unwrap_or(false)) {
@@ -161,7 +161,7 @@ impl FinderApp {
                 glyphs::modal_visuals(ui);
                 ui.set_width(340.0);
                 ui.label(text);
-                if ui.button("OK").clicked() {
+                if ui.add(finder_widgets::button::button(finder_widgets::button::Role::Primary, "OK")).clicked() {
                     close = true;
                 }
             });

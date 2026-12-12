@@ -1075,7 +1075,7 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
                 if ui.button("Annuler").clicked() {
                     manager.confirm_property = false;
                 }
-            } else if ui.button("Supprimer la propriété").clicked() {
+            } else if ui.add(finder_widgets::button::button(finder_widgets::button::Role::Danger, "Supprimer la propriété")).clicked() {
                 manager.confirm_property = true;
             }
         });
@@ -1145,7 +1145,7 @@ pub fn modal(app: &mut FinderApp, ctx: &egui::Context) {
 
 /// The panel of a new property: its name, type, group and description, then "Créer"
 fn new_property_form(ui: &mut egui::Ui, manager: &mut Manager, store: &mut finder_store::tagstore::TagStore, created: &mut Option<i64>) {
-    ui.label(RichText::new("Nouvelle propriété").strong().size(15.0));
+    ui.label(RichText::new("Nouvelle propriété").strong().size(finder_style::scale::text::L));
     ui.add_space(6.0);
     let field_w = (ui.available_width() - 110.0).max(180.0);
     egui::Grid::new("meta-new-fields").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
@@ -1179,12 +1179,12 @@ fn new_property_form(ui: &mut egui::Ui, manager: &mut Manager, store: &mut finde
     ui.add_space(8.0);
     let taken = store.meta_defs().iter().any(|d| d.name.to_lowercase() == manager.new_name.trim().to_lowercase());
     if taken && !manager.new_name.trim().is_empty() {
-        ui.colored_label(crate::app::ERROR_COLOR, "Une propriété porte déjà ce nom");
+        ui.colored_label(ui.visuals().error_fg_color, "Une propriété porte déjà ce nom");
     }
     ui.horizontal(|ui| {
         let ok = !manager.new_name.trim().is_empty() && !taken;
         let enter = ui.input(|i| i.key_pressed(egui::Key::Enter)) && ok;
-        if ui.add_enabled(ok, egui::Button::new("Créer").min_size(egui::vec2(88.0, 26.0))).clicked() || enter {
+        if ui.add_enabled(ok, finder_widgets::button::button(finder_widgets::button::Role::Primary, "Créer").min_size(egui::vec2(88.0, 26.0))).clicked() || enter {
             if let Some(id) = store.create_meta(&manager.new_name, MetaType::ALL[manager.new_type]) {
                 if let Some(mut def) = store.meta_def(id) {
                     def.config.group = manager.new_group.trim().to_owned();
@@ -1251,7 +1251,7 @@ fn rule_preview(ui: &mut egui::Ui, preview: &Preview) {
                         if *ok {
                             ui.label(line);
                         } else {
-                            ui.label(line.color(crate::app::ERROR_COLOR)).on_hover_text("Refusée : propriété inconnue, ou valeur qui n'est pas de son type");
+                            ui.label(line.color(ui.visuals().error_fg_color)).on_hover_text("Refusée : propriété inconnue, ou valeur qui n'est pas de son type");
                         }
                     }
                 });
@@ -1275,12 +1275,12 @@ const RULES_HELP: &str = "Sous un dossier, chaque niveau de sous-dossiers rempli
 fn rule_check(ui: &mut egui::Ui, pattern: &str, names: &[String]) {
     match finder_notes::meta::Pattern::parse(pattern) {
         None => {
-            ui.colored_label(crate::app::ERROR_COLOR, "Aucun {nom} dans le motif");
+            ui.colored_label(ui.visuals().error_fg_color, "Aucun {nom} dans le motif");
         }
         Some(p) => {
             let missing: Vec<&str> = p.names().into_iter().filter(|n| !names.contains(&n.to_lowercase())).collect();
             if !missing.is_empty() {
-                ui.colored_label(crate::app::ERROR_COLOR, format!("Propriété inconnue : {}", missing.join(", ")));
+                ui.colored_label(ui.visuals().error_fg_color, format!("Propriété inconnue : {}", missing.join(", ")));
             }
         }
     }
@@ -1338,7 +1338,7 @@ pub fn rules_modal(app: &mut FinderApp, ctx: &egui::Context) {
         |ui| {
             crate::glyphs::modal_visuals(ui);
             if adding {
-                ui.label(RichText::new("Nouvelle règle").strong().size(15.0));
+                ui.label(RichText::new("Nouvelle règle").strong().size(finder_style::scale::text::L));
                 ui.add_space(6.0);
                 let field_w = (ui.available_width() - 110.0).max(180.0);
                 egui::Grid::new("rule-new").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
@@ -1404,7 +1404,7 @@ pub fn rules_modal(app: &mut FinderApp, ctx: &egui::Context) {
                         if ui.button("Annuler").clicked() {
                             ui_state.confirm_delete = false;
                         }
-                    } else if ui.button("Supprimer la règle").clicked() {
+                    } else if ui.add(finder_widgets::button::button(finder_widgets::button::Role::Danger, "Supprimer la règle")).clicked() {
                         ui_state.confirm_delete = true;
                     }
                 });

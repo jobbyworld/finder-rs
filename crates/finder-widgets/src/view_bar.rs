@@ -557,7 +557,7 @@ fn bar_button(ui: &mut egui::Ui, icon: Icon, title: &str, active: bool, open: bo
 /// Couleur) and a cross that hides it are at the right
 pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opts: HeaderOptions, choices: &mut dyn FnMut(&str) -> Vec<String>) {
     let id = id.with("view-bar");
-    let mut toggle_menu: Option<(BarMenu, Pos2)> = None;
+    let mut toggle_menu: Option<(BarMenu, egui::Rect)> = None;
     let open = state.bar_popup.map(|(m, _)| m);
     if shown(state) && rect.height() > 0.0 {
         let inner = rect.shrink2(vec2(8.0, 0.0));
@@ -573,27 +573,29 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
             ui.add_space(4.0);
             let b = bar_button(ui, ICON_COLOR, "Couleur", !state.colors.is_empty(), open == Some(BarMenu::Color));
             if b.clicked() {
-                toggle_menu = Some((BarMenu::Color, b.rect.left_bottom()));
+                toggle_menu = Some((BarMenu::Color, b.rect));
             }
             let b = bar_button(ui, ICON_SORT, "Tri", !state.then_by.is_empty(), open == Some(BarMenu::Sort));
             if b.clicked() {
-                toggle_menu = Some((BarMenu::Sort, b.rect.left_bottom()));
+                toggle_menu = Some((BarMenu::Sort, b.rect));
             }
             let filters = state.filters.values().any(|f| !f.is_empty()) || state.quick.iter().any(|q| q.applies());
             let b = bar_button(ui, ICON_FILTER, "Filtre", filters, open == Some(BarMenu::Filter));
             if b.clicked() {
-                toggle_menu = Some((BarMenu::Filter, b.rect.left_bottom()));
+                toggle_menu = Some((BarMenu::Filter, b.rect));
             }
             if opts.settings && !state.catalog.is_empty() {
                 let b = bar_button(ui, ICON_FIELDS, "Champs", false, state.settings_at.is_some());
                 if b.clicked() {
-                    state.settings_at = Some(b.rect.left_bottom() + vec2(0.0, 2.0));
+                    // the corner of the button on the side the panel opens to (see `settings_popup`)
+                    let corner = if b.rect.center().x > ui.ctx().content_rect().center().x { b.rect.right_bottom() } else { b.rect.left_bottom() };
+                    state.settings_at = Some(corner + vec2(0.0, 4.0));
                 }
             }
             if !opts.groups.is_empty() {
                 let b = bar_button(ui, ICON_ROWS, "Lignes", !state.group.is_empty(), open == Some(BarMenu::Lines));
                 if b.clicked() {
-                    toggle_menu = Some((BarMenu::Lines, b.rect.left_bottom()));
+                    toggle_menu = Some((BarMenu::Lines, b.rect));
                 }
             }
             chips_right = ui.min_rect().left() - 8.0;
@@ -608,7 +610,7 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
             let title = group_title(state, opts);
             let c = chip(ui, id.with("chip-group"), None, Lead::Icon(ICON_GROUP), &format!("Groupé par {}", title.to_lowercase()), true, "Grouper les lignes");
             if c.clicked {
-                toggle_menu = Some((BarMenu::Lines, c.rect.left_bottom()));
+                toggle_menu = Some((BarMenu::Lines, c.rect));
             }
             if c.removed {
                 state.group.clear();
@@ -626,7 +628,7 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
             if c.clicked {
                 // a pinned filter with a value opens the control of its value only
                 let menu = if q.pinned && q.cond.op.needs_value() { BarMenu::Value(n) } else { BarMenu::Filter };
-                toggle_menu = Some((menu, c.rect.left_bottom()));
+                toggle_menu = Some((menu, c.rect));
             }
             if c.switched {
                 state.quick[n].active = !state.quick[n].active;
@@ -644,7 +646,7 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
             let text = format!("{} : {}", title_of(state, &key), summary(ty, &state.filters[&key]));
             let c = chip(ui, id.with(("chip-filter", &key)), None, Lead::Icon(type_icon(ty)), &text, true, "Filtre de l’en-tête : modifiable par l’entonnoir de la colonne");
             if c.clicked {
-                toggle_menu = Some((BarMenu::Filter, c.rect.left_bottom()));
+                toggle_menu = Some((BarMenu::Filter, c.rect));
             }
             if c.removed {
                 state.filters.remove(&key);
@@ -656,7 +658,7 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
             parts.extend(state.then_by.iter().map(|(k, asc)| format!("{} {}", title_of(state, k), arrow(*asc))));
             let c = chip(ui, id.with("chip-sort"), None, Lead::Icon(ICON_SORT), &parts.join(", "), true, "Modifier le tri");
             if c.clicked {
-                toggle_menu = Some((BarMenu::Sort, c.rect.left_bottom()));
+                toggle_menu = Some((BarMenu::Sort, c.rect));
             }
             if c.removed {
                 state.then_by.clear();
@@ -672,7 +674,7 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
             };
             let c = chip(ui, id.with("chip-color"), None, Lead::Swatch(state.colors[0].color), &text, true, "Modifier les couleurs");
             if c.clicked {
-                toggle_menu = Some((BarMenu::Color, c.rect.left_bottom()));
+                toggle_menu = Some((BarMenu::Color, c.rect));
             }
             if c.removed {
                 state.colors.clear();
@@ -686,12 +688,20 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
             state.bar_popup = None;
             egui::Popup::close_id(ui.ctx(), popup_id);
         } else {
-            state.bar_popup = Some((menu, at + vec2(0.0, 4.0)));
+            state.bar_popup = Some((menu, at));
             state.bar_popup_new = true;
         }
     }
     popup(ui, id, popup_id, state, opts, choices);
 }
+
+/// The widths of the menus of the bar: the one of their rows of rules (the toggle, the pin, the column, the operator,
+/// the value and the cross for a filter), fixed so that a wrapped explanation or the button that adds a rule, which
+/// take the width they are given, do not widen the menu; *Lignes* is the width of a list of choices
+const MENU_FILTER_WIDTH: f32 = 470.0;
+const MENU_COLOR_WIDTH: f32 = 420.0;
+const MENU_SORT_WIDTH: f32 = 340.0;
+const MENU_LINES_WIDTH: f32 = crate::menu_list::LIST_WIDTH + 20.0;
 
 /// The menu of the bar that is open: a menu of egui, so the lists that open inside it keep it open
 fn popup(ui: &mut egui::Ui, id: Id, popup_id: Id, state: &mut ColumnsState, opts: HeaderOptions, choices: &mut dyn FnMut(&str) -> Vec<String>) {
@@ -700,7 +710,14 @@ fn popup(ui: &mut egui::Ui, id: Id, popup_id: Id, state: &mut ColumnsState, opts
     let widgets = ui.ctx().global_style().visuals.widgets.clone();
     let command = std::mem::take(&mut state.bar_popup_new).then_some(egui::SetOpenCommand::Bool(true));
     let opened = command.is_some();
-    egui::Popup::new(popup_id, ui.ctx().clone(), egui::PopupAnchor::Position(at), ui.layer_id())
+    // under its button, on the side of the button: a button of the right of the window opens its menu to the left
+    // (its right edge on the one of the button), one of the left to the right; the other side, or above, when there
+    // is no room
+    let align = if at.center().x > ui.ctx().content_rect().center().x { egui::RectAlign::BOTTOM_END } else { egui::RectAlign::BOTTOM_START };
+    egui::Popup::new(popup_id, ui.ctx().clone(), egui::PopupAnchor::ParentRect(at), ui.layer_id())
+        .align(align)
+        .align_alternatives(&[egui::RectAlign::BOTTOM_START, egui::RectAlign::BOTTOM_END, egui::RectAlign::TOP_START, egui::RectAlign::TOP_END])
+        .gap(4.0)
         .kind(egui::PopupKind::Menu)
         .layout(Layout::top_down_justified(Align::Min))
         .style(finder_style::style::menu_style())
@@ -737,13 +754,26 @@ fn pick_column(ui: &mut egui::Ui, id: Id, shown: &str, cols: &[Col], skip: &[Str
     picked
 }
 
-/// A title of a menu with its button *+ Ajouter* at the right: the column picked
-fn section_head(ui: &mut egui::Ui, id: Id, title: &str, tip: &str, cols: &[Col]) -> Option<String> {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(title).strong()).on_hover_text(tip);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| pick_column(ui, id.with("add"), "+ Ajouter", cols, &[], 100.0)).inner
-    })
-    .inner
+/// The title of a menu. Its explanation is a weak text under it while the menu has no rule (a tooltip over an empty
+/// menu covered it), then the tooltip of the title
+fn section_title(ui: &mut egui::Ui, title: &str, tip: &str, empty: Option<&str>) {
+    let title = ui.label(RichText::new(title).strong());
+    match empty {
+        Some(none) => {
+            ui.label(RichText::new(none).weak());
+            ui.add(egui::Label::new(RichText::new(tip).small().weak()).wrap());
+        }
+        None => {
+            title.on_hover_text(tip);
+        }
+    }
+}
+
+/// The button that adds a rule, under the rules of a menu and as wide as it: the column picked
+fn add_rule(ui: &mut egui::Ui, id: Id, label: &str, cols: &[Col]) -> Option<String> {
+    ui.add_space(finder_style::scale::space(1));
+    let width = ui.available_width();
+    pick_column(ui, id.with("add"), label, cols, &[], width)
 }
 
 /// The value of a condition: the values of a column of choices (one, or a list of boxes), else a text
@@ -919,6 +949,7 @@ fn color_swatch(ui: &mut egui::Ui, current: &mut Color32) {
 }
 
 fn lines_menu(ui: &mut egui::Ui, state: &mut ColumnsState, opts: HeaderOptions) {
+    ui.set_width(MENU_LINES_WIDTH);
     ui.label(RichText::new("Grouper par").strong());
     ui.selectable_value(&mut state.group, String::new(), "Aucun groupe");
     // the groups of the view (the files), then the meta properties of choices under their groups
@@ -959,16 +990,10 @@ fn group_title(state: &ColumnsState, opts: HeaderOptions) -> String {
 }
 
 fn filter_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, choices: &mut dyn FnMut(&str) -> Vec<String>) {
-    ui.set_min_width(520.0);
+    ui.set_width(MENU_FILTER_WIDTH);
     let cols = columns(state);
     let tip = "Les filtres ne gardent que les lignes qui y répondent. Un filtre épinglé reste au-dessus du tableau : un clic sur son interrupteur l’active ou le désactive";
-    if let Some(key) = section_head(ui, id.with("filters"), "Filtres", tip, &cols) {
-        let ty = col(&cols, &key).map_or(DataType::Text, |c| c.ty);
-        state.quick.push(QuickFilter { cond: Condition::new(&key, ty), active: true, pinned: false });
-    }
-    if state.quick.is_empty() {
-        ui.label(RichText::new("Aucun filtre : « + Ajouter » en choisit la colonne.").weak());
-    }
+    section_title(ui, "Filtres", tip, state.quick.is_empty().then_some("Aucun filtre"));
     let mut remove = None;
     for (n, q) in state.quick.iter_mut().enumerate() {
         let QuickFilter { cond, active, pinned } = q;
@@ -978,6 +1003,10 @@ fn filter_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, choices: &mu
     }
     if let Some(n) = remove {
         state.quick.remove(n);
+    }
+    if let Some(key) = add_rule(ui, id.with("filters"), "+ Ajouter un filtre", &cols) {
+        let ty = col(&cols, &key).map_or(DataType::Text, |c| c.ty);
+        state.quick.push(QuickFilter { cond: Condition::new(&key, ty), active: true, pinned: false });
     }
     // the filters of the funnels of the header: shown here, changed there
     let keys: Vec<String> = state.filters.iter().filter(|(_, f)| !f.is_empty()).map(|(k, _)| k.clone()).collect();
@@ -1000,16 +1029,14 @@ fn filter_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, choices: &mu
 }
 
 fn sort_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState) {
-    ui.set_min_width(360.0);
+    ui.set_width(MENU_SORT_WIDTH);
     let cols = columns(state);
     if state.sort_key.is_empty() {
         state.sort_key = "name".to_owned();
     }
     let taken: Vec<String> = std::iter::once(state.sort_key.clone()).chain(state.then_by.iter().map(|(k, _)| k.clone())).collect();
     let tip = "Les critères suivants départagent les lignes que les premiers laissent égales. Le clic sur un titre de colonne change le premier";
-    if let Some(key) = section_head(ui, id.with("sort"), "Trier", tip, &cols.iter().filter(|c| !taken.contains(&c.key)).cloned().collect::<Vec<_>>()) {
-        state.then_by.push((key, true));
-    }
+    section_title(ui, "Trier", tip, None);
     let mut removed = None;
     for row in 0..1 + state.then_by.len() {
         let (key, ascending) = if row == 0 { (state.sort_key.clone(), state.ascending) } else { state.then_by[row - 1].clone() };
@@ -1040,20 +1067,16 @@ fn sort_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState) {
     if let Some(i) = removed {
         state.then_by.remove(i);
     }
+    if let Some(key) = add_rule(ui, id.with("sort"), "+ Ajouter un critère", &cols.iter().filter(|c| !taken.contains(&c.key)).cloned().collect::<Vec<_>>()) {
+        state.then_by.push((key, true));
+    }
 }
 
 fn color_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, choices: &mut dyn FnMut(&str) -> Vec<String>) {
-    ui.set_min_width(500.0);
+    ui.set_width(MENU_COLOR_WIDTH);
     let cols = columns(state);
     let tip = "Une règle colore les lignes qui répondent à sa condition ; la première qui répond donne sa couleur";
-    if let Some(key) = section_head(ui, id.with("colors"), "Couleurs", tip, &cols) {
-        let ty = col(&cols, &key).map_or(DataType::Text, |c| c.ty);
-        let color = PALETTE[state.colors.len() % PALETTE.len()];
-        state.colors.push(ColorRule { cond: Condition::new(&key, ty), color });
-    }
-    if state.colors.is_empty() {
-        ui.label(RichText::new("Aucune règle : « + Ajouter » en choisit la colonne.").weak());
-    }
+    section_title(ui, "Couleurs", tip, state.colors.is_empty().then_some("Aucune règle"));
     let mut remove = None;
     for (n, rule) in state.colors.iter_mut().enumerate() {
         let ColorRule { cond, color } = rule;
@@ -1063,6 +1086,11 @@ fn color_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, choices: &mut
     }
     if let Some(n) = remove {
         state.colors.remove(n);
+    }
+    if let Some(key) = add_rule(ui, id.with("colors"), "+ Ajouter une couleur", &cols) {
+        let ty = col(&cols, &key).map_or(DataType::Text, |c| c.ty);
+        let color = PALETTE[state.colors.len() % PALETTE.len()];
+        state.colors.push(ColorRule { cond: Condition::new(&key, ty), color });
     }
 }
 

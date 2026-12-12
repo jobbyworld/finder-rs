@@ -8,6 +8,7 @@ pub mod debuglog;
 pub mod grid_style;
 pub mod links;
 pub mod popup_style;
+pub mod scale;
 pub mod settings;
 pub mod style;
 

@@ -447,11 +447,11 @@ pub fn menu_config() -> egui::containers::menu::MenuConfig {
 fn modern_text_styles(style: &mut Style) {
     use FontFamily::{Monospace, Proportional};
     style.text_styles = [
-        (TextStyle::Small, FontId::new(11.5, Proportional)),
-        (TextStyle::Body, FontId::new(14.0, Proportional)),
-        (TextStyle::Button, FontId::new(14.0, Proportional)),
-        (TextStyle::Heading, FontId::new(20.0, bold_family())),
-        (TextStyle::Monospace, FontId::new(13.0, Monospace)),
+        (TextStyle::Small, FontId::new(crate::scale::text::S, Proportional)),
+        (TextStyle::Body, FontId::new(crate::scale::text::BODY, Proportional)),
+        (TextStyle::Button, FontId::new(crate::scale::text::BODY, Proportional)),
+        (TextStyle::Heading, FontId::new(crate::scale::text::XL, bold_family())),
+        (TextStyle::Monospace, FontId::new(crate::scale::text::M, Monospace)),
     ]
     .into();
 }
@@ -541,15 +541,18 @@ pub fn glass_style(style: &mut Style, tint: Option<Color32>) {
     widgets.noninteractive.weak_bg_fill = with_alpha(base, 0);
     widgets.noninteractive.bg_stroke = Stroke::new(1.0, highlight(if dark { 30 } else { 120 }));
 
+    // the outline of a field or a button is a line of the ink of the theme: pale on the dark theme, dark on the
+    // light one (a white outline vanishes on the white of a popup)
+    let outline = |alpha: u8| if dark { highlight(alpha) } else { Color32::from_black_alpha(alpha) };
     for (widget, alpha, stroke_alpha) in [
-        (&mut widgets.inactive, fill, if dark { 35 } else { 170 }),
-        (&mut widgets.hovered, hover, if dark { 70 } else { 230 }),
-        (&mut widgets.active, active, if dark { 90 } else { 255 }),
-        (&mut widgets.open, active, if dark { 90 } else { 255 }),
+        (&mut widgets.inactive, fill, if dark { 35 } else { 38 }),
+        (&mut widgets.hovered, hover, if dark { 70 } else { 64 }),
+        (&mut widgets.active, active, if dark { 90 } else { 90 }),
+        (&mut widgets.open, active, if dark { 90 } else { 90 }),
     ] {
         widget.bg_fill = highlight(alpha);
         widget.weak_bg_fill = highlight(alpha);
-        widget.bg_stroke = Stroke::new(1.0, highlight(stroke_alpha));
+        widget.bg_stroke = Stroke::new(1.0, outline(stroke_alpha));
         widget.corner_radius = CornerRadius::same(10);
         widget.expansion = 0.0;
     }
@@ -626,4 +629,28 @@ pub fn scale_text(ui: &mut egui::Ui, factor: f32) {
     for font in ui.style_mut().text_styles.values_mut() {
         font.size *= factor;
     }
+}
+
+/// The ring of the focused text field: egui outlines it with the ink of the selection (`selection.stroke`), white
+/// on the light theme, which vanishes on a white popup or panel. Called at the end of a frame, it draws a line of the
+/// accent (the fill of the selection, opaque) around the field that has the focus, on its layer and in its clip.
+pub fn focus_ring(ctx: &egui::Context) {
+    let Some(id) = ctx.memory(|m| m.focused()) else { return };
+    if egui::TextEdit::load_state(ctx, id).is_none() {
+        return; // only the text fields: the other widgets show their focus themselves
+    }
+    let Some(response) = ctx.read_response(id) else { return };
+    if !response.visible() || response.interact_rect.width() < 4.0 {
+        return;
+    }
+    let visuals = ctx.global_style().visuals.clone();
+    let accent = visuals.selection.bg_fill.to_opaque();
+    let radius = visuals.widgets.active.corner_radius;
+    let clip = response.interact_rect.expand(2.0);
+    ctx.layer_painter(response.layer_id).with_clip_rect(clip).rect_stroke(
+        response.rect,
+        radius,
+        egui::Stroke::new(1.5, accent),
+        egui::StrokeKind::Inside,
+    );
 }

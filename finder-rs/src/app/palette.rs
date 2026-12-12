@@ -213,6 +213,8 @@ impl FinderApp {
         if slide < 1.0 {
             let mut page = ui.new_child(egui::UiBuilder::new().max_rect(area.translate(egui::vec2(-slide * area.width(), 0.0))));
             page.set_clip_rect(area);
+            // a margin above and below the field: its focus ring is not cut by the edge of the page
+            page.add_space(finder_style::scale::space(1));
             let edit = page.add(egui::TextEdit::singleline(&mut query).id(o.id.with("query")).hint_text("Rechercher une action…").desired_width(f32::INFINITY));
             if !on_tags && (o.autofocus || refocus) && !edit.has_focus() {
                 edit.request_focus();
@@ -221,11 +223,11 @@ impl FinderApp {
             if edit.changed() {
                 index = 0;
             }
-            page.add_space(4.0);
+            page.add_space(finder_style::scale::space(2));
             if rows.is_empty() {
                 page.weak("Aucune action");
             }
-            egui::ScrollArea::vertical().id_salt(o.id.with("actions")).max_height(page_size.y - 40.0).show(&mut page, |ui| {
+            egui::ScrollArea::vertical().id_salt(o.id.with("actions")).max_height(page_size.y - 52.0).show(&mut page, |ui| {
                 for (row, entry) in rows.iter().enumerate() {
                     let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::click());
                     if row == index && !on_tags && highlight_main {
@@ -242,9 +244,9 @@ impl FinderApp {
                         Some(i) => (actions::ACTIONS[*i].icon, actions::ACTIONS[*i].label),
                     };
                     glyphs::image(glyphs::by_name(icon), 16.0, color).paint_at(ui, egui::Rect::from_center_size(rect.left_center() + egui::vec2(18.0, 0.0), egui::vec2(16.0, 16.0)));
-                    ui.painter().text(rect.left_center() + egui::vec2(34.0, 0.0), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(14.0), color);
+                    ui.painter().text(rect.left_center() + egui::vec2(34.0, 0.0), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(finder_style::scale::text::BODY), color);
                     let right_text = if entry.is_none() { "›" } else { shortcuts[row].as_str() };
-                    ui.painter().text(rect.right_center() - egui::vec2(8.0, 0.0), egui::Align2::RIGHT_CENTER, right_text, egui::FontId::proportional(12.0), ui.visuals().weak_text_color());
+                    ui.painter().text(rect.right_center() - egui::vec2(8.0, 0.0), egui::Align2::RIGHT_CENTER, right_text, egui::FontId::proportional(finder_style::scale::text::S), ui.visuals().weak_text_color());
                     if r.hovered() && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
                         index = row;
                     }
@@ -270,6 +272,7 @@ impl FinderApp {
                     ui.weak(RichText::new("↑↓  Espace : cocher  ←  Échap").small());
                 });
             });
+            page.add_space(finder_style::scale::space(1));
             let edit = page.add(egui::TextEdit::singleline(&mut tag_query).id(o.id.with("tag-query")).hint_text("Chercher ou créer une étiquette (a/b/c)").desired_width(f32::INFINITY));
             if on_tags && (o.autofocus || refocus) && !edit.has_focus() {
                 edit.request_focus();
@@ -278,10 +281,11 @@ impl FinderApp {
             if edit.changed() {
                 cursor = 0;
             }
+            page.add_space(finder_style::scale::space(1));
             if selection.is_empty() {
                 page.weak("Aucun élément sélectionné : les cases sont inactives");
             }
-            egui::ScrollArea::vertical().id_salt(o.id.with("tags")).max_height(page_size.y - 84.0).show(&mut page, |ui| {
+            egui::ScrollArea::vertical().id_salt(o.id.with("tags")).max_height(page_size.y - 92.0).show(&mut page, |ui| {
                 let highlighted = cursor;
                 let row = |ui: &mut egui::Ui, n: usize, depth: usize, glyph: glyphs::Glyph, tint: Color32, label: &str, state: Option<u8>| {
                     let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::click());
@@ -306,7 +310,7 @@ impl FinderApp {
                         text_x = x + 26.0;
                     }
                     let color = if state.is_some() && selection.is_empty() { ui.visuals().weak_text_color() } else { ui.visuals().text_color() };
-                    ui.painter().text(egui::pos2(text_x, rect.center().y), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(14.0), color);
+                    ui.painter().text(egui::pos2(text_x, rect.center().y), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(finder_style::scale::text::BODY), color);
                     r
                 };
                 for (n, item) in items.iter().enumerate() {

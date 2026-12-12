@@ -2117,6 +2117,9 @@ pub fn draw_tree(
     let TreeParams { opts, headers, date_format, builtin, header, .. } = params;
     let opts = *opts;
     let ctx = ui.ctx().clone();
+    // a row of the tree is the interaction height and the gap under it: together, the row of the density
+    let gap = ui.spacing().item_spacing.y;
+    ui.spacing_mut().interact_size.y = (finder_style::grid_style::row_height() - gap).max(16.0);
 
     let id = ui.make_persistent_id(&view.borrow().id);
     {

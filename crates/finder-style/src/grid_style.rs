@@ -191,3 +191,25 @@ pub fn reset_style_tokens() {
     *NAME_SIZE.write().unwrap_or_else(|e| e.into_inner()) = [None, None];
     *LIST_ICON_SIZE.write().unwrap_or_else(|e| e.into_inner()) = [None, None];
 }
+
+/// The height of a row in the compact density, common to the list, the tree and the tables of a `.vues`
+pub const COMPACT_ROW: f32 = 24.0;
+/// The height of a row in the comfortable density
+pub const COMFORT_ROW: f32 = 32.0;
+
+static COMFORT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Chooses the density of the rows of every view: comfortable (32) or compact (24)
+pub fn set_comfort(comfort: bool) {
+    COMFORT.store(comfort, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the rows are in the comfortable density
+pub fn comfort() -> bool {
+    COMFORT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The height of a row of the views in the density chosen (a list with big icons makes its rows higher still)
+pub fn row_height() -> f32 {
+    if comfort() { COMFORT_ROW } else { COMPACT_ROW }
+}

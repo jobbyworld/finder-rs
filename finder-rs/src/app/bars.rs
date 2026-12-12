@@ -71,7 +71,7 @@ impl FinderApp {
             if show_search {
                 let folder = self.viewer_path().map(Path::to_path_buf).unwrap_or_else(|| self.folder().to_path_buf());
                 let name = folder.file_name().map_or_else(|| folder.display().to_string(), |n| n.to_string_lossy().into_owned());
-                let text = ui.painter().layout_no_wrap(name, egui::FontId::proportional(15.0), egui::Color32::WHITE).size().x;
+                let text = ui.painter().layout_no_wrap(name, egui::FontId::proportional(finder_style::scale::text::L), egui::Color32::WHITE).size().x;
                 let natural = text + 6.0 + 16.0 + 6.0 + 6.0 + 12.0 + 6.0 + 8.0;
                 if ui.available_width() - right_of(true) < natural {
                     show_search = false;

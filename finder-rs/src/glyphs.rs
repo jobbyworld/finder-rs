@@ -81,6 +81,7 @@ pub fn by_name(name: &str) -> Glyph {
         "home" => glyph!("home"),
         "image" => glyph!("image"),
         "list" => glyph!("list"),
+        "rows" => glyph!("rows"),
         "sliders" => glyph!("sliders"),
         "maximize" => glyph!("maximize"),
         "minimize" => glyph!("minimize"),
@@ -127,7 +128,7 @@ pub fn image(glyph: Glyph, size: f32, tint: Color32) -> egui::Image<'static> {
 
 /// The button of an icon: a frame only when selected (white icon on the accent color)
 pub fn button_of(ui: &egui::Ui, glyph: Glyph, size: f32, selected: bool) -> egui::Button<'static> {
-    let tint = if selected { Color32::WHITE } else { ui.visuals().text_color() };
+    let tint = if selected { ui.visuals().selection.stroke.color } else { ui.visuals().text_color() };
     egui::Button::image(image(glyph, size, tint)).selected(selected).frame_when_inactive(selected).min_size(egui::vec2(size + 14.0, size + 10.0))
 }
 

@@ -443,11 +443,11 @@ pub(crate) fn source_ui(ui: &mut egui::Ui, source: &mut Option<Source>, message:
     let mut save = None;
     let mut reload = false;
     ui.horizontal(|ui| {
-        if ui.add_enabled(src.dirty(), egui::Button::new("Enregistrer")).clicked() {
+        if ui.add_enabled(src.dirty(), finder_widgets::button::button(finder_widgets::button::Role::Primary, "Enregistrer")).clicked() {
             save = Some(false);
         }
         if src.conflict {
-            ui.label(RichText::new("Le fichier a changé sur le disque").color(crate::app::ERROR_COLOR));
+            ui.label(RichText::new("Le fichier a changé sur le disque").color(ui.visuals().error_fg_color));
             if ui.button("Écraser avec ma saisie").clicked() {
                 save = Some(true);
             }
@@ -458,7 +458,7 @@ pub(crate) fn source_ui(ui: &mut egui::Ui, source: &mut Option<Source>, message:
     });
     if let Some((line, since)) = message.as_ref() {
         if since.elapsed().as_secs_f32() < MESSAGE_SECONDS {
-            ui.label(RichText::new(line).color(crate::app::ERROR_COLOR));
+            ui.label(RichText::new(line).color(ui.visuals().error_fg_color));
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
         } else {
             *message = None;
@@ -480,7 +480,7 @@ pub(crate) fn source_ui(ui: &mut egui::Ui, source: &mut Option<Source>, message:
     if !src.errors.is_empty() {
         egui::Panel::bottom("base-source-errors").show(ui, |ui| {
             for (line, col, message) in src.errors.iter().take(MAX_ERRORS) {
-                ui.label(RichText::new(format!("Ligne {line}, col {col} : {message}")).color(crate::app::ERROR_COLOR));
+                ui.label(RichText::new(format!("Ligne {line}, col {col} : {message}")).color(ui.visuals().error_fg_color));
             }
         });
     }

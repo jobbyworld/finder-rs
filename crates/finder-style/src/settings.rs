@@ -133,7 +133,7 @@ pub fn settings_window(
             ui.horizontal(|ui| {
                 ui.heading(&o.title);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let cross = ui.add(egui::Button::new(RichText::new("×").size(15.0)).frame(false).min_size(vec2(26.0, 26.0)));
+                    let cross = ui.add(egui::Button::new(RichText::new("×").size(crate::scale::text::L)).frame(false).min_size(vec2(26.0, 26.0)));
                     if cross.on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Fermer (Échap)").clicked() {
                         events.push(SettingsEvent::Close);
                     }
@@ -289,8 +289,8 @@ fn list_ui(ui: &mut Ui, state: &mut SettingsState, o: &SettingsOptions, items: &
                     };
                     ui.painter().add(egui::Shape::line(points, Stroke::new(1.4, weak)));
                     let name = if section.is_empty() { "Divers" } else { section };
-                    ui.painter().text(pos2(rect.left() + 24.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(12.5), weak);
-                    ui.painter().text(pos2(rect.right() - 8.0, rect.center().y), Align2::RIGHT_CENTER, rows.len().to_string(), FontId::proportional(11.5), weak);
+                    ui.painter().text(pos2(rect.left() + 24.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(crate::scale::text::M), weak);
+                    ui.painter().text(pos2(rect.right() - 8.0, rect.center().y), Align2::RIGHT_CENTER, rows.len().to_string(), FontId::proportional(crate::scale::text::S), weak);
                     if response.on_hover_cursor(CursorIcon::PointingHand).clicked() && !searching {
                         if folded {
                             state.folded.retain(|f| f != section);
@@ -327,10 +327,10 @@ fn list_ui(ui: &mut Ui, state: &mut SettingsState, o: &SettingsOptions, items: &
                         }
                         left = rect.left() + 24.0;
                     }
-                    let hint = painter.layout_no_wrap(item.hint.clone(), FontId::proportional(11.0), weak);
+                    let hint = painter.layout_no_wrap(item.hint.clone(), FontId::proportional(crate::scale::text::XS), weak);
                     let hint_w = if item.hint.is_empty() { 0.0 } else { hint.size().x + 12.0 };
                     let color = if is_selected { visuals.strong_text_color() } else { visuals.text_color() };
-                    let label = painter.layout_no_wrap(item.label.clone(), FontId::proportional(14.0), color);
+                    let label = painter.layout_no_wrap(item.label.clone(), FontId::proportional(crate::scale::text::BODY), color);
                     let clip = Rect::from_min_max(pos2(left, rect.top()), pos2(rect.right() - hint_w - 4.0, rect.bottom()));
                     painter.with_clip_rect(clip).galley(pos2(left, rect.center().y - label.size().y / 2.0), label, color);
                     if hint_w > 0.0 {
@@ -359,7 +359,7 @@ fn list_ui(ui: &mut Ui, state: &mut SettingsState, o: &SettingsOptions, items: &
                     ui.painter().rect_filled(rect, 7.0, visuals.widgets.hovered.weak_bg_fill);
                 }
                 let clip = rect.shrink2(vec2(10.0, 0.0));
-                ui.painter().with_clip_rect(clip).text(pos2(clip.left(), rect.center().y), Align2::LEFT_CENTER, format!("+  Créer « {query} »"), FontId::proportional(14.0), visuals.text_color());
+                ui.painter().with_clip_rect(clip).text(pos2(clip.left(), rect.center().y), Align2::LEFT_CENTER, format!("+  Créer « {query} »"), FontId::proportional(crate::scale::text::BODY), visuals.text_color());
                 if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                     events.push(SettingsEvent::Create(query.clone()));
                 }
@@ -419,7 +419,7 @@ fn list_ui(ui: &mut Ui, state: &mut SettingsState, o: &SettingsOptions, items: &
     }
     ui.painter().rect_stroke(rect, crate::style::fit_radius(ui.visuals(), 7.0), Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color), StrokeKind::Inside);
     let color: Color32 = if o.adding { visuals.strong_text_color() } else { visuals.text_color() };
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, format!("+  {}", o.add_label), FontId::proportional(14.0), color);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, format!("+  {}", o.add_label), FontId::proportional(crate::scale::text::BODY), color);
     if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
         events.push(SettingsEvent::Add);
     }

@@ -70,12 +70,19 @@ the dock has no Shell pane, no toggle, no actions and no settings; a dock layout
 
 The application draws with the widgets, styles and tokens of the crates and takes its look from the sheets of
 `assets/style_sheets` (`shell.*`, `layout.<region>.*`, `tabs.*`, and the `"app"` section for what is not a token).
+A sheet is written in three levels: `"primitives"` (its palette `gray.900`, `blue.400`…, its three radii
+`radius.s|m|l` and the steps of the grid of 4 `space.1…8`), `"roles"` per theme (`ink`, `ink.weak`, `surface.panel`,
+`selection`, `accent`…, naming primitives), and the tokens of the components, which name a role or a primitive
+(`"{ink}"`, `"{accent}/40"`) and write no color out. The text sizes drawn by hand are the seven of
+`finder_style::scale::text` (11 to 28), the rows of the views have two densities (`grid_style::row_height`: 24 or 32),
+and a dialog's buttons take a role (`finder_widgets::button`: primary, secondary, danger, icon, toggle). Tests hold it:
+`sheets::tests` checks the levels, the scales and the contrasts of the five sheets.
 A value hard-coded in `finder-rs/` is a deviation: put it in the sheet, or add a token or an option to a crate.
 Deviations accepted so far: the drop overlay (`from_black_alpha(110)`), the faded row of a tag being dragged
 (`panel_fill * 0.6`), the accent strokes of the drop outline and line (2 px), the plain background colors
 (22,24,30) and (235,235,240), the opaque base of the glass of a secondary window that has no native backdrop, the
 accent palette, the fallback color of an option `from_gray(150)`, the background of the PDF viewer, the fill of the
-selected row of the file list, the color of the error texts (220, 90, 90), and the settings window (`app/settings.rs`,
+selected row of the file list, and the settings window (`app/settings.rs`,
 `app/zones.rs`): the width of its sidebar (220), its cards (rounding 10, margins 10×4, `faint_bg_color`), the
 diagram of the dispositions and the base colors of a Manual background (#202124, #f2f2f4).
 

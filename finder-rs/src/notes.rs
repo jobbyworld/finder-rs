@@ -566,7 +566,7 @@ impl NoteEditor {
         }
         if self.src_conflict {
             ui.horizontal(|ui| {
-                ui.colored_label(DANGER, "Le fichier a changé sur le disque pendant la saisie");
+                ui.colored_label(ui.visuals().error_fg_color, "Le fichier a changé sur le disque pendant la saisie");
                 if ui.button("Écraser avec ma saisie").clicked() {
                     self.src_base = disk.clone();
                     self.src_conflict = false;

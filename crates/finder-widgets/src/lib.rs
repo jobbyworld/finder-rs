@@ -1,5 +1,6 @@
 //! Generic widgets: columns, tables, grids, tabs, docking paint, dates, calendar, kanban, chips.
 
+pub mod button;
 pub mod calendar;
 pub mod chips;
 pub mod clipboard;

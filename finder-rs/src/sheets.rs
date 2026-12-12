@@ -231,4 +231,61 @@ mod tests {
         style::set_text_floor(style::DEFAULT_TEXT_FLOOR);
         assert!(failures.is_empty(), "contrastes insuffisants :\n{}", failures.join("\n"));
     }
+
+    /// The sheets are written in three levels on closed scales: the components name roles or primitives (no color
+    /// written out), every rounding is one of the three radii of the sheet (or 0), every margin and gap a step of
+    /// the grid of 4 that the sheet declares
+    #[test]
+    fn every_sheet_is_written_in_levels_on_closed_scales() {
+        let color = regex_lite_color();
+        let mut failures = vec![];
+        for (name, text) in EMBEDDED {
+            let raw: Value = serde_json::from_str(text).unwrap();
+            let prims = raw["primitives"].as_object().cloned().unwrap_or_default();
+            let radii: Vec<f64> = ["radius.none", "radius.s", "radius.m", "radius.l"].iter().filter_map(|k| prims.get(*k).and_then(Value::as_f64)).collect();
+            if radii.len() != 4 {
+                failures.push(format!("{name}: les primitives radius.none|s|m|l manquent"));
+            }
+            for theme in ["light", "dark"] {
+                for role in ["ink", "ink.weak", "surface.panel"] {
+                    if raw["roles"][theme].get(role).is_none() {
+                        failures.push(format!("{name}: le rôle {theme}.{role} manque"));
+                    }
+                }
+                let sheet = StyleSheet::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+                let (raw_tokens, tokens) = (&raw[theme], if theme == "dark" { &sheet.dark } else { &sheet.light });
+                let raw_app = &raw["app"][theme];
+                let app = if theme == "dark" { &sheet.app_dark } else { &sheet.app_light };
+                for (section, raw_section, resolved) in [("", raw_tokens, tokens), ("app.", raw_app, app)] {
+                    for (key, value) in resolved {
+                        let written = raw_section.get(key).map(Value::to_string).unwrap_or_default();
+                        if color(&written) {
+                            failures.push(format!("{name} {theme} {section}{key}: une couleur écrite en clair ({written}), au lieu d'un rôle ou d'une primitive"));
+                        }
+                        let k = key.to_lowercase();
+                        let last = k.rsplit('.').next().unwrap_or_default();
+                        if let Some(v) = value.as_f64() {
+                            if (k.contains("rounding") || last.ends_with("radius")) && !k.contains("padding_radius") && !radii.contains(&v) {
+                                failures.push(format!("{name} {theme} {section}{key}: rayon {v} hors de l'échelle {radii:?}"));
+                            }
+                            if matches!(last, "margin" | "gap" | "inner_margin" | "pane_margin" | "unified_gap") && v % 4.0 != 0.0 {
+                                failures.push(format!("{name} {theme} {section}{key}: espacement {v} hors de la grille de 4"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    /// Whether a JSON value as written holds a color written out (`"#rrggbb[aa]"`)
+    fn regex_lite_color() -> impl Fn(&str) -> bool {
+        |text: &str| {
+            text.match_indices('#').any(|(i, _)| {
+                let hex: String = text[i + 1..].chars().take_while(char::is_ascii_hexdigit).collect();
+                hex.len() == 6 || hex.len() == 8
+            })
+        }
+    }
 }
