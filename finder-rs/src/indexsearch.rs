@@ -262,12 +262,23 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
             egui::containers::menu::MenuButton::new("+ Ajouter un critère")
                 .config(finder_style::style::menu_config())
                 .ui(ui, |ui| {
-                    for d in &searchable {
-                        if ui.button(&d.name).clicked() {
-                            let op = MetaOp::for_type(d.ty)[0];
-                            f.meta.push(MetaCriterion { def: d.id, ty: d.ty, op, text: String::new() });
-                            ui.close();
-                        }
+                    // the properties under their groups, with a search, as in the settings of the columns
+                    let q = finder_widgets::menu_list::search_box(ui, "index-meta-add", "Chercher une propriété…");
+                    let keys: Vec<(String, String)> = searchable.iter().map(|d| (d.id.to_string(), crate::metaui::section_of(d))).collect();
+                    let items: Vec<finder_widgets::menu_list::PickItem> = searchable
+                        .iter()
+                        .zip(&keys)
+                        .map(|(d, (key, section))| finder_widgets::menu_list::PickItem { key, title: &d.name, section })
+                        .collect();
+                    let picked = egui::ScrollArea::vertical()
+                        .max_height(finder_widgets::menu_list::list_height(ui))
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| finder_widgets::menu_list::sectioned_list(ui, &q, &items, "Divers", None))
+                        .inner;
+                    if let Some(d) = picked.and_then(|key| searchable.iter().find(|d| d.id.to_string() == key)) {
+                        let op = MetaOp::for_type(d.ty)[0];
+                        f.meta.push(MetaCriterion { def: d.id, ty: d.ty, op, text: String::new() });
+                        ui.close();
                     }
                 });
         });

@@ -443,6 +443,8 @@ pub struct FinderApp {
     pub(crate) palette_pane: PaletteState,
     /// the Base SQL pane
     pub sql: crate::sqlpane::SqlState,
+    /// the page of the help shown in its pane
+    pub help: crate::help::HelpState,
     pub notice: Option<String>,
     /// the note a link points at, asked to create: nothing is created before the person confirms
     pub note_create: Option<NoteCreate>,
@@ -457,6 +459,9 @@ pub struct FinderApp {
     pub tags: Option<TagStore>,
     /// the note shown whose front matter was last read into the base, with its size and date (read again when they move)
     fm_synced: Option<(PathBuf, Option<(u64, Option<std::time::SystemTime>)>)>,
+    /// when the base was last asked whether another program wrote it, and its `PRAGMA data_version` then
+    /// (`follow_external_writes`: `finder-ctl`, its MCP server)
+    db_watch: (f64, i64),
     pub search_state: crate::search::Search,
     pub index_search: crate::indexsearch::IndexSearch,
     /// how many items the Récents pane asks for
@@ -805,6 +810,7 @@ impl FinderApp {
             palette: None,
             palette_pane: PaletteState::default(),
             sql: Default::default(),
+            help: Default::default(),
             notice: None,
             note_create: None,
             indexing: None,
@@ -814,6 +820,7 @@ impl FinderApp {
             select_after: Vec::new(),
             tags: TagStore::open(None).ok(),
             fm_synced: None,
+            db_watch: (0.0, 0),
             search_state: Default::default(),
             index_search: Default::default(),
             recent_limit: crate::tagsui::RECENT_PAGE,
@@ -857,6 +864,14 @@ impl FinderApp {
             for pane in dock::SIDE.into_iter().filter(|p| *p != Pane::Preview) {
                 app.keep_section(&crate::sidepanel::SidePanel::key(pane), false);
             }
+        }
+        // the rules of the indexation are kept in the base (finder-ctl reads them there); a base without them takes
+        // the ones the window kept before
+        if let Some(store) = app.tags.as_mut() {
+            if store.index_ignore_stored().is_none() {
+                store.set_index_ignore(&app.index_ignore);
+            }
+            app.index_ignore = store.index_ignore();
         }
         app.apply_theme(ctx);
         app
@@ -953,6 +968,7 @@ impl eframe::App for FinderApp {
             self.apply_theme(&ctx);
         }
         self.reload_sheet_if_changed(ui.ctx());
+        self.follow_external_writes(ui.ctx());
         finder_widgets::thumbnails::set_enabled(self.icon_thumbnails);
         if std::env::var_os("FINDER_TAB2").is_some() && ui.ctx().cumulative_frame_nr() == 20 {
             self.open_in_new_tab(self.folder().to_path_buf()); // for the checks with two tabs of folder

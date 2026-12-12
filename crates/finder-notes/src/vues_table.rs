@@ -1100,7 +1100,7 @@ mod tests {
         assert!(specs[5].unknown);
         assert_eq!(specs[6].edit, EditKind::Choice { multiple: true });
         let t = VuesTexts::default();
-        assert_eq!(cell_text(&V::Num(12000.0), Some("size"), now(), &t), "12.0 KB");
+        assert_eq!(cell_text(&V::Num(12000.0), Some("size"), now(), &t), "12 Ko");
         assert_eq!(cell_text(&V::Num(2.50), None, now(), &t), "2.5");
         assert_eq!(cell_text(&V::Num(3.0), None, now(), &t), "3");
         assert_eq!(cell_text(&V::Bool(true), None, now(), &t), "Oui");
@@ -1139,7 +1139,7 @@ mod tests {
         assert_eq!(summary("sum", &vals, None, now(), &t).unwrap(), "40");
         assert_eq!(summary("average", &vals, None, now(), &t).unwrap(), "20");
         assert_eq!(summary("range", &vals, None, now(), &t).unwrap(), "10 – 30");
-        assert_eq!(summary("sum", &[V::Num(1500.0), V::Num(500.0)], Some("size"), now(), &t).unwrap(), "2.0 KB");
+        assert_eq!(summary("sum", &[V::Num(1500.0), V::Num(500.0)], Some("size"), now(), &t).unwrap(), "2 Ko");
         let d = |y, m, dd| V::Date(NaiveDate::from_ymd_opt(y, m, dd).unwrap().and_hms_opt(0, 0, 0).unwrap(), false);
         assert_eq!(summary("min", &[d(2025, 3, 1), d(2024, 1, 2)], None, now(), &t).unwrap(), "2 janvier 2024");
         assert_eq!(summary("nope", &vals, None, now(), &t), None);

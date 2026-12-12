@@ -63,7 +63,8 @@ target:
 A root is never a row itself. The paths are compared in their stored form (absolute, lower case on Windows).
 
 **The target only sees what the index knows** (the `files` table). A folder that was never visited or indexed has no
-rows. The view shows when its roots were last fully scanned (`files.last_full_scan`) and offers *Indexer les racines*.
+rows: the action *Indexer le dossier* (palette) indexes a folder and what is under it. The scan date is kept in
+`files.last_full_scan`, but the view does not show it.
 
 ## 3. Filters
 

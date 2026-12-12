@@ -39,8 +39,8 @@ impl FinderApp {
             let parent = self.folder().parent().map(Path::to_path_buf);
             let reading = self.viewer.is_some();
             let nav = glyphs::segmented(ui, "nav", 16.0, &[
-                glyphs::Cell { glyph: glyphs::CHEVRON_LEFT, on: false, enabled: self.history.can_back(), tip: "Précédent (⌘[)" },
-                glyphs::Cell { glyph: glyphs::CHEVRON_RIGHT, on: false, enabled: self.history.can_forward(), tip: "Suivant (⌘])" },
+                glyphs::Cell { glyph: glyphs::CHEVRON_LEFT, on: false, enabled: self.history.can_back(), tip: "Précédent (⌘←)" },
+                glyphs::Cell { glyph: glyphs::CHEVRON_RIGHT, on: false, enabled: self.history.can_forward(), tip: "Suivant (⌘→)" },
                 if reading {
                     // in the viewer the button that goes up a folder closes the file
                     glyphs::Cell { glyph: glyphs::CLOSE, on: false, enabled: true, tip: "Fermer (Échap)" }
@@ -501,16 +501,22 @@ impl FinderApp {
     pub(crate) fn status_bar(&self, ui: &mut egui::Ui) {
         let folders = self.items.iter().filter(|e| e.is_dir).count();
         let files = self.items.len() - folders;
-        let mut text = format!("{folders} dossiers, {files} fichiers");
+        // a file in the viewer: the bar speaks of it, not of the folder behind it
+        let opened = self.viewer_path().and_then(|path| {
+            let meta = std::fs::metadata(path).ok()?;
+            let kind = finder_files::files::kind_of_path(path, meta.is_dir());
+            Some(format!("{kind} — {}", model::human_size(meta.len())))
+        });
+        let mut text = if let Some(opened) = opened { opened } else { format!("{}, {}", model::count(folders, "dossier", "dossiers"), model::count(files, "fichier", "fichiers")) };
         if !self.selected.is_empty() {
-            text += &format!(" — {} sélectionné(s)", self.selected.len());
+            text += &format!(" — {}", model::count(self.selected.len(), "sélectionné", "sélectionnés"));
         }
         if let Some(error) = lock(&self.core).error() {
             text += &format!(" — surveillance indisponible : {error}");
         }
         self.info_text(ui, text);
         if let Some((paths, cut)) = &self.clipboard {
-            self.info_text(ui, format!("{} {}", paths.len(), if *cut { "coupé(s)" } else { "copié(s)" }));
+            self.info_text(ui, if *cut { model::count(paths.len(), "coupé", "coupés") } else { model::count(paths.len(), "copié", "copiés") });
         }
         if self.transfer.running() > 0 {
             self.info_text(ui, format!("{} en cours", self.transfer.running()));

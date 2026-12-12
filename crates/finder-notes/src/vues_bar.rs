@@ -29,7 +29,7 @@ use crate::vues::{Layout, Vues, VuesEdit};
 use crate::vues_query::TagNode;
 use crate::vues_rules::{kind_of, Kind, Rule};
 use crate::vues_table::VuesTexts;
-use crate::vues_view::{catalog, MenuBufs};
+use crate::vues_view::{catalog, pick_from_sections, MenuBufs};
 
 /// What the simple bar keeps between frames
 #[derive(Default)]
@@ -237,28 +237,29 @@ impl List {
 /// A combo of the fields; the field picked
 fn pick_field(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, shown: &str, i: &BarInput, width: f32) -> Option<String> {
     let mut picked = None;
-    let all = catalog(i.model, i.defs);
+    let all: Vec<String> = catalog(i.model, i.defs).into_iter().filter(|f| f.as_str() != "file.icon").collect();
     MenuCombo::new(("vues-bar-field", &id)).selected_text(shown).width(width).show_ui(ui, |ui| {
         let q = base_config::search_box(ui, ("vues-bar-field-search", &id), "Chercher un champ…");
         ScrollArea::vertical().id_salt(("vues-bar-field-list", &id)).max_height(base_config::list_height(ui)).auto_shrink([false, true]).show(ui, |ui| {
-            for f in all.iter().filter(|f| f.as_str() != "file.icon" && base_config::matches_search(&q, &i.model.title_of(f), f)) {
-                if ui.selectable_label(false, i.model.title_of(f)).clicked() {
-                    picked = Some(f.clone());
-                }
-            }
+            picked = pick_from_sections(ui, &q, &all, i.model, i.defs);
         });
     });
     picked
 }
 
-/// The value of a rule: a list of the options of a choice, of the tags, or a text; Some(new value) when it changes
-fn value_ui(ui: &mut Ui, state: &mut BarState, list: List, n: usize, r: &Rule, i: &BarInput) -> Option<String> {
-    let kind = kind_of(&r.property, i.defs);
-    let options: Option<Vec<String>> = match kind {
+/// The values a rule offers: the options of a property of choices, or the tags
+fn value_options(r: &Rule, i: &BarInput) -> Option<Vec<String>> {
+    match kind_of(&r.property, i.defs) {
         Kind::Choice { .. } => i.defs.iter().find(|d| d.ty == MetaType::Choice && format!("meta.{}", d.name) == r.property || d.name == r.property).map(|d| d.config.options.iter().map(|o| o.label.clone()).collect()),
         Kind::Tags => Some(i.tags.iter().filter_map(|t| crate::vues_kanban::tag_path(i.tags, t.id)).collect()),
         _ => None,
-    };
+    }
+}
+
+/// The value of a rule: a list of the options of a choice, of the tags, or a text; Some(new value) when it changes
+fn value_ui(ui: &mut Ui, state: &mut BarState, list: List, n: usize, r: &Rule, i: &BarInput) -> Option<String> {
+    let kind = kind_of(&r.property, i.defs);
+    let options = value_options(r, i);
     if let (Some(options), true) = (&options, r.op.is_list()) {
         return multi_ui(ui, list, n, r, options);
     }
@@ -300,18 +301,26 @@ fn multi_ui(ui: &mut Ui, list: List, n: usize, r: &Rule, options: &[String]) -> 
     let mut picked = None;
     let config = finder_style::style::menu_config().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
     SubMenuButton::from_button(egui::Button::new(shown)).config(config).ui(ui, |ui| {
-        let q = base_config::search_box(ui, ("vues-bar-multi-search", list.key(), n), "Chercher…");
-        ScrollArea::vertical().id_salt(("vues-bar-multi-list", list.key(), n)).max_height(base_config::list_height(ui)).auto_shrink([false, true]).show(ui, |ui| {
-            for o in options.iter().filter(|o| base_config::matches_search(&q, o, o)) {
-                let mut on = current.contains(o);
-                if ui.checkbox(&mut on, o).changed() {
-                    // what was ticked and is no longer an option stays: only this box changes
-                    let mut next: Vec<&String> = options.iter().filter(|x| if *x == o { on } else { current.contains(*x) }).collect();
-                    next.extend(current.iter().filter(|c| !options.contains(c)));
-                    picked = Some(next.into_iter().cloned().collect::<Vec<_>>().join("\n"));
-                }
+        picked = multi_boxes(ui, list, n, r, options);
+    });
+    picked
+}
+
+/// The boxes of the options, with a search; Some(the labels ticked) when one changes
+fn multi_boxes(ui: &mut Ui, list: List, n: usize, r: &Rule, options: &[String]) -> Option<String> {
+    let current = r.items();
+    let mut picked = None;
+    let q = base_config::search_box(ui, ("vues-bar-multi-search", list.key(), n), "Chercher…");
+    ScrollArea::vertical().id_salt(("vues-bar-multi-list", list.key(), n)).max_height(base_config::list_height(ui)).auto_shrink([false, true]).show(ui, |ui| {
+        for o in options.iter().filter(|o| base_config::matches_search(&q, o, o)) {
+            let mut on = current.contains(o);
+            if ui.checkbox(&mut on, o).changed() {
+                // what was ticked and is no longer an option stays: only this box changes
+                let mut next: Vec<&String> = options.iter().filter(|x| if *x == o { on } else { current.contains(*x) }).collect();
+                next.extend(current.iter().filter(|c| !options.contains(c)));
+                picked = Some(next.into_iter().cloned().collect::<Vec<_>>().join("\n"));
             }
-        });
+        }
     });
     picked
 }
@@ -523,7 +532,27 @@ fn field_switches(ui: &mut Ui, i: &BarInput, out: &mut BarOutput) {
             }
         }
         ui.separator();
-        for id in all.iter().filter(|f| !shown.contains(f) && base_config::matches_search(&q, &i.model.title_of(f), f)) {
+        // the fields not shown, under their sections (as in the settings of the columns of the file views)
+        let hidden: Vec<&String> = all.iter().filter(|f| !shown.contains(f) && base_config::matches_search(&q, &i.model.title_of(f), f)).collect();
+        let section_of = |f: &str| crate::vues_view::field_section(f, i.defs);
+        let mut sections: Vec<String> = vec![];
+        for f in &hidden {
+            let s = section_of(f);
+            if !sections.contains(&s) {
+                sections.push(s);
+            }
+        }
+        sections.sort_by_key(|s| !s.is_empty());
+        let titled = sections.len() > 1;
+        let ordered: Vec<(bool, &String)> = sections
+            .iter()
+            .flat_map(|s| hidden.iter().filter(move |f| section_of(f) == *s).enumerate().map(|(n, f)| (n == 0, *f)))
+            .collect();
+        for (first, id) in ordered {
+            if titled && first {
+                let s = section_of(id);
+                ui.label(RichText::new(if s.is_empty() { "Fichier".to_owned() } else { s }).small().weak());
+            }
             ui.horizontal(|ui| {
                 ui.add_space(12.0);
                 let mut on = false;
@@ -617,8 +646,21 @@ fn chips(ui: &mut Ui, state: &mut BarState, i: &BarInput, out: &mut BarOutput) {
                         let widgets = ui.ctx().global_style().visuals.widgets.clone();
                         MenuButton::new(label).config(config).ui(ui, |ui| {
                             ui.style_mut().visuals.widgets = widgets;
-                            ui.label(RichText::new(if list == List::Global { "Filtre de toutes les vues" } else { "Filtre de cette vue" }).strong());
                             let mut next = rules.clone();
+                            // a filter with a value: the control of its value only (as the pinned filters of the file
+                            // views), the boxes of a list shown at once
+                            if r.op.needs_value() {
+                                let new = match value_options(r, i) {
+                                    Some(options) if r.op.is_list() => multi_boxes(ui, list, n, r, &options),
+                                    _ => value_ui(ui, state, list, n, r, i),
+                                };
+                                if let Some(value) = new {
+                                    next[n].value = value;
+                                    out.edits.push(list.edit(next));
+                                }
+                                return;
+                            }
+                            ui.label(RichText::new(if list == List::Global { "Filtre de toutes les vues" } else { "Filtre de cette vue" }).strong());
                             match rule_row(ui, state, list, n, r, i) {
                                 Some(RowAction::Changed(new)) => {
                                     next[n] = new;
@@ -641,13 +683,12 @@ fn chips(ui: &mut Ui, state: &mut BarState, i: &BarInput, out: &mut BarOutput) {
         MenuButton::new(RichText::new("+ Filtre").color(ui.visuals().weak_text_color())).config(config).ui(ui, |ui| {
             let q = base_config::search_box(ui, ("vues-bar-chip-add", i.view), "Chercher un champ…");
             ScrollArea::vertical().id_salt(("vues-bar-chip-add-list", i.view)).max_height(base_config::list_height(ui)).auto_shrink([false, true]).show(ui, |ui| {
-                for f in catalog(i.model, i.defs).iter().filter(|f| f.as_str() != "file.icon" && base_config::matches_search(&q, &i.model.title_of(f), f)) {
-                    if ui.selectable_label(false, i.model.title_of(f)).clicked() {
-                        let mut next = List::View(i.view).rules(i.model);
-                        next.push(Rule { pinned: true, ..Rule::new(f, i.defs) });
-                        out.edits.push(List::View(i.view).edit(next));
-                        ui.close();
-                    }
+                let all: Vec<String> = catalog(i.model, i.defs).into_iter().filter(|f| f.as_str() != "file.icon").collect();
+                if let Some(f) = pick_from_sections(ui, &q, &all, i.model, i.defs) {
+                    let mut next = List::View(i.view).rules(i.model);
+                    next.push(Rule { pinned: true, ..Rule::new(&f, i.defs) });
+                    out.edits.push(List::View(i.view).edit(next));
+                    ui.close();
                 }
             });
         });

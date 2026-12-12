@@ -22,7 +22,7 @@ use egui::containers::menu::SubMenuButton;
 use egui::{self, pos2, vec2, Align, Color32, Id, Layout, Pos2, Rect, RichText, ScrollArea, Sense, Stroke};
 
 use crate::columns::{parse_number, ColumnsState, DataType, Filter, HeaderOptions, Value};
-use crate::menu_list::{list_height, matches_search, search_box, toggle, MenuCombo};
+use crate::menu_list::{list_height, matches_search, search_box, sectioned_list, toggle, MenuCombo, PickItem};
 
 /// A menu of the bar
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -32,6 +32,8 @@ pub enum BarMenu {
     Filter,
     Sort,
     Color,
+    /// the value of a pinned filter (its index in `quick`): only the control of the value
+    Value(usize),
 }
 
 /// What a condition asks of the value of a column
@@ -329,15 +331,17 @@ struct Col {
     key: String,
     title: String,
     ty: DataType,
+    /// the group of a property; empty for the columns of the files
+    section: String,
 }
 
 /// The columns that sort, filter and color, in the order of the catalog
 fn columns(state: &ColumnsState) -> Vec<Col> {
     let mut out: Vec<Col> = vec![];
     if state.catalog_types.contains_key("name") && !state.catalog.iter().any(|(k, _)| k == "name") {
-        out.push(Col { key: "name".to_owned(), title: title_of(state, "name"), ty: DataType::Text });
+        out.push(Col { key: "name".to_owned(), title: title_of(state, "name"), ty: DataType::Text, section: String::new() });
     }
-    out.extend(state.catalog.iter().filter_map(|(k, t)| Some(Col { key: k.clone(), title: t.clone(), ty: *state.catalog_types.get(k)? })));
+    out.extend(state.catalog.iter().filter_map(|(k, t)| Some(Col { key: k.clone(), title: t.clone(), ty: *state.catalog_types.get(k)?, section: state.catalog_groups.get(k).cloned().unwrap_or_default() })));
     out
 }
 
@@ -365,6 +369,13 @@ pub fn color_of(state: &ColumnsState, value: &mut dyn FnMut(&str) -> Value) -> O
 }
 
 /// Paints the color of a row: a light fill and a line at its left
+/// The color of a rule on a tile of the icon view: a light fill and a thin frame of the color
+pub fn paint_tile_color(painter: &egui::Painter, tile: Rect, radius: f32, color: Color32) {
+    let r = tile.shrink(2.0);
+    painter.rect_filled(r, radius, color.gamma_multiply(0.16));
+    painter.rect_stroke(r, radius, Stroke::new(1.5, color.gamma_multiply(0.8)), egui::StrokeKind::Inside);
+}
+
 pub fn paint_row_color(painter: &egui::Painter, row: Rect, color: Color32) {
     painter.rect_filled(row, 0.0, color.gamma_multiply(0.16));
     painter.rect_filled(Rect::from_min_size(row.min, vec2(3.0, row.height())), 0.0, color);
@@ -611,9 +622,11 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
             }
             let ty = state.catalog_types.get(&q.cond.key).copied().unwrap_or(DataType::Text);
             let text = q.cond.describe(&title_of(state, &q.cond.key), ty);
-            let c = chip(ui, id.with(("chip-quick", n)), q.pinned.then_some(q.active), Lead::Icon(type_icon(ty)), &text, q.applies(), "Modifier les filtres");
+            let c = chip(ui, id.with(("chip-quick", n)), q.pinned.then_some(q.active), Lead::Icon(type_icon(ty)), &text, q.applies(), if q.pinned && q.cond.op.needs_value() { "Modifier la valeur" } else { "Modifier les filtres" });
             if c.clicked {
-                toggle_menu = Some((BarMenu::Filter, c.rect.left_bottom()));
+                // a pinned filter with a value opens the control of its value only
+                let menu = if q.pinned && q.cond.op.needs_value() { BarMenu::Value(n) } else { BarMenu::Filter };
+                toggle_menu = Some((menu, c.rect.left_bottom()));
             }
             if c.switched {
                 state.quick[n].active = !state.quick[n].active;
@@ -686,6 +699,7 @@ fn popup(ui: &mut egui::Ui, id: Id, popup_id: Id, state: &mut ColumnsState, opts
     // the widgets of the menu have the look of the app (framed lists), not the flat one of the items of a menu
     let widgets = ui.ctx().global_style().visuals.widgets.clone();
     let command = std::mem::take(&mut state.bar_popup_new).then_some(egui::SetOpenCommand::Bool(true));
+    let opened = command.is_some();
     egui::Popup::new(popup_id, ui.ctx().clone(), egui::PopupAnchor::Position(at), ui.layer_id())
         .kind(egui::PopupKind::Menu)
         .layout(Layout::top_down_justified(Align::Min))
@@ -702,6 +716,7 @@ fn popup(ui: &mut egui::Ui, id: Id, popup_id: Id, state: &mut ColumnsState, opts
                 BarMenu::Filter => filter_menu(ui, id, state, choices),
                 BarMenu::Sort => sort_menu(ui, id, state),
                 BarMenu::Color => color_menu(ui, id, state, choices),
+                BarMenu::Value(n) => value_menu(ui, id, state, n, opened, choices),
             }
         });
     if !egui::Popup::is_id_open(ui.ctx(), popup_id) {
@@ -715,11 +730,8 @@ fn pick_column(ui: &mut egui::Ui, id: Id, shown: &str, cols: &[Col], skip: &[Str
     MenuCombo::new(id).selected_text(shown).width(width).show_ui(ui, |ui| {
         let q = search_box(ui, id.with("search"), "Chercher une colonne…");
         ScrollArea::vertical().id_salt(id.with("list")).max_height(list_height(ui)).auto_shrink([false, true]).show(ui, |ui| {
-            for c in cols.iter().filter(|c| !skip.contains(&c.key) && matches_search(&q, &c.title, &c.key)) {
-                if ui.selectable_label(false, &c.title).clicked() {
-                    picked = Some(c.key.clone());
-                }
-            }
+            let items: Vec<PickItem> = cols.iter().filter(|c| !skip.contains(&c.key)).map(|c| PickItem { key: &c.key, title: &c.title, section: &c.section }).collect();
+            picked = sectioned_list(ui, &q, &items, "Fichier", None);
         });
     });
     picked
@@ -735,7 +747,8 @@ fn section_head(ui: &mut egui::Ui, id: Id, title: &str, tip: &str, cols: &[Col])
 }
 
 /// The value of a condition: the values of a column of choices (one, or a list of boxes), else a text
-fn value_ui(ui: &mut egui::Ui, id: Id, cond: &mut Condition, ty: DataType, choices: &mut dyn FnMut(&str) -> Vec<String>) {
+/// The values a list condition offers: those of a column of choices, each part of a value made of several once
+fn value_options(cond: &Condition, ty: DataType, choices: &mut dyn FnMut(&str) -> Vec<String>) -> Vec<String> {
     // a value made of several (the tags of an item: "a, b") gives each of its parts once
     let mut options: Vec<String> = vec![];
     if ty == DataType::Choice && !matches!(cond.op, Op::Contains | Op::NotContains) {
@@ -747,32 +760,69 @@ fn value_ui(ui: &mut egui::Ui, id: Id, cond: &mut Condition, ty: DataType, choic
             }
         }
     }
+    options
+}
+
+/// The boxes of the values of a list condition, with a search
+fn value_list(ui: &mut egui::Ui, id: Id, cond: &mut Condition, options: &[String]) {
+    let current = cond.items();
+    let q = search_box(ui, id.with("search"), "Chercher…");
+    ScrollArea::vertical().id_salt(id.with("list")).max_height(list_height(ui)).auto_shrink([false, true]).show(ui, |ui| {
+        for o in options.iter().filter(|o| matches_search(&q, o, o)) {
+            let mut on = current.contains(o);
+            if ui.checkbox(&mut on, o).changed() {
+                let mut next: Vec<&String> = options.iter().filter(|x| if *x == o { on } else { current.contains(*x) }).collect();
+                next.extend(current.iter().filter(|c| !options.contains(c)));
+                cond.value = next.into_iter().cloned().collect::<Vec<_>>().join("\n");
+            }
+        }
+    });
+}
+
+/// The field of the value of a condition that is not a list
+fn value_field(ui: &mut egui::Ui, cond: &mut Condition, ty: DataType) -> egui::Response {
+    let hint = match ty {
+        DataType::Number => "ex. 10 Ko",
+        DataType::Date => "ex. 01/05/2026, hier",
+        _ => "Valeur…",
+    };
+    ui.add(egui::TextEdit::singleline(&mut cond.value).hint_text(hint).desired_width(140.0))
+}
+
+/// The value of a condition: the values of a column of choices (one, or a list of boxes), else a text
+fn value_ui(ui: &mut egui::Ui, id: Id, cond: &mut Condition, ty: DataType, choices: &mut dyn FnMut(&str) -> Vec<String>) {
+    let options = value_options(cond, ty, choices);
     if !options.is_empty() && cond.op.is_list() {
         let current = cond.items();
         let shown = if current.is_empty() { "Choisir…".to_owned() } else { current.join(", ") };
         let shown = if shown.chars().count() > 24 { format!("{}…", shown.chars().take(23).collect::<String>()) } else { shown };
         let config = finder_style::style::menu_config().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
         SubMenuButton::from_button(egui::Button::new(shown).min_size(vec2(140.0, 0.0)).right_text(SubMenuButton::arrow_atom(None))).config(config).ui(ui, |ui| {
-            let q = search_box(ui, id.with("search"), "Chercher…");
-            ScrollArea::vertical().id_salt(id.with("list")).max_height(list_height(ui)).auto_shrink([false, true]).show(ui, |ui| {
-                for o in options.iter().filter(|o| matches_search(&q, o, o)) {
-                    let mut on = current.contains(o);
-                    if ui.checkbox(&mut on, o).changed() {
-                        let mut next: Vec<&String> = options.iter().filter(|x| if *x == o { on } else { current.contains(*x) }).collect();
-                        next.extend(current.iter().filter(|c| !options.contains(c)));
-                        cond.value = next.into_iter().cloned().collect::<Vec<_>>().join("\n");
-                    }
-                }
-            });
+            value_list(ui, id, cond, &options);
         });
         return;
     }
-    let hint = match ty {
-        DataType::Number => "ex. 10 Ko",
-        DataType::Date => "ex. 01/05/2026, hier",
-        _ => "Valeur…",
-    };
-    ui.add(egui::TextEdit::singleline(&mut cond.value).hint_text(hint).desired_width(140.0));
+    value_field(ui, cond, ty);
+}
+
+/// The menu of a pinned filter: only the control of its value (the boxes of a list, else the field, which takes the
+/// focus when the menu opens)
+fn value_menu(ui: &mut egui::Ui, id: Id, state: &mut ColumnsState, n: usize, opened: bool, choices: &mut dyn FnMut(&str) -> Vec<String>) {
+    let Some(q) = state.quick.get_mut(n) else { return };
+    let ty = state.catalog_types.get(&q.cond.key).copied().unwrap_or(DataType::Text);
+    let options = value_options(&q.cond, ty, choices);
+    if !options.is_empty() && q.cond.op.is_list() {
+        ui.set_min_width(200.0);
+        value_list(ui, id.with(("value", n)), &mut q.cond, &options);
+    } else {
+        let field = value_field(ui, &mut q.cond, ty);
+        if opened {
+            field.request_focus();
+        }
+        if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            ui.close();
+        }
+    }
 }
 
 /// What a row of conditions asked
@@ -871,19 +921,22 @@ fn color_swatch(ui: &mut egui::Ui, current: &mut Color32) {
 fn lines_menu(ui: &mut egui::Ui, state: &mut ColumnsState, opts: HeaderOptions) {
     ui.label(RichText::new("Grouper par").strong());
     ui.selectable_value(&mut state.group, String::new(), "Aucun groupe");
-    for (key, title) in opts.groups {
-        ui.selectable_value(&mut state.group, (*key).to_owned(), *title);
-    }
-    // the meta properties of choices
-    let props: Vec<(String, String)> =
-        state.group_columns.iter().filter(|k| !opts.groups.iter().any(|(g, _)| g == *k)).map(|k| (k.clone(), title_of(state, k))).collect();
-    if !props.is_empty() {
-        ui.separator();
-        ui.label(RichText::new("Propriétés").weak().small());
-        for (key, title) in props {
-            ui.selectable_value(&mut state.group, key, title);
+    // the groups of the view (the files), then the meta properties of choices under their groups
+    let props: Vec<(String, String, String)> = state
+        .group_columns
+        .iter()
+        .filter(|k| !opts.groups.iter().any(|(g, _)| g == *k))
+        .map(|k| (k.clone(), title_of(state, k), state.catalog_groups.get(k).cloned().unwrap_or_else(|| "Propriétés".to_owned())))
+        .collect();
+    let mut items: Vec<PickItem> = opts.groups.iter().map(|(key, title)| PickItem { key, title, section: "" }).collect();
+    items.extend(props.iter().map(|(key, title, section)| PickItem { key, title, section }));
+    let q = if items.len() > 6 { search_box(ui, "view-bar-group-search", "Chercher un champ…") } else { String::new() };
+    let current = state.group.clone();
+    ScrollArea::vertical().id_salt("group-list").max_height(list_height(ui)).auto_shrink([false, true]).show(ui, |ui| {
+        if let Some(key) = sectioned_list(ui, &q, &items, "Fichier", Some(current.as_str())) {
+            state.group = key;
         }
-    }
+    });
     if !state.group.is_empty() {
         ui.separator();
         ui.horizontal(|ui| {

@@ -33,6 +33,8 @@ pub enum Pane {
     Python,
     /// the meta properties of the selected item
     Properties,
+    /// the help (`help.rs`): the list of its pages and the page read
+    Help,
 }
 
 /// the panes of the panel on the right (the ones that are not folders nor terminals), in the order of the menu; the SQL base is with the terminals
@@ -71,6 +73,7 @@ impl Pane {
             Pane::Search => "search",
             Pane::Index => "search",
             Pane::Shell | Pane::Python => "terminal",
+            Pane::Help => "help",
         };
         crate::glyphs::by_name(name)
     }
@@ -90,6 +93,7 @@ impl Pane {
             Pane::Recent => "Récents",
             Pane::Search => "Recherche",
             Pane::Index => "Index",
+            Pane::Help => "Aide",
         }
     }
 }
@@ -569,6 +573,11 @@ impl Behavior<'_> {
             self.app.restore_active_tab();
             return UiResponse::None;
         }
+        if *pane == Pane::Help {
+            let m = pane_margin(ui.visuals().dark_mode);
+            egui::Frame::NONE.inner_margin(egui::Margin::same(m)).show(ui, |ui| crate::help::pane(&mut self.app.help, ui));
+            return UiResponse::None;
+        }
         if matches!(pane, Pane::Shell | Pane::Python) {
             // a terminal fills its pane
             self.app.terminal_pane(ui, *pane == Pane::Shell);
@@ -594,7 +603,7 @@ pub(crate) fn side_content(app: &mut FinderApp, ui: &mut egui::Ui, pane: Pane) {
         Pane::Recent => crate::tagsui::recent_pane(app, ui),
         Pane::Search => crate::search::pane(app, ui),
         Pane::Index => crate::indexsearch::pane(app, ui),
-        Pane::Central(_) | Pane::Shell | Pane::Python => {}
+        Pane::Central(_) | Pane::Shell | Pane::Python | Pane::Help => {}
     }
 }
 

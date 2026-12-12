@@ -3,6 +3,29 @@
 use super::*;
 
 impl FinderApp {
+    /// Another program (`finder-ctl`, its MCP server, another window) wrote the base: `PRAGMA data_version` moved, so
+    /// the store counts a change and every view kept by `store.version` is read again. Asked once a second
+    pub(crate) fn follow_external_writes(&mut self, ctx: &egui::Context) {
+        let Some(store) = &mut self.tags else { return };
+        ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        let now = ctx.input(|i| i.time);
+        if now - self.db_watch.0 < 1.0 {
+            return;
+        }
+        self.db_watch.0 = now;
+        let version = finder_store::vuesquery::data_version(Some(store));
+        if version != self.db_watch.1 {
+            if self.db_watch.1 != 0 {
+                finder_style::dlog!("sqlite", "the base was written by another program: views read again");
+                store.changed();
+                // the rules of the indexation may have changed too (finder-ctl index ignore)
+                self.index_ignore = store.index_ignore();
+                ctx.request_repaint();
+            }
+            self.db_watch.1 = version;
+        }
+    }
+
     /// Puts the selected items among the favorites, or the item shown (the file of the viewer, else the
     /// folder) when nothing is selected
     pub fn add_favorites(&mut self) {
@@ -166,7 +189,7 @@ impl FinderApp {
                         }
                     }
                 }
-                ui.weak(format!("{count} élément(s) avec cette étiquette ou ses sous-étiquettes"));
+                ui.weak(format!("{} avec cette étiquette ou ses sous-étiquettes", crate::model::count(count, "élément", "éléments")));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.add(egui::Button::image(glyphs::image(glyphs::CLOSE, 12.0, ui.visuals().text_color())).frame(false).min_size(egui::vec2(28.0, 22.0))).on_hover_text("Revenir au dossier").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         close = true;

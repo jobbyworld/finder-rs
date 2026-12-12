@@ -11,6 +11,9 @@ Finder `finder.py`, which used to share this file, is no longer in this reposito
 - **Foreign keys:** `PRAGMA foreign_keys = ON` (deleting a tag deletes its `items`).
 - **Paths:** stored as absolute paths, lower case on Windows (`key` in `tagstore.rs`). Always
   compare with that form.
+- **Other programs:** `finder-ctl` (and its MCP server) writes the tags, the properties, the index and its rules through the same store
+  (see [finder-ctl.md](finder-ctl.md)); the app reads `PRAGMA data_version` once a second and reads its views again
+  when another program wrote the base.
 - **Read it:** the **Base SQL** pane of the app (menu of the panes)
   shows the tables and runs a query on the base opened **read-only**.
 
@@ -114,7 +117,7 @@ The definitions of the meta properties (see `crates/finder-notes/src/meta.rs`).
 | `name` | TEXT NOT NULL UNIQUE | name of the property |
 | `type` | TEXT NOT NULL | `text`, `longtext`, `number`, `bool`, `date`, `choice` or `formula` (a name, so a type can be added with no migration) |
 | `description` | TEXT NOT NULL DEFAULT `''` | |
-| `config` | TEXT NOT NULL DEFAULT `'{}'` | JSON: for a `choice` `mode` (`closed` or `open`), `multiple`, `options` (`id`, `label`, `color`), `next_id`; for a `text` or a `choice` `link` (`none`, `email`, `url` or `tel`: the values are addresses and a button opens them); for a `number` `unit`, `decimals`; for a `formula` `formula`, a template like an f-string (`{filename} {Statut}`) |
+| `config` | TEXT NOT NULL DEFAULT `'{}'` | JSON: for a `choice` `mode` (`closed` or `open`), `multiple`, `options` (`id`, `label`, `color`), `next_id`; for a `text` or a `choice` `link` (`none`, `email`, `url` or `tel`: the values are addresses and a button opens them); for a `number` `unit`, `decimals`; for a `formula` `formula`, a template like an f-string (`{filename} {Statut}`); a field with no value alone between `()`, `[]` or `«»` takes the pair away |
 | `position` | INTEGER NOT NULL DEFAULT 0 | order of the properties |
 
 ### `meta_lists`
@@ -175,6 +178,18 @@ removes the values it wrote before, and never replaces a value that is already t
 folder name is read as a value of the type of the property (a number, a date, an option: a closed list ignores a name
 it does not have, an open one adds it). A level may be a name framed by a text, `P-{num}`: only a folder of that shape,
 the name gets what is between. `metastore::preview_rule` says what a rule would write, for the window of the rules.
+
+### `settings`
+
+Settings shared by the app and `finder-ctl`, one JSON value per key.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `key` | TEXT PRIMARY KEY | `index_ignore`: what the indexation leaves out, `{"hidden": true, "names": ["node_modules", "*.app", "/Volumes/Backup"]}` (`indexignore::IgnoreRules`); none: the default rules |
+| `value` | TEXT NOT NULL | the JSON |
+
+The app wrote the rules of the indexation in its own state before; at its start, a base without them takes those
+(`TagStore::index_ignore`, `set_index_ignore`).
 
 ### `gone`
 

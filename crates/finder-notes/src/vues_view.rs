@@ -192,6 +192,39 @@ pub fn catalog(v: &Vues, defs: &[MetaDef]) -> Vec<String> {
     out
 }
 
+/// The section of a field in the lists that pick one, as in the settings of the columns: the fields of the file first
+/// (the empty section, *Fichier*), a property under its group (*Divers* without one), then *PDF* and *Formules*; the
+/// properties of the notes of a base (`note.x`, or a bare name) are *Propriétés*
+pub fn field_section(field: &str, defs: &[MetaDef]) -> String {
+    if let Some(name) = field.strip_prefix("meta.") {
+        let group = defs.iter().find(|d| d.name == name).map(|d| d.config.group.trim().to_owned()).unwrap_or_default();
+        return if group.is_empty() { "Divers".to_owned() } else { group };
+    }
+    if field.starts_with("pdf.") {
+        "PDF".to_owned()
+    } else if field.starts_with("formula.") {
+        "Formules".to_owned()
+    } else if field.starts_with("file.") {
+        String::new()
+    } else {
+        "Propriétés".to_owned()
+    }
+}
+
+/// The fields under their sections, those that answer the search `q` (`title` names a field), the `selected` one lit;
+/// the field clicked
+pub fn pick_sections(ui: &mut Ui, q: &str, fields: &[String], title: &dyn Fn(&str) -> String, defs: &[MetaDef], selected: Option<&str>) -> Option<String> {
+    let rows: Vec<(String, String)> = fields.iter().map(|f| (title(f), field_section(f, defs))).collect();
+    let items: Vec<finder_widgets::menu_list::PickItem> =
+        fields.iter().zip(&rows).map(|(key, (title, section))| finder_widgets::menu_list::PickItem { key, title, section }).collect();
+    finder_widgets::menu_list::sectioned_list(ui, q, &items, "Fichier", selected)
+}
+
+/// The fields of a `.vues` under their sections; the field clicked
+pub fn pick_from_sections(ui: &mut Ui, q: &str, fields: &[String], v: &Vues, defs: &[MetaDef]) -> Option<String> {
+    pick_sections(ui, q, fields, &|f| v.title_of(f), defs, None)
+}
+
 /// The fields that give a date
 pub(crate) fn date_fields(v: &Vues, defs: &[MetaDef]) -> Vec<String> {
     let mut out: Vec<String> = defs.iter().filter(|d| d.ty == MetaType::Date).map(|d| format!("meta.{}", d.name)).collect();
@@ -201,7 +234,8 @@ pub(crate) fn date_fields(v: &Vues, defs: &[MetaDef]) -> Vec<String> {
 }
 
 /// A combo of fields; Some(new value) when one is picked (Some(None): the empty one, offered when `none` is given)
-pub(crate) fn field_combo(ui: &mut Ui, id: (&str, usize, &str), current: Option<&str>, choices: &[String], v: &Vues, none: Option<&str>, hint: &str) -> Option<Option<String>> {
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn field_combo(ui: &mut Ui, id: (&str, usize, &str), current: Option<&str>, choices: &[String], v: &Vues, defs: &[MetaDef], none: Option<&str>, hint: &str) -> Option<Option<String>> {
     let mut picked = None;
     let shown = current.map(|c| v.title_of(c)).or(none.map(str::to_owned)).unwrap_or_default();
     MenuCombo::new(id).selected_text(shown).width(220.0).show_ui(ui, |ui| {
@@ -212,10 +246,8 @@ pub(crate) fn field_combo(ui: &mut Ui, id: (&str, usize, &str), current: Option<
                     picked = Some(None);
                 }
             }
-            for c in choices.iter().filter(|c| base_config::matches_search(&q, &v.title_of(c), c)) {
-                if ui.selectable_label(current == Some(c.as_str()), v.title_of(c)).clicked() && current != Some(c.as_str()) {
-                    picked = Some(Some(c.clone()));
-                }
+            if let Some(c) = pick_sections(ui, &q, choices, &|f| v.title_of(f), defs, current).filter(|c| current != Some(c.as_str())) {
+                picked = Some(Some(c));
             }
         });
     });
@@ -312,7 +344,7 @@ pub(crate) fn settings_menu(ui: &mut Ui, state: &mut MenuBufs, v: &Vues, view: u
                     (CalendarKey::Color, &t.color, c.color.as_deref(), &colors, Some(t.toolbar.none.as_str())),
                 ] {
                     ui.label(label);
-                    if let Some(f) = field_combo(ui, ("vues-cal", view, label), current, choices, v, none, &t.toolbar.search_property) {
+                    if let Some(f) = field_combo(ui, ("vues-cal", view, label), current, choices, v, defs, none, &t.toolbar.search_property) {
                         out.push(VuesEdit::SetCalendarField { view, key, field: f });
                     }
                     ui.end_row();
@@ -584,6 +616,7 @@ fn draw_active(ui: &mut Ui, state: &mut VuesViewState, model: &Vues, view: usize
     let result = ViewResult { available: catalog(model, input.defs), total: input.total, ..Default::default() };
     let mut ti = ToolbarInput::new(&base, view, Some(&result), &t.toolbar, input.version);
     ti.kinds = Some(&t.kinds);
+    ti.defs = input.defs;
     let rows = input.rows;
     let ev = input.ev;
     let mut preview = |expr: &str| -> Preview {

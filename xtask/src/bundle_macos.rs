@@ -2,7 +2,9 @@
 //! first builds `target/<profile>/finder` (`cargo build --profile <profile> -p finder-rs`; `--profile`, `dist` by
 //! default), so the bundle is never an old build.
 //!
-//! The bundle holds the executable, an Info.plist, the icon and the style sheets: nothing else to install. It is
+//! The bundle holds the executable, `finder-ctl` beside it (the tags and properties from a terminal, and the MCP
+//! server: `Finder.app/Contents/MacOS/finder-ctl mcp`), an Info.plist, the icon and the style sheets: nothing else to
+//! install. With `--binary`, a `finder-ctl` next to that executable is taken, if there is one. It is
 //! signed ad hoc (`codesign -s -`), so on another Mac the first start asks the user to confirm in
 //! System Settings > Privacy.
 //!
@@ -11,7 +13,7 @@
 //! to update the app (quit it and start it again). No `.dmg` and no signature of the bundle (codesign refuses a main
 //! executable that is a link; the executable keeps the signature of the linker).
 
-use crate::{app_version, build_app, option, profile, repo};
+use crate::{app_version, build_app, build_ctl, option, profile, repo};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -93,6 +95,19 @@ pub fn run(args: &[String]) -> Result<(), String> {
         symlink(&target, &macos.join("finder"))?;
     } else {
         std::fs::copy(&binary, macos.join("finder")).map_err(|e| e.to_string())?;
+    }
+    // finder-ctl beside the app: built with the same profile, or the one next to `--binary`
+    let ctl = match option(args, "--binary") {
+        Some(_) => Some(binary.with_file_name("finder-ctl")).filter(|p| p.is_file()),
+        None => Some(build_ctl(&profile(args))?),
+    };
+    if let Some(ctl) = ctl {
+        if link {
+            let target = ctl.canonicalize().map_err(|e| format!("{}: {e}", ctl.display()))?;
+            symlink(&target, &macos.join("finder-ctl"))?;
+        } else {
+            std::fs::copy(&ctl, macos.join("finder-ctl")).map_err(|e| e.to_string())?;
+        }
     }
     let icon = repo.join("assets/app_icon/finder.icns");
     let has_icon = icon.is_file();

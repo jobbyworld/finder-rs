@@ -32,6 +32,58 @@ pub fn matches_search(query: &str, title: &str, id: &str) -> bool {
     query.is_empty() || title.to_lowercase().contains(query) || id.to_lowercase().contains(query)
 }
 
+/// A choice of a [`sectioned_list`]: its key, its title and its section (a group of properties; empty: the first one)
+pub struct PickItem<'a> {
+    pub key: &'a str,
+    pub title: &'a str,
+    pub section: &'a str,
+}
+
+/// The sections of the items: the empty one first, then the others in the order of their first item
+fn sections_of<'a>(items: &[PickItem<'a>]) -> Vec<&'a str> {
+    let mut sections: Vec<&str> = vec![];
+    for item in items {
+        if !sections.contains(&item.section) {
+            sections.push(item.section);
+        }
+    }
+    sections.sort_by_key(|s| !s.is_empty());
+    sections
+}
+
+/// The choices of a menu under the titles of their sections, as in the settings of the columns: the items that answer
+/// `query` (the title, the key or the section contain it; see [`search_box`]), a title with a count over each section
+/// when there are several (`first` names the empty section), the one `selected` lit; the key of the item clicked
+pub fn sectioned_list(ui: &mut Ui, query: &str, items: &[PickItem], first: &str, selected: Option<&str>) -> Option<String> {
+    let mut picked = None;
+    let sections = sections_of(items);
+    let titled = sections.len() > 1;
+    let mut any = false;
+    for section in sections {
+        let rows: Vec<&PickItem> = items.iter().filter(|i| i.section == section && (matches_search(query, i.title, i.key) || matches_search(query, section, ""))).collect();
+        if rows.is_empty() {
+            continue;
+        }
+        any = true;
+        if titled {
+            ui.add_space(2.0);
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(if section.is_empty() { first } else { section }).small().weak());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(egui::RichText::new(rows.len().to_string()).small().weak()));
+            });
+        }
+        for item in rows {
+            if ui.selectable_label(selected == Some(item.key), item.title).clicked() {
+                picked = Some(item.key.to_owned());
+            }
+        }
+    }
+    if !any {
+        ui.weak("Aucun résultat");
+    }
+    picked
+}
+
 /// A list of choices for the content of a menu. egui's `ComboBox` opens its list in a layer of its own, and for the menu
 /// around it a click on a choice is a click elsewhere: the menu closes. This one opens its list in the menu itself, under
 /// its button (one list at a time), keeps it open while its search field is used and closes it when a choice is clicked;
@@ -109,3 +161,19 @@ pub fn toggle_named(ui: &mut Ui, on: &mut bool, label: &str) -> egui::Response {
     resp
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_empty_section_comes_first_then_the_order_of_the_first_item() {
+        let items = [
+            PickItem { key: "a", title: "A", section: "Livres" },
+            PickItem { key: "b", title: "B", section: "" },
+            PickItem { key: "c", title: "C", section: "Divers" },
+            PickItem { key: "d", title: "D", section: "Livres" },
+        ];
+        assert_eq!(sections_of(&items), vec!["", "Livres", "Divers"]);
+    }
+}
