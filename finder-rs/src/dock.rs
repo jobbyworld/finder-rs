@@ -169,9 +169,10 @@ pub(crate) fn sheet(visuals: &egui::Visuals) -> egui::Color32 {
     // like finder.py (set_glass_style(dock=...)): the glass level of the docks, else the glass of the active layer
     // with the opacity of the region, like the bars (`Resolved::sheet_fill`): the transparency of the shell lightens
     // them all, else in Split the top bar and the bottom bar would not have the color of the docks
-    region_sheet(visuals.dark_mode)
+    let fill = region_sheet(visuals.dark_mode)
         .or_else(|| finder_style::style::surface_fill(visuals, finder_style::style::Surface::Dock))
-        .unwrap_or_else(|| crate::app::region_fill(finder_style::style::Layer::Active, "dock", visuals))
+        .unwrap_or_else(|| crate::app::region_fill(finder_style::style::Layer::Active, "dock", visuals));
+    finder_style::style::text_floor(fill, visuals.dark_mode)
 }
 
 /// With layout rules, the central pane follows the Python dock's sheet; otherwise use the central sheet or glass.
@@ -179,9 +180,10 @@ fn central_sheet(visuals: &egui::Visuals) -> egui::Color32 {
     if let Some(rules) = finder_shell::layout::dock_rules() {
         return rules.sheet_fill(visuals);
     }
-    crate::sheets::layout_sheet("central", visuals.dark_mode)
+    let fill = crate::sheets::layout_sheet("central", visuals.dark_mode)
         .or_else(|| finder_style::style::surface_fill(visuals, finder_style::style::Surface::Central))
-        .unwrap_or_else(|| sheet(visuals))
+        .unwrap_or_else(|| sheet(visuals));
+    finder_style::style::text_floor(fill, visuals.dark_mode)
 }
 
 /// The sheet of the pane of a tab: the one of the files for a folder, else the one of the dock

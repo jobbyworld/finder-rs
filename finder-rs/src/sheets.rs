@@ -169,3 +169,66 @@ pub fn layout_sheet(region: &str, dark: bool) -> Option<Color32> {
     // the rules of the region (what the user chose in the Appearance panel) come before the tokens of the sheet
     finder_shell::layout::resolve_for(region, Some(dark)).sheet_set(dark)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use finder_style::contrast::worst_over_any;
+    use finder_style::style;
+
+    /// The texts of the window against the surfaces they are drawn on, for a sheet and a theme: the worst contrast
+    /// whatever is behind the window (a black or a white desktop, a picture), as `(what, ratio, least asked)`
+    fn contrasts(name: &str, dark: bool) -> Vec<(String, f32, f32)> {
+        set_current(name);
+        style::set_text_floor(try_number("glass_floor", dark).unwrap_or(style::DEFAULT_TEXT_FLOOR));
+        let levels = style::GlassLevels {
+            scale: try_number("glass_opacity", dark).unwrap_or(1.0),
+            central: try_number("glass_central", dark),
+            dock: try_number("glass_dock", dark),
+            sidebar: try_number("glass_sidebar", dark),
+            bars: try_number("glass_bars", dark),
+            ..style::GlassLevels::DEFAULT
+        };
+        if let Ok(mut state) = style::THEME.lock() {
+            *state = style::ThemeState { accent: Some(style::DEFAULT_ACCENT), glass: Some(style::GlassMode::Full), levels, tint: None };
+        }
+        let ctx = egui::Context::default();
+        let theme = if dark { egui::Theme::Dark } else { egui::Theme::Light };
+        for t in [egui::Theme::Light, egui::Theme::Dark] {
+            let mut s = style::default_style(t);
+            style::modern_glass_style(&mut s, None, style::DEFAULT_ACCENT, style::GlassMode::Full, levels);
+            ctx.set_style_of(t, s);
+        }
+        apply(&ctx);
+        let visuals = ctx.style_of(theme).visuals.clone();
+        let mut out = vec![];
+        for region in ["sidebar", "topbar", "bottombar", "central", "dock"] {
+            let surface = match region {
+                "sidebar" | "topbar" | "bottombar" => finder_shell::layout::resolve_for(region, Some(dark)).sheet_fill(&visuals),
+                _ => crate::app::region_fill(style::Layer::Active, region, &visuals),
+            };
+            out.push((format!("{region}: texte"), worst_over_any(visuals.text_color(), surface), 4.5));
+            out.push((format!("{region}: texte secondaire"), worst_over_any(visuals.weak_text_color(), surface), 3.0));
+        }
+        out
+    }
+
+    /// Every sheet keeps its texts readable over any desktop: 4.5:1 for the text, 3:1 for the weak text (WCAG AA
+    /// and its large-text level), on every surface that holds text, in both themes
+    #[test]
+    fn every_sheet_keeps_its_texts_readable_over_any_background() {
+        let mut failures = vec![];
+        for (name, _) in EMBEDDED {
+            for dark in [false, true] {
+                for (what, ratio, least) in contrasts(name, dark) {
+                    if ratio < least {
+                        failures.push(format!("{name} {}: {what} {ratio:.2} < {least}", if dark { "sombre" } else { "clair" }));
+                    }
+                }
+            }
+        }
+        set_current("");
+        style::set_text_floor(style::DEFAULT_TEXT_FLOOR);
+        assert!(failures.is_empty(), "contrastes insuffisants :\n{}", failures.join("\n"));
+    }
+}

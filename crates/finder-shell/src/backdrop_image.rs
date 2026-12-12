@@ -112,6 +112,7 @@ pub fn set(
     opacity: f32,
     fit: Fit,
 ) {
+    finder_style::style::set_image_shown(source.is_some_and(|s| !s.is_empty()));
     let wanted = match source {
         Some(source) if !source.is_empty() => Some(Settings {
             source: source.to_string(),
