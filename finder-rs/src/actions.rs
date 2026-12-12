@@ -165,6 +165,10 @@ pub static ACTIONS: &[Action] = &[
             app.set_background_image(ctx, &path);
         }
     } },
+    Action { label: "Afficher la recherche", icon: "search", shortcut: None, enabled: always, run: |app, _| app.pending_pane = Some(crate::dock::Pane::Search) },
+    Action { label: "Afficher l'index", icon: "search", shortcut: None, enabled: always, run: |app, _| app.pending_pane = Some(crate::dock::Pane::Index) },
+    Action { label: "Afficher les récents", icon: "list", shortcut: None, enabled: always, run: |app, _| app.pending_pane = Some(crate::dock::Pane::Recent) },
+    Action { label: "Afficher les activités", icon: "refresh", shortcut: None, enabled: always, run: |app, _| app.pending_pane = Some(crate::dock::Pane::Activity) },
     Action { label: "Afficher l'aide", icon: "help", shortcut: Some(KeyboardShortcut::new(Modifiers::NONE, Key::F1)), enabled: always, run: |app, _| app.show_help("", None) },
     Action { label: "Réglages…", icon: "gear", shortcut: cmd(Key::Comma), enabled: always, run: |_, ctx| crate::app::settings::request_open(ctx) },
     Action { label: "Vérifier la base (fichiers déplacés ou disparus)", icon: "search", shortcut: None, enabled: |a| a.tags.is_some(), run: |app, _| app.check_base() },

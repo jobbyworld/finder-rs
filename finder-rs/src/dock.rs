@@ -37,10 +37,13 @@ pub enum Pane {
     Help,
 }
 
-/// the panes of the panel on the right (the ones that are not folders nor terminals), in the order of the menu; the SQL base is with the terminals
-pub const MENU: [Pane; 8] = [Pane::Preview, Pane::Actions, Pane::Tags, Pane::Properties, Pane::Recent, Pane::Search, Pane::Index, Pane::Activity];
+/// the panes of the panel on the right (about the selection), in the order of the menu; the SQL base is with the terminals
+pub const MENU: [Pane; 4] = [Pane::Preview, Pane::Actions, Pane::Tags, Pane::Properties];
 /// the sections the panel has at first
-pub const SIDE: [Pane; 8] = [Pane::Preview, Pane::Actions, Pane::Tags, Pane::Properties, Pane::Recent, Pane::Search, Pane::Index, Pane::Activity];
+pub const SIDE: [Pane; 4] = [Pane::Preview, Pane::Actions, Pane::Tags, Pane::Properties];
+/// the panes that are tabs of the dock beside the folder (closed with their cross, shown again by an action
+/// *Afficher …*)
+pub const TOOLS: [Pane; 4] = [Pane::Search, Pane::Index, Pane::Recent, Pane::Activity];
 /// the shell and the Python prompt (the feature `python`, which needs the feature `terminal`)
 #[cfg(feature = "python")]
 const TERMINALS: [Pane; 2] = [Pane::Shell, Pane::Python];
@@ -588,7 +591,7 @@ impl Behavior<'_> {
             self.app.terminal_pane(ui, *pane == Pane::Shell);
             return UiResponse::None;
         }
-        // a pane of the panel on the right in a tab: only in a layout that could not be read, see `restore`
+        // the search, the index, the recent items, the activity: a tab of the dock
         egui::Frame::NONE.inner_margin(egui::Margin::same(pane_margin(ui.visuals().dark_mode))).show(ui, |ui| egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| side_content(self.app, ui, *pane)));
         UiResponse::None
     }
@@ -699,11 +702,9 @@ pub fn show(app: &mut FinderApp, tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
 pub fn menu(tree: &mut Tree<Pane>, side: &mut crate::sidepanel::SidePanel, ui: &mut egui::Ui) {
     ui.label(RichText::new("Panneau de droite").small().weak());
     side.menu(ui);
-    {
-        ui.separator();
-        ui.label(RichText::new("Terminaux et base").small().weak());
-    }
-    for pane in TERMINALS.into_iter().chain([Pane::Sql]) {
+    ui.separator();
+    ui.label(RichText::new("Onglets du dock").small().weak());
+    for pane in TOOLS.into_iter().chain(TERMINALS).chain([Pane::Sql]) {
         let found = tree.tiles.find_pane(&pane);
         let mut on = found.is_some();
         if ui.checkbox(&mut on, pane.title()).changed() {
@@ -751,6 +752,32 @@ fn add(tree: &mut Tree<Pane>, pane: Pane) {
         return;
     }
     let new_tabs = tree.tiles.insert_tab_tile(vec![id]);
+    // the first tool: its tabs at the right of the tabs of the folder (above the drawer), a third of the width
+    if TOOLS.contains(&pane) {
+        // the tabs of the folders (a pane of folder alone in a layout not yet simplified)
+        let folder = tree.tiles.iter().find_map(|(tid, t)| matches!(t, Tile::Pane(Pane::Central(_))).then_some(*tid)).map(|pane| match tree.tiles.parent_of(pane) {
+            Some(parent) if matches!(tree.tiles.get(parent), Some(Tile::Container(Container::Tabs(_)))) => parent,
+            _ => pane,
+        });
+        if let Some(folder) = folder {
+            let parent = tree.tiles.parent_of(folder);
+            let row = tree.tiles.insert_horizontal_tile(vec![folder, new_tabs]);
+            if let Some(Tile::Container(Container::Linear(linear))) = tree.tiles.get_mut(row) {
+                linear.shares.set_share(folder, 2.0);
+                linear.shares.set_share(new_tabs, 1.0);
+            }
+            match parent.and_then(|p| tree.tiles.get_mut(p)) {
+                Some(Tile::Container(container)) => {
+                    let _ = container.replace_child(folder, row);
+                    if let Container::Linear(linear) = container {
+                        linear.shares.replace_with(folder, row);
+                    }
+                }
+                _ => tree.root = Some(row),
+            }
+            return;
+        }
+    }
     // no drawer yet (no terminal): a pane of the drawer opens one below the folder
     if in_drawer(pane) {
         if let Some(root) = tree.root() {
@@ -986,4 +1013,25 @@ fn is_within(tiles: &Tiles<Pane>, id: TileId, ancestor: TileId) -> bool {
 fn with_terminals(tiles: &Tiles<Pane>, id: TileId) -> bool {
     let Some(Tile::Container(Container::Tabs(tabs))) = tiles.parent_of(id).and_then(|p| tiles.get(p)) else { return false };
     tabs.children.iter().any(|c| matches!(tiles.get(*c), Some(Tile::Pane(p)) if TERMINALS.contains(p)))
+}
+
+#[cfg(test)]
+mod tool_tests {
+    use super::*;
+
+    #[test]
+    fn a_tool_opens_in_tabs_beside_the_folder_and_the_next_one_joins_them() {
+        let mut tree = default_tree();
+        reveal(&mut tree, Pane::Search);
+        reveal(&mut tree, Pane::Index);
+        let search = tree.tiles.find_pane(&Pane::Search).unwrap();
+        let index = tree.tiles.find_pane(&Pane::Index).unwrap();
+        assert_eq!(tree.tiles.parent_of(search), tree.tiles.parent_of(index));
+        let folder = tree.tiles.find_pane(&Pane::Central(0)).unwrap();
+        let row = tree.tiles.parent_of(tree.tiles.parent_of(search).unwrap()).unwrap();
+        // the folder (its pane, or the tabs around it) is in the same row
+        let up = tree.tiles.parent_of(folder);
+        assert!(up == Some(row) || up.and_then(|t| tree.tiles.parent_of(t)) == Some(row));
+        assert!(matches!(tree.tiles.get(row), Some(Tile::Container(Container::Linear(_)))));
+    }
 }

@@ -307,18 +307,18 @@ mod tests {
     #[test]
     fn a_pinned_section_goes_to_the_top_and_stays_among_the_pinned_ones() {
         let mut panel = SidePanel::default();
-        panel.toggle_pin(Pane::Index);
-        panel.toggle_pin(Pane::Search);
-        assert_eq!(&panel.panes[..2], &[Pane::Index, Pane::Search]);
+        panel.toggle_pin(Pane::Properties);
+        panel.toggle_pin(Pane::Tags);
+        assert_eq!(&panel.panes[..2], &[Pane::Properties, Pane::Tags]);
         // dragged to the bottom, a pinned section stays under the pinned ones only
-        panel.move_to(Pane::Index, panel.panes.len());
-        assert_eq!(&panel.panes[..2], &[Pane::Search, Pane::Index]);
+        panel.move_to(Pane::Properties, panel.panes.len());
+        assert_eq!(&panel.panes[..2], &[Pane::Tags, Pane::Properties]);
         // an unpinned section dragged to the top goes under the pinned ones
-        panel.move_to(Pane::Activity, 0);
-        assert_eq!(panel.panes[2], Pane::Activity);
-        panel.toggle_pin(Pane::Search);
-        assert_eq!(panel.panes[0], Pane::Index);
-        assert_eq!(panel.panes[1], Pane::Search);
-        assert!(!panel.is_pinned(Pane::Search));
+        panel.move_to(Pane::Actions, 0);
+        assert_eq!(panel.panes[2], Pane::Actions);
+        panel.toggle_pin(Pane::Tags);
+        assert_eq!(panel.panes[0], Pane::Properties);
+        assert_eq!(panel.panes[1], Pane::Tags);
+        assert!(!panel.is_pinned(Pane::Tags));
     }
 }
