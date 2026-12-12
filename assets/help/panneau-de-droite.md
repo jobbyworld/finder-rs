@@ -4,7 +4,7 @@
 > `metaui.rs` (Propriétés), `search.rs` (Recherche), `indexsearch.rs` (Index) et `activity_pane` de `dock.rs`. À
 > changer avec eux.
 
-À droite du [dock](help:dock), une colonne de **sections** qui se replient, sur la sélection : Aperçu, Actions, Étiquettes, Propriétés. Récents, Recherche, Index et Activités sont des onglets du dock (plus bas). **Volets** (⌘J) la montre ou la masque ; le clic droit sur ce bouton choisit les sections présentes.
+À droite du [dock](help:dock), une colonne de **sections** qui se replient, sur la sélection : Aperçu, Actions, Étiquettes, Propriétés. Récents, Recherche, Index et Activités sont des onglets d’outils du dock (plus bas). **Volets** (⌘J), dans la [barre d’outils](help:barre-d-outils#a-droite), la montre ou la masque ; le clic droit sur ce bouton coche les sections présentes et propose *Réinitialiser la disposition*.
 
 ## Les sections
 
@@ -18,7 +18,7 @@ Les sections, leur ordre, leur hauteur et la largeur sont gardés entre deux lan
 
 ## Aperçu
 
-Le fichier sélectionné quand c’est un PDF (sa première page), une note Markdown (rendue, sans ses propriétés) ou une image. Sa hauteur se règle avec la poignée sous la section et reste mémorisée. Sans rien à montrer (aucune sélection, plusieurs éléments, un dossier, un autre type de fichier, le fichier déjà ouvert dans la visionneuse), la section disparaît. Le nom, la taille et les dates sont dans [Propriétés](#propriétés).
+Le fichier sélectionné quand c’est un PDF (sa première page), une note Markdown (rendue, sans ses propriétés) ou une image. Sa hauteur se règle avec la poignée sous la section et reste mémorisée. Sans rien à montrer (aucune sélection, plusieurs éléments, un dossier, un autre type de fichier, le fichier déjà ouvert dans la visionneuse), la section disparaît. Le nom, la taille et les dates sont dans [Propriétés](help:#proprietes).
 
 ## Actions
 
@@ -30,16 +30,18 @@ Pour mettre des étiquettes sur la sélection : un champ *Chercher ou créer un 
 
 ## Propriétés
 
-Les **méta-propriétés** de l’élément sélectionné (ou du dossier affiché) : une ligne par propriété, avec l’éditeur de son type (texte, texte long, nombre, date, case, liste d’options, formule). Plusieurs éléments sélectionnés : une valeur commune pour tous. Une valeur posée sur un dossier vaut pour ce qu’il contient, en italique, *hérité de …*, sauf une valeur propre. Les propriétés se montrent *Par groupe* ou *A–Z*, avec un filtre.
+Les **méta-propriétés** de l’élément sélectionné (ou du dossier affiché, ou du fichier ouvert quand rien n’est sélectionné). Sous son icône et son nom, un champ *Filtrer* et deux menus d’icônes : l’ordre (*Par groupe* ou *De A à Z*) et les propriétés listées (*Toutes*, *Renseignées*, *Du markdown*). Le premier groupe, **Système**, donne le *Nom*, l’*Extension*, la *Taille* et les dates de création, de modification et d’ouverture : *Nom* et *Extension* se tapent, **Entrée renomme** l’élément (Échap annule) ; un nom vide, un séparateur ou le nom d’un autre élément du dossier sont refusés. Puis une ligne par propriété, avec l’éditeur de son type (texte, texte long, nombre, date, case, liste d’options, formule). Plusieurs éléments sélectionnés : une valeur commune pour tous. Une valeur posée sur un dossier vaut pour ce qu’il contient, en italique, *hérité de …*, sauf une valeur propre. Une marque à droite du nom dit d’où vient la valeur : écrite dans le fichier (une note), gardée dans la base, héritée d’un dossier, un résumé du dossier ou calculée par une formule.
 
-- **Gérer les propriétés…** : la fenêtre des définitions (nom, type, description, groupe, options d’une liste, partage des options), avec *Chercher ou créer une propriété…* ; une propriété se glisse dans un autre groupe ;
-- **Règles d’indexation…** : des motifs de chemins qui remplissent des propriétés à partir des noms des dossiers, avec un aperçu de ce qu’ils remplissent.
+La gestion des définitions et les règles d’indexation sont des pages des **Réglages** (⌘,) :
+
+- *Propriétés* : les définitions (nom, type, description, groupe, options d’une liste, partage des options), avec *Chercher ou créer une propriété…* ; une propriété se glisse dans un autre groupe ;
+- *Règles d’indexation* : des motifs de chemins qui remplissent des propriétés à partir des noms des dossiers, avec un aperçu de ce qu’ils remplissent.
 
 Les propriétés sont aussi des colonnes de la [liste](help:vues-de-fichiers#la-liste) et des champs `meta.*` des [fichiers .vues](help:vues).
 
 ## Onglets du dock : Récents, Recherche, Index, Activités
 
-Ces quatre volets s’ouvrent en **onglets du dock**, à droite du dossier, par les actions *Afficher les récents*, *Afficher la recherche*, *Afficher l’index* et *Afficher les activités* (palette ⌘P), ou par leur œil dans le menu du bouton du thème. Leur croix les ferme ; l’action les rouvre. Comme tout onglet, on peut les glisser ailleurs dans le dock.
+Ces quatre outils s’ouvrent en **onglets d’outils** du dock, à droite de la vue centrale, par les actions *Afficher les récents*, *Afficher la recherche*, *Afficher l’index* et *Afficher les activités* (palette ⌘P), ou par leur œil dans le menu du bouton du thème. Leur croix les ferme ; l’action les rouvre. Comme tout onglet, on peut les glisser ailleurs dans le dock.
 
 ### Récents
 

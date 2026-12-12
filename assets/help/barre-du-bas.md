@@ -1,9 +1,8 @@
 # La barre du bas
 
-> Résume `finder-rs/src/app/bars.rs` (`bottom_bar`, `path_bar`, `status_bar`) et `theme_control` de
-> `finder-rs/src/app/appearance.rs`. À changer avec eux.
+> Résume `finder-rs/src/app/bars.rs` (`bottom_bar`, `path_bar`, `status_bar`). À changer avec eux.
 
-La bande en bas de la fenêtre a trois parties.
+La bande en bas de la fenêtre (voir [les parties de la fenêtre](help:fenetre)) a deux parties.
 
 ## Le chemin
 
@@ -17,13 +16,13 @@ La bande en bas de la fenêtre a trois parties.
 
 À droite du chemin :
 
-- le nombre de **dossiers et de fichiers** du dossier, et combien sont **sélectionnés** ;
+- le nombre de **dossiers et de fichiers** du dossier, et combien sont **sélectionnés** ; quand un fichier est ouvert, son type et sa taille à la place ;
 - ce qui est **copié ou coupé** et attend d’être collé (⌘C, ⌘X, ⌘V) ;
 - les **copies en cours**, avec leur barre de progression ;
 - un avertissement si le dossier ne peut pas être surveillé (ses changements ne se verraient pas tout seuls).
 
 ## Le thème et les réglages
 
-Tout à droite, quatre boutons : **Clair** (⌘7), **Sombre** (⌘8), **Thème du système** (⌘9), et la roue dentée des **Réglages…** (⌘,) : la fenêtre des réglages, avec une recherche sur tous les réglages, et la page *Apparence* (disposition des zones, feuille de style, fond).
+Cette barre n’a pas de bouton. Le thème (**Clair** ⌘7, **Sombre** ⌘8, **Thème du système** ⌘9) et les **Réglages…** (⌘,) sont dans le menu du bouton du thème, à droite de la [barre d’outils](help:barre-d-outils#a-droite). La fenêtre des réglages a une recherche sur tous les réglages, et la page *Apparence* (disposition des zones, feuille de style, fond).
 
-La barre latérale a aussi sa propre bande du bas : l’espace libre du disque. Voir [la barre latérale](help:barre-laterale).
+La barre latérale a sa propre bande du bas : l’espace libre du disque. Voir [la barre latérale](help:barre-laterale).

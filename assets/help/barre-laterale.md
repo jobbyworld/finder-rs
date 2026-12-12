@@ -3,7 +3,7 @@
 > Résume `finder-rs/src/app/bars.rs` (`sidebar`, `favorites_section`) et `tag_tree` de
 > `finder-rs/src/app/tags_ui.rs`. À changer avec eux.
 
-La colonne de gauche : les **Favoris**, les **Emplacements** et les **Étiquettes**. ⌘B (ou son bouton, en haut) la montre ou la masque ; son bord droit se tire pour l’élargir. Un clic sur le titre d’une section la replie ; l’état est gardé entre deux lancements.
+La colonne de gauche, sur toute la hauteur de la fenêtre (voir [les parties de la fenêtre](help:fenetre)) : les **Favoris**, les **Emplacements** et les **Étiquettes**. ⌘B (ou son bouton, en haut) la montre ou la masque ; son bord droit se tire pour l’élargir. Sa bande du haut porte ce bouton, sous les boutons de la fenêtre. Un clic sur le titre d’une section la replie ; l’état est gardé entre deux lancements.
 
 ## Favoris
 

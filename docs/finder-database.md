@@ -14,7 +14,7 @@ Finder `finder.py`, which used to share this file, is no longer in this reposito
 - **Other programs:** `finder-ctl` (and its MCP server) writes the tags, the properties, the index and its rules through the same store
   (see [finder-ctl.md](finder-ctl.md)); the app reads `PRAGMA data_version` once a second and reads its views again
   when another program wrote the base.
-- **Read it:** the **Base SQL** pane of the app (menu of the panes)
+- **Read it:** the **Base SQL** tab of the *Tiroir du bas* (its eye in the menu of the theme button)
   shows the tables and runs a query on the base opened **read-only**.
 
 ## Tables
@@ -97,7 +97,7 @@ A PDF is read again only if its `size` or `mtime` is no longer the one recorded.
 
 ### `favorites`
 
-The favorites of the sidebar. A new base starts with the home folder and its usual folders.
+The favorites of the *Barre latérale*. A new base starts with the home folder and its usual folders.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -105,7 +105,7 @@ The favorites of the sidebar. A new base starts with the home folder and its usu
 | `path` | TEXT NOT NULL UNIQUE | |
 | `label` | TEXT NOT NULL | name shown |
 | `icon` | TEXT NOT NULL DEFAULT `'folder'` | name of an icon |
-| `position` | INTEGER NOT NULL DEFAULT 0 | order in the sidebar |
+| `position` | INTEGER NOT NULL DEFAULT 0 | order in the *Barre latérale* |
 
 ### `meta_defs`
 
@@ -177,7 +177,7 @@ shown and its sub-folders each time a folder is shown (`metastore::apply_rules_t
 removes the values it wrote before, and never replaces a value that is already there (typed by the person: source `user`). The
 folder name is read as a value of the type of the property (a number, a date, an option: a closed list ignores a name
 it does not have, an open one adds it). A level may be a name framed by a text, `P-{num}`: only a folder of that shape,
-the name gets what is between. `metastore::preview_rule` says what a rule would write, for the window of the rules.
+the name gets what is between. `metastore::preview_rule` says what a rule would write, for the page *Règles d'indexation* of the settings window.
 
 ### `settings`
 

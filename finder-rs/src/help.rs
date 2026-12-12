@@ -3,6 +3,8 @@
 //! lists the pages and draws the one chosen with egui-md, read only, as the body of a note. A link
 //! `help:<page>#<chapitre>` opens another page at a chapter; a link to the web opens in the browser.
 //!
+//! A page can show a picture compiled in (`WINDOW_DIAGRAM`).
+//!
 //! Each page says which section of the specifications (`docs/`) it sums up, so that both are changed together.
 
 use eframe::egui;
@@ -18,14 +20,20 @@ pub struct Page {
     pub text: &'static str,
 }
 
+/// The address of the diagram of the window (`assets/help/fenetre.svg`) for the pages: the markdown names it as
+/// `![](bytes://help/fenetre.svg)`, and [`pane`] gives its bytes to the image loaders of egui (no file beside the bundle)
+pub const WINDOW_DIAGRAM: &str = "bytes://help/fenetre.svg";
+static WINDOW_DIAGRAM_SVG: &[u8] = include_bytes!("../../assets/help/fenetre.svg");
+
 /// The pages, in the order of the list; the first one is shown first
 pub static PAGES: &[Page] = &[
     Page { key: "accueil", title: "Accueil", text: include_str!("../../assets/help/accueil.md") },
+    Page { key: "fenetre", title: "Les parties de la fenêtre", text: include_str!("../../assets/help/fenetre.md") },
     Page { key: "barre-d-outils", title: "La barre d’outils", text: include_str!("../../assets/help/barre-d-outils.md") },
     Page { key: "barre-laterale", title: "La barre latérale", text: include_str!("../../assets/help/barre-laterale.md") },
     Page { key: "dock", title: "La vue centrale et le dock", text: include_str!("../../assets/help/dock.md") },
     Page { key: "vues-de-fichiers", title: "Liste, arbre, icônes", text: include_str!("../../assets/help/vues-de-fichiers.md") },
-    Page { key: "barre-de-vue", title: "La barre des vues", text: include_str!("../../assets/help/barre-de-vue.md") },
+    Page { key: "barre-de-vue", title: "La barre de vue", text: include_str!("../../assets/help/barre-de-vue.md") },
     Page { key: "filtres", title: "Les filtres", text: include_str!("../../assets/help/filtres.md") },
     Page { key: "expressions", title: "Les expressions", text: include_str!("../../assets/help/expressions.md") },
     Page { key: "vues", title: "Les fichiers .vues", text: include_str!("../../assets/help/vues.md") },
@@ -127,6 +135,8 @@ pub fn pane(state: &mut HelpState, ui: &mut egui::Ui) {
     let list_width = sheet_number("help_list_width", dark, 210.0);
     let text_width = sheet_number("help_text_width", dark, 680.0);
     let page = state.page.min(PAGES.len() - 1);
+    // the pictures of the pages are compiled in: their bytes are known to the loaders under a `bytes://` address
+    ui.ctx().include_bytes(WINDOW_DIAGRAM, WINDOW_DIAGRAM_SVG);
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.set_width(list_width);
@@ -193,6 +203,12 @@ mod tests {
         assert_eq!(parse_link("help:vues"), Some(("vues", None)));
         assert_eq!(parse_link("help:#les-groupes"), Some(("", Some("les-groupes"))));
         assert_eq!(parse_link("https://example.org"), None);
+    }
+
+    #[test]
+    fn the_diagram_of_the_window_is_named_by_its_pages() {
+        assert!(PAGES.iter().any(|p| p.text.contains(&format!("({WINDOW_DIAGRAM})"))), "a page shows the diagram");
+        assert!(std::str::from_utf8(WINDOW_DIAGRAM_SVG).is_ok_and(|s| s.trim_start().starts_with("<svg")), "an SVG");
     }
 
     #[test]

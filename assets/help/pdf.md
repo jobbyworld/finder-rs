@@ -2,7 +2,7 @@
 
 > Résume `pdf_bar` et `pdf_body` de `finder-rs/src/viewer.rs` et `crates/finder-pdf`. À changer avec eux.
 
-Un PDF ouvert (Entrée, double clic) se lit dans la visionneuse, à la place de la liste du dossier. Échap ou le bouton **Fermer** de la barre d’outils reviennent au dossier. Le fichier est relu s’il change sur le disque, à la même page.
+Un PDF ouvert (Entrée, double clic) se lit dans la visionneuse, à la place de la liste du dossier. Échap ou le bouton **Revenir au dossier** (↑) de la barre d’outils reviennent au dossier. Le fichier est relu s’il change sur le disque, à la même page.
 
 ## La barre du PDF
 
@@ -32,6 +32,6 @@ Un PDF qui demande un mot de passe montre un champ *Mot de passe* dans la barre 
 
 - la section *Aperçu* du [panneau de droite](help:panneau-de-droite#apercu) montre la première page du PDF sélectionné ;
 - la vue en icônes montre des miniatures des PDF ;
-- les données d’un PDF (pages, titre, auteur, droits) sont lues par l’indexation et se cherchent dans la section [Index](help:panneau-de-droite#index) et sont des champs `pdf.*` des [fichiers .vues](help:vues).
+- les données d’un PDF (pages, titre, auteur, droits) sont lues par l’indexation et se cherchent dans l’onglet [Index](help:panneau-de-droite#index) du dock et sont des champs `pdf.*` des [fichiers .vues](help:vues).
 
 La visionneuse de PDF n’existe que si l’application est construite avec le PDF.

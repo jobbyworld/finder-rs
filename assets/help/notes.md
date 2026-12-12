@@ -3,7 +3,7 @@
 > Résume `finder-rs/src/notes.rs` (l’écriture gardée), `finder-rs/src/viewer.rs` (les modes), `crates/finder-notes/src/note_view.rs`
 > et `crates/finder-notes/src/embed.rs` (liens et inclusions). À changer avec eux.
 
-Un fichier `.md` s’ouvre dans la visionneuse, à la place de la liste du dossier, comme une note d’Obsidian : son bloc *Propriétés* en haut, puis le texte mis en forme. Échap, Retour arrière (hors saisie) ou le bouton **Fermer** de la barre d’outils reviennent au dossier.
+Un fichier `.md` s’ouvre dans la visionneuse, à la place de la liste du dossier, comme une note d’Obsidian : le texte mis en forme, avec ses propriétés dans le [panneau de droite](help:panneau-de-droite#proprietes). Échap, Retour arrière (hors saisie) ou le bouton **Revenir au dossier** (↑) de la barre d’outils reviennent au dossier.
 
 ## Les modes
 
@@ -16,7 +16,7 @@ Le mode est gardé dans l’historique : Précédent revient à la note dans le 
 
 ## Les propriétés
 
-Le bloc *Propriétés* montre l’en-tête YAML de la note (`---` … `---`) : une ligne par propriété, avec son type (*Texte*, *Nombre*, *Case à cocher*, *Date*, *Date et heure*, *Liste*, *Étiquettes*, *Alias*). *Ajouter une propriété* en crée une ; le menu d’une propriété la renomme, change son type ou la supprime. Un en-tête mal fermé n’est pas touché : la note dit de le corriger dans le mode Source.
+Les propriétés de la note sont celles du panneau de droite, qui montre l’en-tête YAML (`---` … `---`) avec les autres propriétés. Le bloc *Propriétés* en tête de la note est un réglage (*Réglages › Notes › Bloc Propriétés dans la note*, désactivé par défaut) ; il se montre quand même si le panneau de droite est masqué. Il a une ligne par propriété, avec son type (*Texte*, *Nombre*, *Case à cocher*, *Date*, *Date et heure*, *Liste*, *Étiquettes*, *Alias*). *Ajouter une propriété* en crée une ; le menu d’une propriété la renomme, change son type ou la supprime. Un en-tête mal fermé n’est pas touché : la note dit de le corriger dans le mode Source.
 
 ## Les liens
 

@@ -1,4 +1,4 @@
-# La barre des vues de fichiers
+# La barre de vue
 
 > Résume `crates/finder-widgets/src/view_bar.rs` (la barre et ses menus) et
 > `docs/view-bar-todo.md` (ce qui est gardé entre deux lancements). À changer avec eux.
