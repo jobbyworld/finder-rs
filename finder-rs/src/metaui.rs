@@ -30,6 +30,9 @@ pub struct MetaUi {
     set: finder_notes::property_set::PropertySetState,
     /// which properties the pane lists (kept between two runs, `Saved::properties_shown`)
     pub shown: Shown,
+    /// the name or the extension being typed in the group *Système*: the item, the row (`sys.name`, `sys.extension`)
+    /// and the text; Enter renames the item, Escape or a click elsewhere drops it
+    rename: Option<(PathBuf, String, String)>,
 }
 
 impl MetaUi {
@@ -60,29 +63,53 @@ fn is_system(p: &Property) -> bool {
 
 /// The rows of the group *Système*, read only: the name, the extension, the dates of creation, of modification and
 /// of last opening (the later of the one the app keeps in its base and, on macOS, the one of the system)
-fn system_rows(app: &FinderApp, path: &std::path::Path) -> Vec<Property> {
+fn system_rows(app: &FinderApp, path: &std::path::Path, typed: Option<&(PathBuf, String, String)>) -> Vec<Property> {
     let meta = std::fs::metadata(path).ok();
     let format = finder_files::files::HUMAN_DATES;
     let date = |t: Option<std::time::SystemTime>| if t.is_some() { finder_files::files::date(t, format) } else { String::new() };
     let opened = [app.opened_at(path), system_last_used(path)].into_iter().flatten().max();
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let extension = if path.is_dir() { String::new() } else { path.extension().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default() };
+    // a folder: its whole name and no extension; a file: the name without the extension (the stem), and the extension
+    let (name, extension) = name_parts(path);
+    let rename_tip = "Entrée renomme le fichier, Échap annule";
     [
-        ("sys.name", "Nom", name, ""),
-        ("sys.extension", "Extension", extension, ""),
+        ("sys.name", "Nom", name, rename_tip),
+        ("sys.extension", "Extension", extension, rename_tip),
         ("sys.created", "Création", date(meta.as_ref().and_then(|m| m.created().ok())), "Date de création du fichier"),
         ("sys.modified", "Modification", date(meta.as_ref().and_then(|m| m.modified().ok())), "Date de la dernière modification du fichier"),
         ("sys.opened", "Ouverture", date(opened), "Date de la dernière ouverture : la plus récente des deux : celle que l'app garde dans sa base, et sur macOS celle du système (kMDItemLastUsedDate)"),
     ]
     .into_iter()
     .map(|(id, label, value, description)| {
-        let mut p = Property::new(id, label, Kind::Readonly);
+        // the name and the extension are typed to rename the item (a folder has no extension)
+        let editable = id == "sys.name" || (id == "sys.extension" && !path.is_dir());
+        let mut p = Property::new(id, label, if editable { Kind::Text } else { Kind::Readonly });
         p.group = SYSTEM_GROUP.to_owned();
-        p.value = value;
+        // what is being typed stays in its field until Enter
+        p.value = match typed {
+            Some((at, row, text)) if at == path && row == id => text.clone(),
+            _ => value,
+        };
         p.description = description.to_owned();
         p
     })
     .collect()
+}
+
+/// The name of an item as the group *Système* shows it: a folder's whole name and no extension; a file's name
+/// without its extension, and the extension
+fn name_parts(path: &std::path::Path) -> (String, String) {
+    if path.is_dir() {
+        return (path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), String::new());
+    }
+    let stem = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let extension = path.extension().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
+    (stem, extension)
+}
+
+/// The file name made of a name and an extension (an empty extension: none)
+fn joined_name(stem: &str, extension: &str) -> String {
+    let extension = extension.trim().trim_start_matches('.');
+    if extension.is_empty() { stem.trim().to_owned() } else { format!("{}.{extension}", stem.trim()) }
 }
 
 /// The date of last use that the system keeps for a file (macOS: `kMDItemLastUsedDate` of Spotlight), read once per
@@ -712,7 +739,7 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
         let values = app.tags.as_ref().map(|s| s.meta_values_of(&path)).unwrap_or_default();
         let from_file = app.tags.as_ref().map(|s| s.meta_from_file(&path)).unwrap_or_default();
         let resolved: Vec<Rc<Resolved>> = defs.iter().map(|d| if d.ty == MetaType::Formula { Rc::new(Resolved::None) } else { app.meta_resolved(d, &path) }).collect();
-        let mut rows = system_rows(app, &path);
+        let mut rows = system_rows(app, &path, app.meta.rename.as_ref());
         rows.extend(defs.iter().zip(&resolved).map(|(def, resolved)| property_of(app, def, resolved, values.get(&def.id).map(String::as_str), from_file.contains(&def.id), &path)));
         rows
     };
@@ -775,7 +802,45 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
     options.clear_tip = "Effacer la valeur".into();
     options.add_hint = "Ajouter une option".into();
     options.empty_text = "Aucune propriété".into();
-    let changes = finder_notes::property_set::property_set(ui, &mut app.meta.set, &rows, &options);
+    let mut changes = finder_notes::property_set::property_set(ui, &mut app.meta.set, &rows, &options);
+    // the name and the extension: what is typed is kept, Enter renames, Escape or leaving the field drops it
+    changes.retain(|change| match change {
+        Change::Set { id, value } if id.starts_with("sys.") => {
+            app.meta.rename = Some((path.clone(), id.clone(), value.clone()));
+            false
+        }
+        Change::Clear { id } if id.starts_with("sys.") => {
+            app.meta.rename = Some((path.clone(), id.clone(), String::new()));
+            false
+        }
+        _ => true,
+    });
+    // a value typed in another row: the name being typed is left
+    if !changes.is_empty() {
+        app.meta.rename = None;
+    }
+    if let Some((at, row, text)) = app.meta.rename.clone() {
+        let (enter, escape) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
+        if at != path || escape {
+            app.meta.rename = None;
+        } else if enter {
+            app.meta.rename = None;
+            let (stem, extension) = name_parts(&at);
+            let name = if row == "sys.name" {
+                if at.is_dir() { text.trim().to_owned() } else { joined_name(&text, &extension) }
+            } else {
+                joined_name(&stem, &text)
+            };
+            if row == "sys.name" && text.trim().is_empty() {
+                // an empty name would leave the extension alone, a hidden file
+                app.notice = Some("Nom invalide".into());
+            } else {
+                app.rename_to(&at, &name);
+            }
+        } else if !ui.ctx().text_edit_focused() {
+            app.meta.rename = None;
+        }
+    }
     let mut acts: Vec<Act> = vec![];
     for change in changes {
         let def_of = |id: &str| id.parse::<i64>().ok().and_then(|id| defs.iter().find(|d| d.id == id));
@@ -1625,5 +1690,20 @@ pub fn rules_modal(app: &mut FinderApp, ctx: &egui::Context) {
     }
     if !close {
         app.meta.rules = Some(ui_state);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_and_an_extension_make_the_file_name() {
+        assert_eq!(joined_name("rapport", "pdf"), "rapport.pdf");
+        assert_eq!(joined_name(" rapport ", ".md"), "rapport.md");
+        assert_eq!(joined_name("rapport", ""), "rapport");
+        let dir = std::env::temp_dir();
+        assert_eq!(name_parts(&dir).1, "");
+        assert_eq!(name_parts(std::path::Path::new("/nulle/part/archive.tar.gz")), ("archive.tar".to_owned(), "gz".to_owned()));
     }
 }
