@@ -1041,6 +1041,7 @@ impl eframe::App for FinderApp {
         self.other_windows(ui.ctx());
         self.settings_window(ui.ctx());
         self.open_file_links(ui.ctx());
+        finder_style::style::focus_ring(ui.ctx());
     }
 }
 

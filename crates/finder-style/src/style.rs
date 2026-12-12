@@ -630,3 +630,27 @@ pub fn scale_text(ui: &mut egui::Ui, factor: f32) {
         font.size *= factor;
     }
 }
+
+/// The ring of the focused text field: egui outlines it with the ink of the selection (`selection.stroke`), white
+/// on the light theme, which vanishes on a white popup or panel. Called at the end of a frame, it draws a line of the
+/// accent (the fill of the selection, opaque) around the field that has the focus, on its layer and in its clip.
+pub fn focus_ring(ctx: &egui::Context) {
+    let Some(id) = ctx.memory(|m| m.focused()) else { return };
+    if egui::TextEdit::load_state(ctx, id).is_none() {
+        return; // only the text fields: the other widgets show their focus themselves
+    }
+    let Some(response) = ctx.read_response(id) else { return };
+    if !response.visible() || response.interact_rect.width() < 4.0 {
+        return;
+    }
+    let visuals = ctx.global_style().visuals.clone();
+    let accent = visuals.selection.bg_fill.to_opaque();
+    let radius = visuals.widgets.active.corner_radius;
+    let clip = response.interact_rect.expand(2.0);
+    ctx.layer_painter(response.layer_id).with_clip_rect(clip).rect_stroke(
+        response.rect,
+        radius,
+        egui::Stroke::new(1.5, accent),
+        egui::StrokeKind::Inside,
+    );
+}
