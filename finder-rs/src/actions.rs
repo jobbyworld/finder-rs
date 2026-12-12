@@ -195,6 +195,8 @@ pub static ACTIONS: &[Action] = &[
     Action { label: "Thème clair", icon: "sun", shortcut: cmd(Key::Num7), enabled: always, run: |app, ctx| { app.theme = ThemeChoice::Light; app.apply_theme(ctx) } },
     Action { label: "Thème sombre", icon: "moon", shortcut: cmd(Key::Num8), enabled: always, run: |app, ctx| { app.theme = ThemeChoice::Dark; app.apply_theme(ctx) } },
     Action { label: "Thème du système", icon: "theme-system", shortcut: cmd(Key::Num9), enabled: always, run: |app, ctx| { app.theme = ThemeChoice::System; app.apply_theme(ctx) } },
+    // the list or the tree of a folder, not a file in the viewer
+    Action { label: "Enregistrer comme vue…", icon: "folder-plus", shortcut: None, enabled: |a| a.viewer_path().is_none() && a.view != crate::app::ViewMode::Icons, run: |app, _| app.save_view_as_vues() },
     Action { label: "Barre de vue (filtres, tri, couleurs)", icon: "sliders", shortcut: None, enabled: |_| true, run: |app, _| app.view_bar = !app.view_bar },
     Action { label: "Lignes confortables (32 points, sinon compactes)", icon: "rows", shortcut: None, enabled: always, run: |app, _| {
         app.comfort_rows = !app.comfort_rows;

@@ -23,9 +23,9 @@ Recommandation, à discuter avant de l'implémenter :
     ou non) ;
   - les filtres non épinglés sont gardés aussi (demandé) : un filtre oublié masque des fichiers à la session suivante,
     la puce sous l'en-tête le signale.
-- **Un pont vers les `.vues`** : une action « Enregistrer comme vue… » qui écrit un `.vues` du dossier avec les
-  filtres, le tri et les couleurs de la barre (les opérateurs de `view_bar::Op` ont leur pendant dans
-  `finder_notes::vues_rules`).
+- **Un pont vers les `.vues`** : fait (2026-12-12). L'action « Enregistrer comme vue… » écrit un `.vues` du dossier
+  avec les colonnes, le tri, le groupement, les filtres et les couleurs de la barre (`finder_notes::vues_from_bar`).
+  Reste : un filtre sur *Type* n'a pas de champ dans un `.vues` (il est écrit en commentaire).
 
 Questions ouvertes :
 

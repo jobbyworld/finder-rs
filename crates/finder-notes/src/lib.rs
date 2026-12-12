@@ -18,6 +18,7 @@ pub mod vues_calendar;
 pub mod vues_group;
 pub mod vues_kanban;
 pub mod vues_query;
+pub mod vues_from_bar;
 pub mod vues_rules;
 pub mod vues_gantt;
 pub mod vues_bar;
