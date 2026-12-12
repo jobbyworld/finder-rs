@@ -123,26 +123,21 @@ fn default_tree() -> Tree<Pane> {
 
 /// The layout saved, or the default one when there is none or it does not read
 pub fn restore(saved: Option<&str>) -> Tree<Pane> {
-    let mut tree = saved.and_then(|s| serde_json::from_str::<Tree<Pane>>(s).ok()).filter(|t| t.root().is_some() && t.tiles.find_pane(&Pane::Central(0)).is_some() && (TERMINALS.is_empty() || TERMINALS.iter().any(|p| t.tiles.find_pane(p).is_some()))).unwrap_or_else(default_tree);
+    // the layout as it was left: the tabs closed stay closed (the terminals, the base, the tools, the help come back
+    // by their eye in the menu of the theme); only a layout without the folder is replaced
+    let mut tree = saved.and_then(|s| serde_json::from_str::<Tree<Pane>>(s).ok()).filter(|t| t.root().is_some() && t.tiles.find_pane(&Pane::Central(0)).is_some()).unwrap_or_else(default_tree);
     // the other tabs of folders are not kept between runs: their state is not
     // (a layout saved by a build with the terminals has panes of them: without the feature they are dropped);
     // the panes of the panel on the right were tabs of the dock in the layouts saved before it existed
     let others: Vec<TileId> = tree.tiles.iter().filter_map(|(id, t)| match t {
         Tile::Pane(Pane::Central(n)) => (*n != 0).then_some(*id),
         Tile::Pane(Pane::Appearance) => Some(*id),
-        Tile::Pane(Pane::Sql) => (!with_terminals(&tree.tiles, *id)).then_some(*id),
         Tile::Pane(pane @ (Pane::Shell | Pane::Python)) => (!TERMINALS.contains(pane)).then_some(*id),
         Tile::Pane(pane) => pane.is_side().then_some(*id),
         _ => None,
     }).collect();
     for id in others {
         tree.remove_recursively(id);
-    }
-    // a layout saved before the two terminals were panes may miss one of them
-    for pane in TERMINALS {
-        if tree.tiles.find_pane(&pane).is_none() {
-            add(&mut tree, pane);
-        }
     }
     tree
 }
@@ -1013,15 +1008,30 @@ fn is_within(tiles: &Tiles<Pane>, id: TileId, ancestor: TileId) -> bool {
     false
 }
 
-/// Whether the pane of `id` is in the tabs of the terminals (the SQL base of a layout saved before it moved is not)
-fn with_terminals(tiles: &Tiles<Pane>, id: TileId) -> bool {
-    let Some(Tile::Container(Container::Tabs(tabs))) = tiles.parent_of(id).and_then(|p| tiles.get(p)) else { return false };
-    tabs.children.iter().any(|c| matches!(tiles.get(*c), Some(Tile::Pane(p)) if TERMINALS.contains(p)))
-}
-
 #[cfg(test)]
 mod tool_tests {
     use super::*;
+
+    #[test]
+    fn the_tabs_closed_stay_closed_at_the_next_start() {
+        let mut tree = default_tree();
+        // every terminal closed, the base and a tool opened
+        for pane in TERMINALS {
+            toggle(&mut tree, pane);
+        }
+        toggle(&mut tree, Pane::Sql);
+        toggle(&mut tree, Pane::Recent);
+        let saved = serde_json::to_string(&tree).unwrap();
+        let back = restore(Some(&saved));
+        for pane in TERMINALS {
+            assert!(!has(&back, pane), "{pane:?} came back");
+        }
+        assert!(has(&back, Pane::Sql));
+        assert!(has(&back, Pane::Recent));
+        assert!(has(&back, Pane::Central(0)));
+        // and a terminal left open stays open
+        assert!(TERMINALS.iter().all(|p| has(&restore(Some(&serde_json::to_string(&default_tree()).unwrap())), *p)));
+    }
 
     #[test]
     fn a_tool_opens_in_tabs_beside_the_folder_and_the_next_one_joins_them() {
