@@ -116,11 +116,15 @@ pub const NO_VALUE: &str = "—";
 
 /// The kind of an item in French, from its extension: "Dossier", "Document PDF", "Fichier SH"...
 pub fn kind(e: &Entry) -> String {
-    if e.is_dir {
-        return if e.path.extension().is_some_and(|x| x.eq_ignore_ascii_case("app")) { "Application" } else { "Dossier" }.into();
+    kind_of_path(&e.path, e.is_dir)
+}
+
+/// [`kind`] of a path that is not an entry of a view (the file in the viewer)
+pub fn kind_of_path(path: &Path, is_dir: bool) -> String {
+    if is_dir {
+        return if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("app")) { "Application" } else { "Dossier" }.into();
     }
-    let ext = e
-        .path
+    let ext = path
         .extension()
         .map(|x| x.to_string_lossy().to_lowercase())
         .unwrap_or_default();
@@ -1027,7 +1031,7 @@ pub fn default_width(column: Column, hooks: &Hooks<'_>) -> f32 {
     match column {
         Column::Sort(SortBy::Name) => 0.0,
         Column::Sort(SortBy::Modified) => 180.0, // "vendredi dernier à 09:10"
-        Column::Sort(SortBy::Size) => 80.0,
+        Column::Sort(SortBy::Size) => 96.0, // "999 octets"
         Column::Sort(SortBy::Kind) => 130.0,
         Column::Extra(i) => hooks.extras[i].width,
     }

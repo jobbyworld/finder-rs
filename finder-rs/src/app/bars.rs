@@ -504,8 +504,7 @@ impl FinderApp {
         // a file in the viewer: the bar speaks of it, not of the folder behind it
         let opened = self.viewer_path().and_then(|path| {
             let meta = std::fs::metadata(path).ok()?;
-            let entry = self.items.iter().find(|e| e.path == path).cloned();
-            let kind = entry.as_ref().map(model::kind_of).unwrap_or_else(|| "Fichier".into());
+            let kind = finder_files::files::kind_of_path(path, meta.is_dir());
             Some(format!("{kind} — {}", model::human_size(meta.len())))
         });
         let mut text = if let Some(opened) = opened { opened } else { format!("{}, {}", model::count(folders, "dossier", "dossiers"), model::count(files, "fichier", "fichiers")) };
