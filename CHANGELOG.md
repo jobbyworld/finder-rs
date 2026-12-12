@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **The screen reorganized (UX audit, phase 3, without the right panel, which waits for a decision).**
+  - *Toolbar while a file is open:* the buttons of the views (tree, list, icons) are hidden, its modes (Édition / Source, Vue / Source) take their place; ↑ keeps its meaning, up one level: from the file to its folder (it closed the file under a ✕ before; ⌘↑ does the same).
+  - *Theme and settings:* one button at the right of the toolbar (its icon is the theme chosen) opens a menu with Clair, Sombre, Thème du système and Réglages…; the bottom bar keeps the path and the count.
+  - *The origin of a value* is marked at the right of the name of a property: written in the file (a note), kept in the base, inherited from a folder, a summary of the folder, computed by a formula (a tooltip says it).
+  - *Bottom drawer:* the help opens in the tabs of the terminals, below the folder (a drawer is made when there is no terminal), and the folder keeps 240 points of height over it (`central_min_height` of the `"app"` section).
+  - *Fields of the view:* the settings of the columns are one list without sections (the sections stopped the drag and drop between groups); the group of a property is said after its name, « Statut (Divers) ».
+
 - **The menus of the view bar open against their button.** *Lignes*, *Filtre*, *Tri*, *Couleur* and *Champs* were placed at the left corner of their button and pushed back by the edge of the window, by an amount that changed with their width; a button of the right half of the window now opens its menu to the left, its right edge on the one of the button (the other side, or above, when there is no room).
 
 - **Narrower menus in the view bar.** *Lignes* (280), *Tri* (340), *Couleur* (420) and *Filtre* (470) have a fixed width, the one of their rows: the wrapped explanation of an empty menu and the button that adds a rule no longer widen them (they reached 600 points).

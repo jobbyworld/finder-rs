@@ -98,6 +98,9 @@ impl Pane {
     }
 }
 
+/// The least height of the folder over the drawer, when the sheet gives none
+const CENTRAL_MIN_HEIGHT: f32 = 240.0;
+
 /// The folder, and the terminals in tabs below
 fn default_tree() -> Tree<Pane> {
     let mut tiles = Tiles::default();
@@ -667,6 +670,7 @@ pub fn show(app: &mut FinderApp, tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
         Tile::Container(Container::Tabs(tabs)) if !hidden_bars.contains(id) => Some(tabs.children.clone()),
         _ => None,
     }).flatten().collect();
+    keep_central_height(tree, dock_rect.height(), ui.visuals().dark_mode);
     let mut behavior = Behavior { app, hidden_bars, titled, sheets: Vec::new(), corners: Vec::new(), fills: Vec::new(), active_tabs: Default::default(), panes: Vec::new(), barred };
     ui.scope_builder(egui::UiBuilder::new().max_rect(dock_rect), |ui| {
         ui.set_clip_rect(dock_rect);
@@ -734,8 +738,9 @@ pub fn reveal(tree: &mut Tree<Pane>, pane: Pane) {
 /// A pane brought back goes in the tabs of the panes, or in new tabs at the right of the root
 fn add(tree: &mut Tree<Pane>, pane: Pane) {
     let id = tree.tiles.insert_pane(pane);
-    // next to the panes of its kind: a terminal with the terminals, any other with the panes
-    let kind = |p: &Pane| TERMINALS.contains(p) || *p == Pane::Sql;
+    // next to the panes of its kind: the terminals, the base and the help in the drawer below the folder, any other
+    // with the panes
+    let kind = |p: &Pane| in_drawer(*p);
     let tabs = tree.tiles.iter().find_map(|(tid, t)| match t {
         Tile::Container(Container::Tabs(tabs)) if tabs.children.iter().any(|c| matches!(tree.tiles.get(*c), Some(Tile::Pane(p)) if !matches!(p, Pane::Central(_)) && kind(p) == kind(&pane))) => Some(*tid),
         _ => None,
@@ -746,6 +751,18 @@ fn add(tree: &mut Tree<Pane>, pane: Pane) {
         return;
     }
     let new_tabs = tree.tiles.insert_tab_tile(vec![id]);
+    // no drawer yet (no terminal): a pane of the drawer opens one below the folder
+    if in_drawer(pane) {
+        if let Some(root) = tree.root() {
+            let new_root = tree.tiles.insert_vertical_tile(vec![root, new_tabs]);
+            if let Some(Tile::Container(Container::Linear(linear))) = tree.tiles.get_mut(new_root) {
+                linear.shares.set_share(root, 3.0);
+                linear.shares.set_share(new_tabs, 1.0);
+            }
+            tree.root = Some(new_root);
+            return;
+        }
+    }
     match tree.root() {
         Some(root) => {
             if let Some(Tile::Container(Container::Linear(linear))) = tree.tiles.get_mut(root) {
@@ -922,6 +939,47 @@ mod tests {
         finder_shell::layout::with_rules(|rules| *rules = previous_rules);
         assert_eq!(actual, expected);
     }
+}
+
+/// The panes of the drawer below the folder, in tabs: the terminals, the SQL base and the help
+fn in_drawer(pane: Pane) -> bool {
+    TERMINALS.contains(&pane) || matches!(pane, Pane::Sql | Pane::Help)
+}
+
+/// The least height of the folder (`central_min_height` of the `"app"` section, 240 by default): the drawer below it is never
+/// dragged over it; the shares of the vertical root are set back before the tree is drawn
+fn keep_central_height(tree: &mut Tree<Pane>, height: f32, dark: bool) {
+    let least = crate::sheets::try_number("central_min_height", dark).unwrap_or(CENTRAL_MIN_HEIGHT);
+    let Some(root) = tree.root() else { return };
+    let central = tree.tiles.find_pane(&Pane::Central(0));
+    let children: Vec<TileId> = match tree.tiles.get(root) {
+        Some(Tile::Container(Container::Linear(l))) if l.dir == egui_tiles::LinearDir::Vertical => l.children.iter().copied().filter(|c| tree.tiles.is_visible(*c)).collect(),
+        _ => return,
+    };
+    let Some(top) = children.iter().copied().find(|c| central.is_some_and(|cen| is_within(&tree.tiles, cen, *c))) else { return };
+    if children.len() < 2 || height <= least {
+        return;
+    }
+    let Some(Tile::Container(Container::Linear(linear))) = tree.tiles.get_mut(root) else { return };
+    let total: f32 = children.iter().map(|c| linear.shares[*c]).sum();
+    let mine = linear.shares[top];
+    let want = (least / height).min(0.8);
+    if total > 0.0 && mine / total < want {
+        let others = total - mine;
+        linear.shares.set_share(top, want * others / (1.0 - want));
+    }
+}
+
+/// Whether `id` is `ancestor` or below it
+fn is_within(tiles: &Tiles<Pane>, id: TileId, ancestor: TileId) -> bool {
+    let mut at = Some(id);
+    while let Some(t) = at {
+        if t == ancestor {
+            return true;
+        }
+        at = tiles.parent_of(t);
+    }
+    false
 }
 
 /// Whether the pane of `id` is in the tabs of the terminals (the SQL base of a layout saved before it moved is not)

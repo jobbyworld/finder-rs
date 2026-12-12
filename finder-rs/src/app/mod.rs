@@ -1363,7 +1363,7 @@ pub fn region_fill(layer: style::Layer, region: &str, visuals: &egui::Visuals) -
 /// the bottom bands are as high as the top ones
 const BOTTOM_H: f32 = TOP_H;
 /// What the toolbar keeps for the navigation, the name, the view and the panes
-const TOOLBAR_FIXED: f32 = 560.0;
+const TOOLBAR_FIXED: f32 = 600.0;
 /// The search field: its widest, and the least worth showing
 const SEARCH_WIDTH: f32 = 240.0;
 const SEARCH_MIN: f32 = 90.0;

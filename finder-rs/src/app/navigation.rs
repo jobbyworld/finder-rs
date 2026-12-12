@@ -267,7 +267,12 @@ impl FinderApp {
         }
     }
 
+    /// Up one level: from a file in the viewer to its folder (the file is closed), else to the parent folder
     pub fn parent(&mut self) {
+        if self.viewer.is_some() {
+            self.viewer = None;
+            return;
+        }
         if let Some(p) = self.folder().parent().map(Path::to_path_buf) {
             self.go(p);
         }

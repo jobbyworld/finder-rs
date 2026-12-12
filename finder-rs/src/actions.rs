@@ -184,7 +184,7 @@ pub static ACTIONS: &[Action] = &[
     Action { label: "Précédent", icon: "chevron-left", shortcut: cmd(Key::ArrowLeft), enabled: |a| a.history.can_back(), run: |app, _| app.back() },
     Action { label: "Suivant", icon: "chevron-right", shortcut: cmd(Key::ArrowRight), enabled: |a| a.history.can_forward(), run: |app, _| app.forward() },
     Action { label: "Saisir un chemin", icon: "rename", shortcut: cmd(Key::L), enabled: always, run: |app, _| app.path_edit_request = true },
-    Action { label: "Dossier parent", icon: "folder-up", shortcut: cmd(Key::ArrowUp), enabled: |a| a.folder().parent().is_some(), run: |app, _| app.parent() },
+    Action { label: "Dossier parent", icon: "folder-up", shortcut: cmd(Key::ArrowUp), enabled: |a| a.viewer_path().is_some() || a.folder().parent().is_some(), run: |app, _| app.parent() },
     Action { label: "Arbre", icon: "tree", shortcut: cmd(Key::Num1), enabled: always, run: |app, _| app.view = ViewMode::Tree },
     Action { label: "Liste", icon: "list", shortcut: cmd(Key::Num2), enabled: always, run: |app, _| app.view = ViewMode::List },
     Action { label: "Icônes", icon: "grid", shortcut: cmd(Key::Num3), enabled: always, run: |app, _| app.view = ViewMode::Icons },

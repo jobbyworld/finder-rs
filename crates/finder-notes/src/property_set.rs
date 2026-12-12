@@ -105,6 +105,40 @@ impl MenuItem {
     }
 }
 
+/// Where the value of a row comes from: a mark at the right of its name says it (one list for all the properties,
+/// whatever holds their value)
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Origin {
+    /// no value, or nothing to say
+    #[default]
+    None,
+    /// written in the file itself (the front matter of a note)
+    File,
+    /// kept in the base of the app, beside the file
+    Base,
+    /// the value of a folder above
+    Inherited,
+    /// a folder without a value: what its items hold
+    Summary,
+    /// computed by a formula
+    Formula,
+}
+
+impl Origin {
+    /// The mark and its explanation
+    fn mark(self) -> Option<(finder_widgets::icons::Glyph, &'static str)> {
+        use finder_widgets::icons::Glyph;
+        Some(match self {
+            Origin::None => return None,
+            Origin::File => (Glyph::Note, "Valeur écrite dans le fichier (son en-tête)"),
+            Origin::Base => (Glyph::Drive, "Valeur gardée dans la base de l'app, à côté du fichier"),
+            Origin::Inherited => (Glyph::FolderUp, "Valeur héritée d'un dossier parent"),
+            Origin::Summary => (Glyph::Group, "Résumé des valeurs du contenu du dossier"),
+            Origin::Formula => (Glyph::Formula, "Valeur calculée par une formule"),
+        })
+    }
+}
+
 /// One row
 #[derive(Clone, PartialEq, Debug)]
 pub struct Property {
@@ -122,6 +156,8 @@ pub struct Property {
     pub selected: Vec<String>,
     /// what the row has without a value of its own ("↳ inherited from X"): shown, weak, where the value would be
     pub note: String,
+    /// where the value comes from, marked at the right of the name
+    pub origin: Origin,
     /// shown in an empty field
     pub hint: String,
     /// a suffix after a number ("kg")
@@ -146,6 +182,7 @@ impl Property {
             value: String::new(),
             selected: Vec::new(),
             note: String::new(),
+            origin: Origin::None,
             hint: String::new(),
             unit: String::new(),
             readonly: false,
@@ -471,7 +508,14 @@ fn row(ui: &mut Ui, state: &mut PropertySetState, p: &Property, o: &PropertySetO
 
     // the name
     let indent = if state.grouped && !o.flat { 26.0 } else { 10.0 };
-    let name_rect = Rect::from_min_max(egui::pos2(rect.left() + indent, rect.top()), egui::pos2(split_x - 6.0, rect.bottom()));
+    let mut name_rect = Rect::from_min_max(egui::pos2(rect.left() + indent, rect.top()), egui::pos2(split_x - 6.0, rect.bottom()));
+    // the mark of the origin of the value, at the right of the name
+    if let Some((glyph, tip)) = p.origin.mark().filter(|_| name_rect.width() > 40.0) {
+        let spot = Rect::from_center_size(egui::pos2(name_rect.right() - 7.0, if p.kind == Kind::LongText { name_rect.top() + 14.0 } else { name_rect.center().y }), egui::vec2(12.0, 12.0));
+        glyph.image(visuals.weak_text_color().gamma_multiply(0.8), 12.0).paint_at(ui, spot);
+        ui.interact(spot.expand(3.0), o.id.with(("origin", &p.id)), Sense::hover()).on_hover_text(tip);
+        name_rect.max.x = spot.left() - 4.0;
+    }
     let name_color = if p.editable() { visuals.text_color() } else { visuals.weak_text_color() };
     let top = if p.kind == Kind::LongText { name_rect.left_top() + egui::vec2(0.0, 6.0) } else { name_rect.left_center() };
     let anchor = if p.kind == Kind::LongText { egui::Align2::LEFT_TOP } else { egui::Align2::LEFT_CENTER };

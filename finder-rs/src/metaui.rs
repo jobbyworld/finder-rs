@@ -540,6 +540,16 @@ fn property_of(app: &FinderApp, def: &MetaDef, resolved: &Resolved, stored: Opti
         (_, Some(v)) => p.value = editable(def, v),
         _ => {}
     }
+    // where the value comes from: a note keeps its values in its front matter, another file in the base
+    use finder_notes::property_set::Origin;
+    p.origin = match (def.ty, stored, resolved) {
+        (MetaType::Formula, _, _) => Origin::Formula,
+        (_, Some(_), _) if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("md")) => Origin::File,
+        (_, Some(_), _) => Origin::Base,
+        (_, None, Resolved::Inherited { .. }) => Origin::Inherited,
+        (_, None, Resolved::Summary(_)) => Origin::Summary,
+        _ => Origin::None,
+    };
     if stored.is_none() && def.ty != MetaType::Formula {
         p.note = match resolved {
             Resolved::Inherited { from, .. } => {

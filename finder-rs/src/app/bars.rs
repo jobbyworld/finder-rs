@@ -20,14 +20,16 @@ impl FinderApp {
         let row = band.width();
         let search_width = (row - TOOLBAR_FIXED).min(SEARCH_WIDTH);
         let mut show_search = search_width >= SEARCH_MIN;
-        let show_view = row >= TOOLBAR_FIXED - 120.0;
+        // the views of the files are those of a folder: hidden while a file is in the viewer, where its modes take
+        // their place
+        let show_view = row >= TOOLBAR_FIXED - 120.0 && self.viewer.is_none();
         // what the right part takes, to keep the name of the folder out of it
         // the modes of a note, left of the views of the files (only while a markdown note is open)
         let note_mode = self.viewer.as_ref().and_then(Viewer::note_mode);
         // a base has the Vue and Source modes only
         let base_open = self.viewer.as_ref().is_some_and(Viewer::is_base);
         let modes_gap = crate::sheets::try_number("note_modes_gap", ui.visuals().dark_mode).unwrap_or(NOTE_MODES_GAP);
-        let right_of = |search: bool| 2.0 * 34.0 + 12.0 + if note_mode.is_some() { (if base_open { 2.0 } else { 3.0 }) * 32.0 + modes_gap } else { 0.0 } + if search { search_width + 8.0 } else { 0.0 } + if show_view { 3.0 * 32.0 + 8.0 } else { 0.0 };
+        let right_of = |search: bool| 3.0 * 34.0 + 20.0 + if note_mode.is_some() { (if base_open { 2.0 } else { 3.0 }) * 32.0 + modes_gap } else { 0.0 } + if search { search_width + 8.0 } else { 0.0 } + if show_view { 3.0 * 32.0 + 8.0 } else { 0.0 };
         let height = band.height();
         ui.spacing_mut().interact_size.y = glyphs::CONTROL_H;
         ui.allocate_ui_with_layout(egui::vec2(row, height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -36,14 +38,14 @@ impl FinderApp {
                 self.sidebar_button(ui);
                 ui.add_space(6.0);
             }
-            let parent = self.folder().parent().map(Path::to_path_buf);
+            let parent = self.folder().parent();
             let reading = self.viewer.is_some();
             let nav = glyphs::segmented(ui, "nav", 16.0, &[
                 glyphs::Cell { glyph: glyphs::CHEVRON_LEFT, on: false, enabled: self.history.can_back(), tip: "Précédent (⌘←)" },
                 glyphs::Cell { glyph: glyphs::CHEVRON_RIGHT, on: false, enabled: self.history.can_forward(), tip: "Suivant (⌘→)" },
                 if reading {
-                    // in the viewer the button that goes up a folder closes the file
-                    glyphs::Cell { glyph: glyphs::CLOSE, on: false, enabled: true, tip: "Fermer (Échap)" }
+                    // ↑ keeps its meaning in the viewer: up one level, from the file to its folder (it closes the file)
+                    glyphs::Cell { glyph: glyphs::CHEVRON_UP, on: false, enabled: true, tip: "Revenir au dossier (⌘↑, Échap)" }
                 } else {
                     glyphs::Cell { glyph: glyphs::CHEVRON_UP, on: false, enabled: parent.is_some(), tip: "Dossier parent (⌘↑)" }
                 },
@@ -51,12 +53,7 @@ impl FinderApp {
             match nav.clicked {
                 Some(0) => self.back(),
                 Some(1) => self.forward(),
-                Some(2) if reading => self.viewer = None,
-                Some(2) => {
-                    if let Some(p) = parent {
-                        self.go(p);
-                    }
-                }
+                Some(2) => self.parent(),
                 _ => {}
             }
             ui.add_space(8.0);
@@ -82,6 +79,9 @@ impl FinderApp {
             // the right part, from the edge: the terminal and the panes, the search, the view
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(4.0);
+                // the theme and the settings: one button, its menu
+                self.theme_control(ui);
+                ui.add_space(8.0);
                 // the terminal toggle only exists with the feature `terminal`
                 let dock_cell = usize::from(cfg!(feature = "terminal"));
                 let mut cells = Vec::new();
@@ -178,12 +178,12 @@ impl FinderApp {
         }
     }
 
-    /// The bottom band: the path at the left, at the right the count, the theme and the look
+    /// The bottom band: the path at the left, the count at the right (the theme and the settings are in the toolbar)
     pub(crate) fn bottom_bar(&mut self, ui: &mut egui::Ui) {
         let row = ui.max_rect();
         let height = BOTTOM_H;
         ui.spacing_mut().interact_size.y = glyphs::CONTROL_H;
-        let right_width = 380.0_f32.min(row.width() * 0.5);
+        let right_width = 300.0_f32.min(row.width() * 0.5);
         ui.allocate_ui_with_layout(egui::vec2(row.width(), height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             let left = egui::vec2((row.width() - right_width).max(60.0), height);
             ui.allocate_ui_with_layout(left, egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -191,7 +191,6 @@ impl FinderApp {
                 self.path_bar(ui);
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                self.theme_control(ui);
                 ui.add_space(4.0);
                 self.status_bar(ui);
             });

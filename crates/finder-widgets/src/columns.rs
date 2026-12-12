@@ -881,17 +881,14 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
     let titles: HashMap<String, String> = state.catalog.iter().cloned().collect();
     let title_of = |key: &str| titles.get(key).cloned().unwrap_or_else(|| key.to_owned());
     let groups = state.catalog_groups.clone();
-    // the sections: the columns without a group first (*Fichier*), then the groups of the properties in the order of
-    // their first column; inside a section, the order of the columns
+    // one list in the order of the columns, without sections (they broke the drag and drop between groups): the
+    // group of a property is said after its name, « Statut (Divers) »
     let section_of = |key: &str| groups.get(key).cloned().unwrap_or_default();
-    let mut sections: Vec<String> = vec![];
-    for key in &order {
-        let s = section_of(key);
-        if !sections.contains(&s) {
-            sections.push(s);
-        }
-    }
-    sections.sort_by_key(|s| !s.is_empty());
+    let named = |key: &str| match section_of(key) {
+        group if group.is_empty() => title_of(key),
+        group => format!("{} ({group})", title_of(key)),
+    };
+    let sections: Vec<String> = vec![String::new()];
     let (row_h, width) = (26.0, 260.0);
     let mut rows: Vec<(Rect, String)> = vec![];
     let mut close_all = false;
@@ -920,7 +917,7 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
                     search.request_focus();
                 }
                 let query = state.settings_search.trim().to_lowercase();
-                let shown = |key: &str| query.is_empty() || title_of(key).to_lowercase().contains(&query);
+                let shown = |key: &str| query.is_empty() || named(key).to_lowercase().contains(&query);
                 ui.add_space(2.0);
                 let room = (ui.ctx().content_rect().bottom() - ui.next_widget_position().y - 190.0).max(160.0);
                 egui::ScrollArea::vertical().id_salt(id.with("settings-list")).max_height(room).auto_shrink([false, true]).show(ui, |ui| {
@@ -928,12 +925,12 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
                     let titled = sections.len() > 1;
                     let mut any = false;
                     for section in &sections {
-                        let keys: Vec<&String> = order.iter().filter(|k| section_of(k) == *section && shown(k)).collect();
+                        let keys: Vec<&String> = order.iter().filter(|k| shown(k)).collect();
                         if keys.is_empty() {
                             continue;
                         }
                         any = true;
-                        let folded = query.is_empty() && state.settings_folded.contains(section);
+                        let folded = titled && query.is_empty() && state.settings_folded.contains(section);
                         if titled {
                             // the title of a section: a click folds it, its count says how many columns are shown
                             let (row, response) = ui.allocate_exact_size(vec2(width, 24.0), Sense::click());
@@ -1027,7 +1024,7 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
                             // the title
                             let text_rect = Rect::from_min_max(pos2(grip.right() + 2.0, row.top()), pos2(pin.left() - 14.0, row.bottom()));
                             let color = if hidden { weak } else { ink };
-                            let galley = ui.painter().layout(title_of(key), egui::FontId::proportional(finder_style::scale::text::M), color, text_rect.width());
+                            let galley = ui.painter().layout(named(key), egui::FontId::proportional(finder_style::scale::text::M), color, text_rect.width());
                             ui.painter().with_clip_rect(text_rect).galley(pos2(text_rect.left(), row.center().y - galley.size().y / 2.0), galley, color);
                                         }
                     }
