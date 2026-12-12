@@ -280,11 +280,69 @@ pub fn sheet_fill(visuals: &egui::Visuals) -> Option<Color32> {
     let default = if visuals.dark_mode { 236 } else { 242 };
     let level = theme.levels.central.or(theme.levels.content);
     let alpha = if reduce_transparency() { 255 } else { theme.levels.alpha(level, default) };
-    Some(if visuals.dark_mode {
+    let fill = if visuals.dark_mode {
         Color32::from_rgba_unmultiplied(28, 30, 36, alpha)
     } else {
         Color32::from_rgba_unmultiplied(251, 251, 253, alpha)
-    })
+    };
+    Some(text_floor(fill, visuals.dark_mode))
+}
+
+/// The least opacity of a surface that holds text, in thousandths (see [`text_floor`])
+static TEXT_FLOOR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(600);
+
+/// The least opacity of a surface that holds text when none is given (`glass_floor` of a style sheet)
+pub const DEFAULT_TEXT_FLOOR: f32 = 0.6;
+
+/// Sets the least opacity of the surfaces that hold text, between 0 (any glass) and 1 (opaque)
+pub fn set_text_floor(floor: f32) {
+    TEXT_FLOOR.store((floor.clamp(0.0, 1.0) * 1000.0).round() as u32, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The least opacity of a surface that holds text over a picture, in thousandths (see [`set_image_floor`])
+static IMAGE_FLOOR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(750);
+/// Whether a picture is the background of the window (told by the shell)
+static IMAGE_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The least opacity of a surface that holds text over a picture when none is given (`glass_floor_image`)
+pub const DEFAULT_IMAGE_FLOOR: f32 = 0.75;
+
+/// Sets the least opacity of the surfaces that hold text while a picture is the background: a picture has
+/// contrasts of its own, so it is veiled more than a blurred desktop
+pub fn set_image_floor(floor: f32) {
+    IMAGE_FLOOR.store((floor.clamp(0.0, 1.0) * 1000.0).round() as u32, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Told by the shell when a picture becomes the background of the window or stops being it
+pub fn set_image_shown(shown: bool) {
+    IMAGE_SHOWN.store(shown, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The least opacity of the surfaces that hold text (higher over a picture)
+pub fn text_floor_level() -> f32 {
+    use std::sync::atomic::Ordering::Relaxed;
+    let floor = TEXT_FLOOR.load(Relaxed);
+    let floor = if IMAGE_SHOWN.load(Relaxed) { floor.max(IMAGE_FLOOR.load(Relaxed)) } else { floor };
+    floor as f32 / 1000.0
+}
+
+/// The fill of a surface that holds text (a panel, a bar, a pane), opaque enough for the text to be read over
+/// whatever is behind the window: below the floor its opacity is raised to it, and a color that was fully clear
+/// (`#00000000`) takes the glass of the theme. Over 0.9 a surface is no longer glass; under the floor it is a
+/// glass that lets an image or a desktop of the other brightness through the text.
+pub fn text_floor(color: Color32, dark: bool) -> Color32 {
+    let floor = (text_floor_level() * 255.0).round() as u8;
+    let [r, g, b, a] = color.to_srgba_unmultiplied();
+    if a >= floor {
+        return color;
+    }
+    let (r, g, b) = if a == 0 {
+        let base = glass_base(dark, theme_state().tint);
+        (base.r(), base.g(), base.b())
+    } else {
+        (r, g, b)
+    };
+    Color32::from_rgba_unmultiplied(r, g, b, floor)
 }
 
 /// A part of the window whose glass can have its own opacity, see set_glass_style
@@ -332,7 +390,7 @@ pub fn surface_fill(visuals: &egui::Visuals, surface: Surface) -> Option<Color32
         _ => glass_base(dark, theme.tint),
     };
     let alpha = if reduce_transparency() { 255 } else { (level.clamp(0.0, 1.0) * 255.0).round() as u8 };
-    Some(Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha))
+    Some(text_floor(Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha), dark))
 }
 
 /// The glass under the whole window, seen in the gaps between the boxes: set_glass_style(background=...)

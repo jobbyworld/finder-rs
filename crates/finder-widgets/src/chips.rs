@@ -85,24 +85,29 @@ fn from_hsl(h: f32, s: f32, l: f32, alpha: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(byte(r), byte(g), byte(b), (alpha.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
 
+/// The colors of a tag chip: a solid fill (a pale or deep shade of the tag), so that the chip reads the same over
+/// any glass or image, an outline of the tag's color, and an ink that keeps at least 4.5:1 on the fill
 pub fn chip_colors(color: Color32, dark: bool, hovered: bool) -> ChipColors {
     let (h, s, l) = to_hsl(color);
-    let hover = if hovered { 0.07 } else { 0.0 };
+    let hover = if hovered { 0.04 } else { 0.0 };
     if dark {
         let edge_l = l.clamp(0.58, 0.72);
-        ChipColors {
-            edge: from_hsl(h, s, edge_l, 1.0),
-            fill: from_hsl(h, s, edge_l, 0.22 + hover),
-            text: from_hsl(h, s * 0.8, 0.84, 1.0),
-        }
+        let fill = from_hsl(h, s * 0.55, 0.20 + hover, 1.0);
+        ChipColors { edge: from_hsl(h, s, edge_l, 1.0), fill, text: ink_on(fill, from_hsl(h, s * 0.8, 0.86, 1.0)) }
     } else {
         let edge_l = l.clamp(0.36, 0.50);
-        ChipColors {
-            edge: from_hsl(h, s, edge_l, 1.0),
-            fill: from_hsl(h, s, edge_l, 0.13 + hover),
-            text: from_hsl(h, s * 0.9, 0.24, 1.0),
-        }
+        let fill = from_hsl(h, s * 0.8, 0.92 - hover, 1.0);
+        ChipColors { edge: from_hsl(h, s, edge_l, 1.0), fill, text: ink_on(fill, from_hsl(h, s * 0.9, 0.22, 1.0)) }
     }
+}
+
+/// `ink`, or black or white when it reads worse than 4.5:1 on `fill`
+fn ink_on(fill: Color32, ink: Color32) -> Color32 {
+    use finder_style::contrast::ratio;
+    if ratio(ink, fill) >= 4.5 {
+        return ink;
+    }
+    if ratio(Color32::BLACK, fill) >= ratio(Color32::WHITE, fill) { Color32::BLACK } else { Color32::WHITE }
 }
 
 #[cfg(test)]
@@ -137,15 +142,20 @@ mod tests {
         assert!(l_edge_light <= 0.51 && l_edge_dark >= 0.57);
         // text: dark on the light theme, pale on the dark one
         assert!(l_text_light < 0.3 && l_text_dark > 0.8);
-        // fill: the color of the outline, translucent, a little stronger in the dark theme
-        let [fr, fg, fb, _] = light.fill.to_srgba_unmultiplied();
-        // premultiplied storage at a low alpha loses a few levels
-        assert!((fr as i32 - light.edge.r() as i32).abs() <= 12);
-        assert!((fg as i32 - light.edge.g() as i32).abs() <= 12);
-        assert!((fb as i32 - light.edge.b() as i32).abs() <= 12);
-        assert!(light.fill.a() > 25 && light.fill.a() < 45);
-        assert!(dark.fill.a() > light.fill.a());
-        assert!(chip_colors(tag, false, true).fill.a() > light.fill.a());
+        // fill: solid, pale in the light theme and deep in the dark one, and the ink reads on it
+        assert_eq!(light.fill.a(), 255);
+        assert_eq!(dark.fill.a(), 255);
+        assert!(to_hsl(light.fill).2 > 0.85 && to_hsl(dark.fill).2 < 0.3);
+        for (c, dark) in [(light, false), (dark, true)] {
+            assert!(finder_style::contrast::ratio(c.text, c.fill) >= 4.5, "dark {dark}");
+        }
+        for tag in [Color32::from_rgb(255, 212, 0), Color32::from_rgb(254, 0, 0), Color32::from_rgb(27, 21, 223)] {
+            for dark in [false, true] {
+                let c = chip_colors(tag, dark, true);
+                assert!(finder_style::contrast::ratio(c.text, c.fill) >= 4.5, "{tag:?} dark {dark}");
+            }
+        }
+        assert_ne!(chip_colors(tag, false, true).fill, light.fill);
     }
 
     #[test]
