@@ -557,7 +557,7 @@ fn bar_button(ui: &mut egui::Ui, icon: Icon, title: &str, active: bool, open: bo
 /// Couleur) and a cross that hides it are at the right
 pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opts: HeaderOptions, choices: &mut dyn FnMut(&str) -> Vec<String>) {
     let id = id.with("view-bar");
-    let mut toggle_menu: Option<(BarMenu, Pos2)> = None;
+    let mut toggle_menu: Option<(BarMenu, egui::Rect)> = None;
     let open = state.bar_popup.map(|(m, _)| m);
     if shown(state) && rect.height() > 0.0 {
         let inner = rect.shrink2(vec2(8.0, 0.0));
@@ -573,27 +573,29 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
             ui.add_space(4.0);
             let b = bar_button(ui, ICON_COLOR, "Couleur", !state.colors.is_empty(), open == Some(BarMenu::Color));
             if b.clicked() {
-                toggle_menu = Some((BarMenu::Color, b.rect.left_bottom()));
+                toggle_menu = Some((BarMenu::Color, b.rect));
             }
             let b = bar_button(ui, ICON_SORT, "Tri", !state.then_by.is_empty(), open == Some(BarMenu::Sort));
             if b.clicked() {
-                toggle_menu = Some((BarMenu::Sort, b.rect.left_bottom()));
+                toggle_menu = Some((BarMenu::Sort, b.rect));
             }
             let filters = state.filters.values().any(|f| !f.is_empty()) || state.quick.iter().any(|q| q.applies());
             let b = bar_button(ui, ICON_FILTER, "Filtre", filters, open == Some(BarMenu::Filter));
             if b.clicked() {
-                toggle_menu = Some((BarMenu::Filter, b.rect.left_bottom()));
+                toggle_menu = Some((BarMenu::Filter, b.rect));
             }
             if opts.settings && !state.catalog.is_empty() {
                 let b = bar_button(ui, ICON_FIELDS, "Champs", false, state.settings_at.is_some());
                 if b.clicked() {
-                    state.settings_at = Some(b.rect.left_bottom() + vec2(0.0, 2.0));
+                    // the corner of the button on the side the panel opens to (see `settings_popup`)
+                    let corner = if b.rect.center().x > ui.ctx().content_rect().center().x { b.rect.right_bottom() } else { b.rect.left_bottom() };
+                    state.settings_at = Some(corner + vec2(0.0, 4.0));
                 }
             }
             if !opts.groups.is_empty() {
                 let b = bar_button(ui, ICON_ROWS, "Lignes", !state.group.is_empty(), open == Some(BarMenu::Lines));
                 if b.clicked() {
-                    toggle_menu = Some((BarMenu::Lines, b.rect.left_bottom()));
+                    toggle_menu = Some((BarMenu::Lines, b.rect));
                 }
             }
             chips_right = ui.min_rect().left() - 8.0;
@@ -608,7 +610,7 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
             let title = group_title(state, opts);
             let c = chip(ui, id.with("chip-group"), None, Lead::Icon(ICON_GROUP), &format!("Groupé par {}", title.to_lowercase()), true, "Grouper les lignes");
             if c.clicked {
-                toggle_menu = Some((BarMenu::Lines, c.rect.left_bottom()));
+                toggle_menu = Some((BarMenu::Lines, c.rect));
             }
             if c.removed {
                 state.group.clear();
@@ -626,7 +628,7 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
             if c.clicked {
                 // a pinned filter with a value opens the control of its value only
                 let menu = if q.pinned && q.cond.op.needs_value() { BarMenu::Value(n) } else { BarMenu::Filter };
-                toggle_menu = Some((menu, c.rect.left_bottom()));
+                toggle_menu = Some((menu, c.rect));
             }
             if c.switched {
                 state.quick[n].active = !state.quick[n].active;
@@ -644,7 +646,7 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
             let text = format!("{} : {}", title_of(state, &key), summary(ty, &state.filters[&key]));
             let c = chip(ui, id.with(("chip-filter", &key)), None, Lead::Icon(type_icon(ty)), &text, true, "Filtre de l’en-tête : modifiable par l’entonnoir de la colonne");
             if c.clicked {
-                toggle_menu = Some((BarMenu::Filter, c.rect.left_bottom()));
+                toggle_menu = Some((BarMenu::Filter, c.rect));
             }
             if c.removed {
                 state.filters.remove(&key);
@@ -656,7 +658,7 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
             parts.extend(state.then_by.iter().map(|(k, asc)| format!("{} {}", title_of(state, k), arrow(*asc))));
             let c = chip(ui, id.with("chip-sort"), None, Lead::Icon(ICON_SORT), &parts.join(", "), true, "Modifier le tri");
             if c.clicked {
-                toggle_menu = Some((BarMenu::Sort, c.rect.left_bottom()));
+                toggle_menu = Some((BarMenu::Sort, c.rect));
             }
             if c.removed {
                 state.then_by.clear();
@@ -672,7 +674,7 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
             };
             let c = chip(ui, id.with("chip-color"), None, Lead::Swatch(state.colors[0].color), &text, true, "Modifier les couleurs");
             if c.clicked {
-                toggle_menu = Some((BarMenu::Color, c.rect.left_bottom()));
+                toggle_menu = Some((BarMenu::Color, c.rect));
             }
             if c.removed {
                 state.colors.clear();
@@ -686,7 +688,7 @@ pub fn band(ui: &mut egui::Ui, id: Id, rect: Rect, state: &mut ColumnsState, opt
             state.bar_popup = None;
             egui::Popup::close_id(ui.ctx(), popup_id);
         } else {
-            state.bar_popup = Some((menu, at + vec2(0.0, 4.0)));
+            state.bar_popup = Some((menu, at));
             state.bar_popup_new = true;
         }
     }
@@ -708,7 +710,14 @@ fn popup(ui: &mut egui::Ui, id: Id, popup_id: Id, state: &mut ColumnsState, opts
     let widgets = ui.ctx().global_style().visuals.widgets.clone();
     let command = std::mem::take(&mut state.bar_popup_new).then_some(egui::SetOpenCommand::Bool(true));
     let opened = command.is_some();
-    egui::Popup::new(popup_id, ui.ctx().clone(), egui::PopupAnchor::Position(at), ui.layer_id())
+    // under its button, on the side of the button: a button of the right of the window opens its menu to the left
+    // (its right edge on the one of the button), one of the left to the right; the other side, or above, when there
+    // is no room
+    let align = if at.center().x > ui.ctx().content_rect().center().x { egui::RectAlign::BOTTOM_END } else { egui::RectAlign::BOTTOM_START };
+    egui::Popup::new(popup_id, ui.ctx().clone(), egui::PopupAnchor::ParentRect(at), ui.layer_id())
+        .align(align)
+        .align_alternatives(&[egui::RectAlign::BOTTOM_START, egui::RectAlign::BOTTOM_END, egui::RectAlign::TOP_START, egui::RectAlign::TOP_END])
+        .gap(4.0)
         .kind(egui::PopupKind::Menu)
         .layout(Layout::top_down_justified(Align::Min))
         .style(finder_style::style::menu_style())

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The menus of the view bar open against their button.** *Lignes*, *Filtre*, *Tri*, *Couleur* and *Champs* were placed at the left corner of their button and pushed back by the edge of the window, by an amount that changed with their width; a button of the right half of the window now opens its menu to the left, its right edge on the one of the button (the other side, or above, when there is no room).
+
 - **Narrower menus in the view bar.** *Lignes* (280), *Tri* (340), *Couleur* (420) and *Filtre* (470) have a fixed width, the one of their rows: the wrapped explanation of an empty menu and the button that adds a rule no longer widen them (they reached 600 points).
 
 - **The button that adds a rule is under the rules.** In the menus *Filtre*, *Tri* and *Couleur* of the view bar, *+ Ajouter un filtre*, *+ Ajouter un critère* and *+ Ajouter une couleur* are at the bottom and as wide as the menu, instead of a *+ Ajouter* at the right of the title whose list covered the rules. An empty menu says so and explains itself in a line under its title (its tooltip covered the menu); the list of a choice of column is 260 points wide, whatever the width of its button.

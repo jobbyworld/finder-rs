@@ -214,7 +214,7 @@ pub struct ColumnsState {
     /// the filters of the bar: *Où [colonne] [opérateur] [valeur]*, each switched on or off, pinned or not
     pub quick: Vec<crate::view_bar::QuickFilter>,
     /// the menu of the bar that is open, and where
-    pub(crate) bar_popup: Option<(crate::view_bar::BarMenu, Pos2)>,
+    pub(crate) bar_popup: Option<(crate::view_bar::BarMenu, egui::Rect)>,
     /// the menu of the bar was asked for since the last frame (it opens at this one)
     pub(crate) bar_popup_new: bool,
 }
@@ -898,6 +898,8 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
     let area = egui::Area::new(id.with("settings-popup"))
         .order(egui::Order::Foreground)
         .fixed_pos(at)
+        // on the right half of the window it opens to the left of its point (the right edge of its button)
+        .pivot(if at.x > ui.ctx().content_rect().center().x { egui::Align2::RIGHT_TOP } else { egui::Align2::LEFT_TOP })
         .constrain(true)
         .show(ui.ctx(), |ui| {
             finder_style::popup_style::menu_frame(ui).show(ui, |ui| {
@@ -1059,7 +1061,7 @@ fn settings_menu(ui: &mut egui::Ui, id: Id, header: Rect, state: &mut ColumnsSta
                     close_all = true;
                 }
                 if let Some(menu) = asked {
-                    state.bar_popup = Some((menu, at));
+                    state.bar_popup = Some((menu, egui::Rect::from_min_size(at, egui::Vec2::ZERO)));
                     state.bar_popup_new = true;
                     close_all = true;
                 }
