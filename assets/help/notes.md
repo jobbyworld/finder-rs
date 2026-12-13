@@ -87,4 +87,4 @@ Un changement fait par un autre programme, sans saisie en cours, s’affiche tou
 
 ## Les actions des notes
 
-Dans la [palette](help:barre-d-outils#la-palette-des-actions) : *Nouvelle note*, *Numéroter les titres des notes*, *Replier les sections des notes* (un chevron dans la marge), *Sommaire flottant des notes* (une icône en haut à gauche, un trait par titre, qui ouvre le plan au survol, jusqu’au niveau 3), *Exporter en PDF* (le PDF est écrit à côté de la note), *Ouvrir avec Typora*, *Créer un coffre Obsidian*.
+Dans la [palette](help:barre-d-outils#la-palette-des-actions) : *Nouvelle note*, *Numéroter les titres des notes*, *Replier les sections des notes* (un chevron à droite de chaque titre, au survol), *Sommaire flottant des notes* (une icône en haut à gauche, un trait par titre, qui ouvre le plan au survol, jusqu’au niveau 3), *Exporter en PDF* (le PDF est écrit à côté de la note), *Ouvrir avec Typora*, *Créer un coffre Obsidian*.
