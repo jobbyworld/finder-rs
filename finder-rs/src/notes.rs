@@ -664,6 +664,7 @@ impl NoteEditor {
         if let Some(y) = self.pending_scroll.take() {
             editor.set_scroll_offset(y);
         }
+        editor.set_text_size(finder_text::markdown::text_size(ui));
         let changed = editor.show(ui).changed;
         self.scroll = editor.scroll_offset();
         seek_heading(ui, editor, &mut self.pending_heading);
@@ -755,6 +756,7 @@ impl NoteEditor {
         editor.set_heading_numbers(heading_numbers());
         editor.set_fold_sections(fold_sections());
         editor.set_floating_toc(floating_toc());
+        editor.set_text_size(finder_text::markdown::text_size(ui));
         editor.set_max_width(narrow_column().then_some(640.0));
         editor.set_overflow(if scroll_overflow() { egui_md::Overflow::Scroll } else { egui_md::Overflow::Shrink });
         let fold_key = self.path.to_string_lossy().into_owned();

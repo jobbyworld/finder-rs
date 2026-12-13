@@ -43,6 +43,15 @@ flowchart LR
 
 Une image SVG de la note (`![[schema.svg]]`, `![](img/schema.svg)`) suit ses liens de la même façon : chaque `<a href="…">` du fichier devient une zone cliquable, avec les mêmes cibles. Une cible relative l’est au dossier du SVG (`autre.md` dans `img/schema.svg` ouvre `img/autre.md`).
 
+## Les tables des matières
+
+`[TOC]` seul sur sa ligne montre la table des matières de la note ; un clic sur un titre y va. Deux réglages s’écrivent après `TOC` :
+
+- `niveaux=2` : seulement les deux premiers niveaux de titres de la table ;
+- `local` : seulement les sous-titres de la section où est la table, pour un sommaire de chapitre.
+
+`[TOC local niveaux=1]`, placé sous un titre de chapitre, donne la liste de ses sections. Le menu `/` propose *Table des matières* et *Sommaire du chapitre*.
+
 ## Les inclusions
 
 `![[Autre note]]` montre l’autre note **dans** celle-ci, dans un cadre avec son titre (un clic sur le titre l’ouvre) ; `![[Autre note#Titre]]` une seule section, `![[image.png|300]]` une image (300 points de large), `![[Vue.vues]]` une [vue](help:vues), `![[doc.pdf#page=3]]` un [extrait de PDF](help:notes#un-extrait-de-pdf). Le contenu inclus se lit seulement : il se modifie dans sa propre note. Une note incluse qui manque, ou qui s’inclut elle-même, est dite dans son cadre. Un changement de la note incluse sur le disque se voit après un instant.
@@ -78,4 +87,4 @@ Un changement fait par un autre programme, sans saisie en cours, s’affiche tou
 
 ## Les actions des notes
 
-Dans la [palette](help:barre-d-outils#la-palette-des-actions) : *Nouvelle note*, *Numéroter les titres des notes*, *Replier les sections des notes* (un chevron dans la marge), *Sommaire flottant des notes* (un bouton qui ouvre le plan pendant la lecture), *Exporter en PDF* (le PDF est écrit à côté de la note), *Ouvrir avec Typora*, *Créer un coffre Obsidian*.
+Dans la [palette](help:barre-d-outils#la-palette-des-actions) : *Nouvelle note*, *Numéroter les titres des notes*, *Replier les sections des notes* (un chevron dans la marge), *Sommaire flottant des notes* (une icône en haut à gauche, un trait par titre, qui ouvre le plan au survol, jusqu’au niveau 3), *Exporter en PDF* (le PDF est écrit à côté de la note), *Ouvrir avec Typora*, *Créer un coffre Obsidian*.
