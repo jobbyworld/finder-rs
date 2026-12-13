@@ -174,6 +174,29 @@ fn embed_text(host: &VaultHost, cache: &RefCell<EmbedCache>, name: &str) -> Opti
     }
 }
 
+/// A heading as a link names it: case, `-`, `_` and the spaces around ignored (`#plus-bas` is « Plus bas »)
+fn heading_key(text: &str) -> String {
+    text.trim().trim_start_matches('#').replace(['-', '_'], " ").split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+/// The heading asked by a link: the editor scrolls to the first one of that text; the headings of a note just opened
+/// are known after a frame or two, so it is looked for a few frames, then dropped
+fn seek_heading(ui: &egui::Ui, editor: &mut egui_md::MarkdownEditor, pending: &mut Option<(String, u8)>) {
+    let Some((heading, tries)) = pending.as_mut() else { return };
+    let key = heading_key(heading);
+    let items = editor.toc_items();
+    if let Some(item) = items.iter().find(|t| heading_key(&t.text) == key) {
+        editor.scroll_to_heading(item.index);
+        *pending = None;
+        ui.ctx().request_repaint();
+    } else if *tries >= 30 || !items.is_empty() && *tries >= 3 {
+        *pending = None;
+    } else {
+        *tries += 1;
+        ui.ctx().request_repaint();
+    }
+}
+
 /// The request to open what a `[[target#section]]` of egui-md points at
 fn open_request(path: &Path, core: &Arc<Mutex<Core>>, dark: bool, link: &str) -> OpenRequest {
     let (name, section) = match link.split_once('#') {
@@ -226,6 +249,9 @@ pub struct NoteEditor {
     src_md: Option<egui_md::MarkdownEditor>,
     /// the scroll offset to give back to the editor (the history), and the last one read from it
     pending_scroll: Option<f32>,
+    /// a heading to scroll to (a link `#Titre`, `[[Note#Titre]]`), and the frames it was looked for: the headings of
+    /// a note just opened are known after its first frame
+    pending_heading: Option<(String, u8)>,
     scroll: f32,
     src_base: String,
     src_pending: Option<String>,
@@ -334,6 +360,7 @@ impl NoteEditor {
             src: None,
             src_md: None,
             pending_scroll: None,
+            pending_heading: None,
             scroll: 0.0,
             src_base: String::new(),
             src_pending: None,
@@ -531,6 +558,11 @@ impl NoteEditor {
         self.scroll = y;
     }
 
+    /// Scrolls to a heading of the note (its text, case and `-` ignored: `plus-bas` is « Plus bas ») at the next frames
+    pub fn go_to_heading(&mut self, heading: &str) {
+        self.pending_heading = Some((heading.to_owned(), 0));
+    }
+
     pub fn edit_start(&mut self, text: &str) {
         self.md = None;
         self.src = None;
@@ -634,6 +666,7 @@ impl NoteEditor {
         }
         let changed = editor.show(ui).changed;
         self.scroll = editor.scroll_offset();
+        seek_heading(ui, editor, &mut self.pending_heading);
         if changed {
             buffer = editor.to_markdown();
         }
@@ -733,6 +766,7 @@ impl NoteEditor {
         }
         let out = editor.show(ui);
         self.scroll = editor.scroll_offset();
+        seek_heading(ui, editor, &mut self.pending_heading);
         if fold_sections() {
             finder_text::markdown::folds_after(editor, Some(&fold_key), 0, &mut self.folds);
         }
@@ -896,6 +930,13 @@ impl Drop for NoteEditor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_heading_is_found_whatever_the_way_a_link_writes_it() {
+        assert_eq!(heading_key("Plus bas"), heading_key("#plus-bas"));
+        assert_eq!(heading_key("  Plus   bas "), "plus bas");
+        assert_eq!(heading_key("Été_2026"), "été 2026");
+    }
 
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("finder-notes-{name}-{}", std::process::id()));

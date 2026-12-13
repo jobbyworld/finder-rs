@@ -128,6 +128,12 @@ impl FinderApp {
         self.viewer.as_ref().map(|v| v.path.as_path())
     }
 
+    /// The inclusion that a note takes of the PDF shown (its zone, else its page); None without a PDF
+    #[cfg(feature = "pdf")]
+    pub fn pdf_inclusion(&self) -> Option<String> {
+        self.viewer.as_ref().and_then(|v| v.pdf_inclusion())
+    }
+
     pub fn back(&mut self) {
         self.leave();
         self.history.back();
@@ -179,6 +185,12 @@ impl FinderApp {
             Some(path) if new_tab && path.exists() => self.open_in_new_tab(path),
             Some(path) => {
                 self.follow(&path);
+                // a heading of a note (`#Titre`, `[[Note#Titre]]`): the note scrolls to it
+                if let Some(heading) = request.heading.as_deref().filter(|h| !h.is_empty()) {
+                    if let Some(viewer) = self.viewer.as_mut().filter(|v| v.path == path) {
+                        viewer.go_to_heading(heading);
+                    }
+                }
                 // the excerpt of a PDF in a note: the PDF opens at its page, at the top of its zone
                 #[cfg(feature = "pdf")]
                 if request.heading.is_some() && path.extension().is_some_and(|x| x.eq_ignore_ascii_case("pdf")) {

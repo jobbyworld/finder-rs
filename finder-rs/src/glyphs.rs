@@ -108,6 +108,7 @@ pub fn by_name(name: &str) -> Glyph {
         "trash" => glyph!("trash"),
         "tree" => glyph!("tree"),
         "zed" => glyph!("zed"),
+        "zone" => glyph!("zone"),
         "zoom-fit" => glyph!("zoom-fit"),
         "zoom-in" => glyph!("zoom-in"),
         "zoom-out" => glyph!("zoom-out"),

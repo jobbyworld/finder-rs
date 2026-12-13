@@ -55,7 +55,7 @@ Une image SVG de la note (`![[schema.svg]]`, `![](img/schema.svg)`) suit ses lie
 - `viewrect=gauche,haut,largeur,hauteur` : la zone montrée, comme dans un lien vers un PDF d’Acrobat (ses paramètres d’ouverture) : depuis le coin en haut à gauche de la page telle qu’elle s’affiche, y vers le bas (`viewrect=72,100,300,200`) ;
 - `fitr=gauche,bas,droite,haut` : la même zone écrite comme une destination `/FitR` du fichier : dans l’espace du PDF, y vers le haut depuis le bas de la page (`fitr=72,492,372,692` sur une page Letter de 792 points de haut). Les nombres d’une destination du PDF se recopient tels quels.
 
-Sans zone, la page entière.
+Sans zone, la page entière. Plutôt que de taper les nombres : tracer la zone dans le visualiseur PDF avec l’outil *Copier une zone* : le lien est copié au relâché (voir [copier une zone](help:pdf#copier-une-zone)).
 
 Après la barre, en option, la taille en points : `|400` la largeur, `|x200` la hauteur, `|400x200` la zone tenue dans 400 sur 200. La zone garde ses proportions. Sans taille, elle est montrée à sa taille (un point de la page pour un point de l’écran), au plus la largeur de la colonne.
 

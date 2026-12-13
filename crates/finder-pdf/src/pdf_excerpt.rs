@@ -348,6 +348,20 @@ fn placeholder(ui: &mut Ui, size: Vec2, text: &str) -> Response {
     response
 }
 
+/// The inclusion of a page, or of a zone of it, that a note takes: `![[doc.pdf#page=3&viewrect=72,100,300,200]]`.
+/// `zone` is left, top, width, height in points of the page shown (`PdfView::zone`), written in whole points (the
+/// zone grows to the next point on each side, so nothing drawn is cut off).
+pub fn inclusion(file_name: &str, page: usize, zone: Option<[f32; 4]>) -> String {
+    match zone {
+        None => format!("![[{file_name}#page={}]]", page.max(1)),
+        Some([l, t, w, h]) => {
+            let (l0, t0) = (l.floor().max(0.0), t.floor().max(0.0));
+            let (r, b) = ((l + w).ceil(), (t + h).ceil());
+            format!("![[{file_name}#page={}&viewrect={l0},{t0},{},{}]]", page.max(1), (r - l0).max(1.0), (b - t0).max(1.0))
+        }
+    }
+}
+
 /// The page (from 1) and the height in it (points from its top) where the viewer opens the PDF of an excerpt: the
 /// top of its zone (a `fitr` needs the page, known once the excerpt was shown)
 pub fn top_of_zone(path: &Path, section: Option<&str>) -> (usize, f32) {
@@ -425,6 +439,15 @@ mod tests {
                 assert!((got - want).abs() < 0.01, "{rotate} {media}: {zone:?}, wanted {expected:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_inclusion_is_written_in_whole_points_and_reads_back() {
+        assert_eq!(inclusion("Rapport.pdf", 3, None), "![[Rapport.pdf#page=3]]");
+        let text = inclusion("Rapport.pdf", 2, Some([72.4, 99.6, 300.2, 200.0]));
+        assert_eq!(text, "![[Rapport.pdf#page=2&viewrect=72,99,301,201]]");
+        let section = text.trim_start_matches("![[Rapport.pdf#").trim_end_matches("]]");
+        assert_eq!(Excerpt::parse(Some(section)), Ok(Excerpt { page: 2, zone: Some(Zone::ViewRect([72.0, 99.0, 301.0, 201.0])) }));
     }
 
     #[test]

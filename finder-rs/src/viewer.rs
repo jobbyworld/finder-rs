@@ -149,6 +149,8 @@ pub struct PdfBody {
     /// the bookmarks in a column at the left (None until read from the document)
     outline_open: bool,
     outline: Option<Vec<Bookmark>>,
+    /// a line over the bottom of the pages until a time of the input clock ("Inclusion copiée…")
+    notice: Option<(String, f64)>,
     /// the floating table of contents of the bookmarks, the one of the notes (`Notes > Sommaire flottant`)
     toc: markdown::FloatingToc,
 }
@@ -199,6 +201,7 @@ fn pdf_body_new(path: &Path) -> Option<Body> {
         outline_open: false,
         outline: None,
         toc: markdown::FloatingToc::default(),
+        notice: None,
     })))
 }
 
@@ -301,6 +304,25 @@ impl Viewer {
     pub fn go_to_pdf(&mut self, page: usize, y: f32) {
         if let Body::Pdf(p) = &mut self.body {
             p.view.go_to(page, y);
+        }
+    }
+
+    /// The inclusion that a note takes of the PDF shown: the zone drawn on a page, else the page at the top
+    /// (`![[doc.pdf#page=3&viewrect=…]]`); None when the viewer shows no PDF
+    #[cfg(feature = "pdf")]
+    pub fn pdf_inclusion(&self) -> Option<String> {
+        let Body::Pdf(p) = &self.body else { return None };
+        Some(pdf_inclusion_of(&self.path, &p.view))
+    }
+
+    /// A note shown scrolls to one of its headings (a link `#Titre` or `[[Note#Titre]]`); false: no note is shown
+    pub fn go_to_heading(&mut self, heading: &str) -> bool {
+        match &mut self.body {
+            Body::Markdown { notes, .. } => {
+                notes.go_to_heading(heading);
+                true
+            }
+            _ => false,
         }
     }
 
@@ -577,6 +599,18 @@ fn pdf_body(ui: &mut egui::Ui, p: &mut PdfBody) {
     let background = if ui.visuals().dark_mode { egui::Color32::from_rgb(0x4a, 0x4b, 0x50) } else { egui::Color32::from_rgb(0xd4, 0xd5, 0xd9) };
     let area = ui.available_rect_before_wrap();
     pdf_view::pdf_view(ui, &mut p.view, &PdfViewOptions { background: Some(background), ..Default::default() });
+    // a zone let go is copied at once, as a screenshot: its inclusion goes to the clipboard, a line says so, and
+    // the tool of the zone gives the mouse back to the selection
+    if p.view.take_drawn_zone().is_some() {
+        let path = PathBuf::from(p.doc.lock().unwrap_or_else(|e| e.into_inner()).path());
+        let text = pdf_inclusion_of(&path, &p.view);
+        ui.ctx().copy_text(text.clone());
+        p.notice = Some((format!("Inclusion copiée : {text}"), ui.input(|i| i.time) + 2.5));
+        if p.view.tool() == "zone" {
+            let _ = p.view.set_tool("select");
+        }
+    }
+    pdf_notice(ui, area, &mut p.notice);
     if floating {
         // the round button of the notes, over the pages: it shows while the pages scroll and opens the bookmarks;
         // a PDF without bookmarks has none
@@ -632,6 +666,38 @@ fn toc_items(marks: &[Bookmark], page: usize, area: egui::Rect) -> Vec<markdown:
             markdown::TocItem { index, depth: m.level, number: String::new(), text: m.title.clone(), y }
         })
         .collect()
+}
+
+/// The line of `notice` over the bottom of the pages, until its time
+#[cfg(feature = "pdf")]
+fn pdf_notice(ui: &egui::Ui, area: egui::Rect, notice: &mut Option<(String, f64)>) {
+    let now = ui.input(|i| i.time);
+    let Some((text, until)) = notice.as_ref().filter(|(_, until)| *until > now) else {
+        *notice = None;
+        return;
+    };
+    egui::Area::new(ui.scope_id().with("pdf-notice"))
+        .order(egui::Order::Tooltip)
+        .interactable(false)
+        .pivot(egui::Align2::CENTER_BOTTOM)
+        .fixed_pos(egui::pos2(area.center().x, area.bottom() - 16.0))
+        .show(ui.ctx(), |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.set_max_width(area.width() - 32.0);
+                ui.add(egui::Label::new(text.as_str()).truncate());
+            });
+        });
+    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((until - now).max(0.05)));
+}
+
+/// `![[doc.pdf#page=3&viewrect=…]]` for the zone drawn, else for the page at the top of the view
+#[cfg(feature = "pdf")]
+fn pdf_inclusion_of(path: &Path, view: &PdfView) -> String {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    match view.zone() {
+        Some((page, zone)) => finder_pdf::pdf_excerpt::inclusion(&name, page, Some(zone)),
+        None => finder_pdf::pdf_excerpt::inclusion(&name, view.page(), None),
+    }
 }
 
 #[cfg(feature = "pdf")]
@@ -692,11 +758,14 @@ fn pdf_bar(ui: &mut egui::Ui, p: &mut PdfBody) {
     if crate::glyphs::small(ui, crate::glyphs::ROTATE, "Pivoter de 90°").clicked() {
         view.rotate(90);
     }
-    let hand = view.tool() == "hand";
-    if crate::glyphs::button(ui, crate::glyphs::by_name("text-select"), 15.0, !hand, "Sélectionner du texte").clicked() {
+    let tool = view.tool();
+    if crate::glyphs::button(ui, crate::glyphs::by_name("text-select"), 15.0, tool == "select", "Sélectionner du texte (⌥ : tracer une zone)").clicked() {
         let _ = view.set_tool("select");
     }
-    if crate::glyphs::button(ui, crate::glyphs::by_name("hand"), 15.0, hand, "Déplacer la page").clicked() {
+    if crate::glyphs::button(ui, crate::glyphs::by_name("zone"), 15.0, tool == "zone", "Copier une zone comme inclusion : tracer un rectangle, le lien est copié au relâché").clicked() {
+        let _ = view.set_tool("zone");
+    }
+    if crate::glyphs::button(ui, crate::glyphs::by_name("hand"), 15.0, tool == "hand", "Déplacer la page").clicked() {
         let _ = view.set_tool("hand");
     }
     let continuous = view.continuous();

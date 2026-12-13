@@ -16,13 +16,19 @@ De gauche à droite :
 | − *zoom* + | réduire, le zoom en pour cent, agrandir |
 | **Ajuster à la largeur**, **Ajuster à la page** | le zoom qui remplit la largeur, ou qui montre la page entière |
 | **Pivoter de 90°** | tourne les pages |
-| **Sélectionner du texte** / **Déplacer la page** | l’outil de la souris : choisir du texte, ou tirer la page |
+| **Sélectionner du texte** / **Copier une zone** / **Déplacer la page** | l’outil de la souris : choisir du texte, [copier une zone](help:pdf#copier-une-zone) comme inclusion, ou tirer la page |
 | **Défilement continu** | les pages l’une sous l’autre, ou une à la fois |
 | **Pages sombres** | les pages en couleurs inversées, pour le thème sombre |
 | *Rechercher dans le PDF* | cherche le texte ; *n / total* des résultats, ˄ ˅ (ou Entrée, ⇧ + Entrée) passent de l’un à l’autre |
 | **Copier la sélection** | copie le texte choisi (il apparaît quand du texte est sélectionné) |
 
 Quand le réglage *Sommaire flottant des notes* est mis, un bouton rond donne aussi les signets pendant la lecture.
+
+## Copier une zone
+
+Comme une capture d’écran : un clic sur l’outil **Copier une zone**, un rectangle tracé sur une page, et au relâché l’[extrait](help:notes#un-extrait-de-pdf) de cette zone est copié (`![[doc.pdf#page=3&viewrect=…]]`, à coller dans une note) ; une ligne en bas des pages le dit, et la souris revient à la sélection du texte. ⌥ + glisser avec l’outil de sélection fait de même. La zone reste dessinée, avec sa taille en points, jusqu’au prochain clic ou à Échap.
+
+L’action **Copier comme inclusion** de la palette copie la dernière zone, ou la page affichée s’il n’y en a pas (`![[doc.pdf#page=3]]`).
 
 ## Un PDF protégé
 
