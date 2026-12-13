@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Notes in Claude's style (egui-md f6fd2cf, 866c7fd, 3a6b4e4):** code blocks in a rounded frame with their language and the copy button; mermaid diagrams framed, with *Agrandir le diagramme* and *Voir la source* on hover; the properties without a box; the floating table of contents is an icon of dashes at the top left (one per heading, to the third level, with the heading numbers), its list on hover; text at 15 points at the default size, following the text size setting (`finder_text::markdown::text_size`); the floating table of contents of a PDF stops at the third level of bookmarks. In light mode the blocks, the inline code and the table headers are on a light veil (they were dark grey).
+- **`[TOC]` options:** `niveaux=N` and `local` (the headings of the block's own section, a chapter table of contents); *Sommaire du chapitre* in the `/` menu; a section in the help of the notes.
+- **Admonitions and code:** a code block inside an admonition (`> ```python`) is highlighted and framed; `[!type]-` is folded and `[!type]+` open by default, a chevron at the right of the title folds them; the chevrons of the headings and of the properties are on the right, away from the floating table of contents; PowerShell and French Gherkin are highlighted.
 - **Copy a code block:** a button over a code block (notes, help, preview) copies its content, without the fences; a check mark says it is done (egui-md 6d78c3a).
 - **docs/finder-mcp-test.md:** how to try the MCP server of finder-ctl in Claude on a test base, with examples of requests.
 - **The terminal no longer follows the navigation by default:** the shell opens in the folder shown and stays there; the action *Suivre le dossier du Finder (oui/non)* turns the `cd` at each change of folder on.
