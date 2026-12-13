@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Copy a code block:** a button over a code block (notes, help, preview) copies its content, without the fences; a check mark says it is done (egui-md 6d78c3a).
+- **docs/finder-mcp-test.md:** how to try the MCP server of finder-ctl in Claude on a test base, with examples of requests.
+- **The terminal no longer follows the navigation by default:** the shell opens in the folder shown and stays there; the action *Suivre le dossier du Finder (oui/non)* turns the `cd` at each change of folder on.
 - **Le principe, in the help:** the home page of the help opens with a mermaid diagram of the four parts (Indexation → Base de données → Propriétés → Vues), each box linked to a section that describes it.
 - **The diagram of the help is clickable:** each part of the window in `fenetre.svg` (Accueil, Les parties de la fenêtre) opens its page of the help, the sections of the sidebar and of the right panel their chapter. egui-md gives the links of a diagram or an SVG to a static rendering (`StaticLayout::links`) and reads the links of an SVG given as `bytes://`.
 - **A link to a heading scrolls the note:** `#Titre`, `[[Note#Titre]]` and `note.md#Titre` (in the text, a diagram or an SVG) open the note at that heading (case and `-` ignored); the heading was read and dropped before.

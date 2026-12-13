@@ -6,7 +6,7 @@ Le Finder a un **terminal** dans un onglet du tiroir du bas (voir [le dock](help
 
 ## Le shell
 
-- il **suit le dossier** affiché : quand on change de dossier, le shell y fait un `cd`. L’action *Suivre le dossier du Finder (oui/non)* coupe ou remet ce suivi ;
+- il s’ouvre dans le dossier affiché, puis **reste où il est** quand on navigue. L’action *Suivre le dossier du Finder (oui/non)* le fait suivre : à chaque changement de dossier, le shell y fait un `cd` (jusqu’à la fermeture de l’application) ;
 - *cd ici : aller au dossier affiché* fait le `cd` une fois, même sans le suivi ;
 - *Redémarrer le shell* en ouvre un nouveau dans le dossier affiché ;
 - *Ouvrir avec le terminal système* ouvre l’application Terminal du système sur le dossier.

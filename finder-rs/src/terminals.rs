@@ -130,7 +130,8 @@ impl Terminals {
         Terminals {
             shell: make(None, vec![]),
             python: make(newest_python(), vec!["-q".to_owned()]),
-            follow: true,
+            // the shell stays where it is unless asked (action « Suivre le dossier du Finder »)
+            follow: false,
             shell_folder: start.to_path_buf(),
             // the family "nerd" is always defined (the font chosen, the Nerd Font installed, else the monospace one)
             font_family: Some(FontFamily::Name("nerd".into())),

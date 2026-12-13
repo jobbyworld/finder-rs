@@ -15,3 +15,8 @@ Reste :
 - l’aperçu du panneau de droite et `note_view::note_body` (non utilisé par l’application) gardent un lien ;
 - l’export de la note en PDF : l’extrait n’y est pas une image ;
 - indexer le texte de la zone avec la note (facultatif).
+
+## Un bouton pour copier un bloc de code : fait (2026-12-13)
+
+Un bouton au survol d’un bloc de code, qui copie son contenu (dans les notes, l’aide et l’aperçu). Il se dessine dans
+egui-md (`copy_button` de `live/mod.rs`, 6d78c3a) ; le `rev` est déplacé.

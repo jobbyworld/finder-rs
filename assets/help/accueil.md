@@ -42,7 +42,7 @@ La [liste, l’arbre et les icônes](help:vues-de-fichiers) montrent les propri�
 - [La barre latérale](help:barre-laterale) : les favoris, les emplacements, les étiquettes.
 - [La vue centrale et le dock](help:dock) : les onglets de dossiers, et les onglets du dock que l’on divise et déplace.
 - [Le panneau de droite](help:panneau-de-droite) : Aperçu, Actions, Étiquettes, Propriétés ; Récents, Recherche, Index et Activités en onglets d’outils du dock.
-- [Le terminal](help:terminal) : le shell qui suit le dossier, et l’invite Python, dans le tiroir du bas.
+- [Le terminal](help:terminal) : le shell (qui peut suivre le dossier), et l’invite Python, dans le tiroir du bas.
 - [La barre du bas](help:barre-du-bas) : le chemin et l’état.
 
 ## Les fichiers

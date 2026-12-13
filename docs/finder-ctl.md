@@ -28,6 +28,8 @@ Register the MCP server in Claude Code (one line; `--scope user` for every proje
 claude mcp add finder -- /Applications/Finder.app/Contents/MacOS/finder-ctl mcp
 ```
 
+To try it on a test base with examples of requests: [finder-mcp-test.md](finder-mcp-test.md) (in French).
+
 In Claude Desktop (`claude_desktop_config.json`):
 
 ```json
