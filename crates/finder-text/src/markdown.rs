@@ -210,6 +210,12 @@ fn highlight_language(language: &str) -> &str {
 
 pub use egui_md::{FloatingToc, NumberingState, TocItem};
 
+/// The text size of a markdown text: 15 (egui-md's own, Claude's) at the app's default text size (14), and it
+/// follows the text size the user chose in the settings.
+pub fn text_size(ui: &egui::Ui) -> Option<f32> {
+    Some(ui.style().text_styles[&egui::TextStyle::Body].size * 15.0 / 14.0)
+}
+
 thread_local! {
     /// the folded sections by key (the path of a note): the rank of their heading in the whole text
     static FOLDS: RefCell<std::collections::BTreeMap<String, std::collections::BTreeSet<usize>>> = RefCell::new(Default::default());
@@ -378,6 +384,7 @@ pub fn show(ui: &mut egui::Ui, text: &str, options: &MarkdownOptions) -> Option<
         editor.set_heading_numbers(options.heading_numbers);
         editor.set_fold_sections(options.fold_sections);
         editor.set_floating_toc(options.floating_toc);
+        editor.set_text_size(text_size(ui));
         editor.set_numbering_start(options.numbering_start.clone());
         if options.fold_sections {
             folds_before(editor, options.fold_key.as_deref(), options.numbering_start.count, &mut viewer.folds);
@@ -515,6 +522,7 @@ pub fn edit(ui: &mut egui::Ui, id: &str, text: &mut String, doc_path: Option<&Pa
         editor.set_heading_numbers(hooks.heading_numbers);
         editor.set_fold_sections(hooks.fold_sections);
         editor.set_floating_toc(hooks.floating_toc);
+        editor.set_text_size(text_size(ui));
         editor.set_max_width(hooks.max_width.filter(|w| *w > 0.0));
         if hooks.fold_sections {
             folds_before(editor, hooks.fold_key.as_deref(), 0, &mut entry.folds);

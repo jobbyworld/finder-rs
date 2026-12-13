@@ -612,12 +612,12 @@ fn pdf_body(ui: &mut egui::Ui, p: &mut PdfBody) {
     }
     pdf_notice(ui, area, &mut p.notice);
     if floating {
-        // the round button of the notes, over the pages: it shows while the pages scroll and opens the bookmarks;
-        // a PDF without bookmarks has none
+        // the table of contents of the notes, over the pages: an icon of dashes that opens the bookmarks, down to the
+        // third level as for a note; a PDF without bookmarks has none
         let marks = p.outline.as_deref().unwrap_or(&[]);
-        let items = toc_items(marks, p.view.page(), area);
-        if let Some(i) = p.toc.show(ui, area, p.view.scroll_offset().1, &items) {
-            if let Some(Target::Page { page, y }) = &marks[i].target {
+        let items: Vec<_> = toc_items(marks, p.view.page(), area).into_iter().filter(|t| t.depth < 3).collect();
+        if let Some(k) = p.toc.show(ui, area, p.view.scroll_offset().1, &items) {
+            if let Some(Target::Page { page, y }) = items.get(k).and_then(|t| marks[t.index].target.as_ref()) {
                 p.view.go_to(page + 1, y.unwrap_or(0.0));
             }
         }

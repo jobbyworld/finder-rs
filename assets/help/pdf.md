@@ -22,7 +22,7 @@ De gauche à droite :
 | *Rechercher dans le PDF* | cherche le texte ; *n / total* des résultats, ˄ ˅ (ou Entrée, ⇧ + Entrée) passent de l’un à l’autre |
 | **Copier la sélection** | copie le texte choisi (il apparaît quand du texte est sélectionné) |
 
-Quand le réglage *Sommaire flottant des notes* est mis, un bouton rond donne aussi les signets pendant la lecture.
+Quand le réglage *Sommaire flottant des notes* est mis, une icône en haut à gauche (un trait par signet) donne aussi les signets au survol, jusqu’au niveau 3.
 
 ## Copier une zone
 
