@@ -51,6 +51,7 @@ La [liste, l’arbre et les icônes](help:vues-de-fichiers) montrent les propri�
 - [La barre de vue](help:barre-de-vue) : les boutons *Lignes*, *Champs*, *Filtre*, *Tri* et *Couleur* au-dessus de la liste, de l’arbre et des icônes, et les puces de ce qui s’applique.
 - [Les filtres et les filtres rapides](help:filtres) : une condition *Où [champ] [opérateur] [valeur]*, son interrupteur, son épingle ; les opérateurs de chaque type et les valeurs comprises.
 - [Les notes Markdown](help:notes) : les modes, les propriétés, les liens, les inclusions, l’enregistrement.
+- [Les tâches et les mentions](help:taches) : les états des cases, les échéances et priorités, les tâches récurrentes, les blocs `[todo]` et `[mention]`, les `@mentions`.
 - [Les PDF](help:pdf) : la visionneuse, sa barre, la recherche.
 - [Les fichiers .vues](help:vues) : un fichier qui montre des fichiers de la base en tableau, calendrier, kanban ou gantt.
 - [Les conditions avancées (expressions)](help:expressions) : les filtres écrits comme des formules, dans un `.vues`.

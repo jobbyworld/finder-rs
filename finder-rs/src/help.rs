@@ -38,6 +38,7 @@ pub static PAGES: &[Page] = &[
     Page { key: "expressions", title: "Les expressions", text: include_str!("../../assets/help/expressions.md") },
     Page { key: "vues", title: "Les fichiers .vues", text: include_str!("../../assets/help/vues.md") },
     Page { key: "notes", title: "Les notes Markdown", text: include_str!("../../assets/help/notes.md") },
+    Page { key: "taches", title: "Les tâches et les mentions", text: include_str!("../../assets/help/taches.md") },
     Page { key: "pdf", title: "Les PDF", text: include_str!("../../assets/help/pdf.md") },
     Page { key: "panneau-de-droite", title: "Le panneau de droite", text: include_str!("../../assets/help/panneau-de-droite.md") },
     Page { key: "terminal", title: "Le terminal", text: include_str!("../../assets/help/terminal.md") },

@@ -52,6 +52,10 @@ Une image SVG de la note (`![[schema.svg]]`, `![](img/schema.svg)`) suit ses lie
 
 `[TOC local niveaux=1]`, placé sous un titre de chapitre, donne la liste de ses sections. Le menu `/` propose *Table des matières* et *Sommaire du chapitre*.
 
+## Les tâches et les mentions
+
+Une ligne `- [ ]` est une tâche ; sa case se coche d’un clic, et un clic droit choisit un autre état (en cours, annulée, reportée…). Les échéances, priorités et récurrences d’Obsidian, les blocs `[todo]` / `[done]` qui rassemblent les tâches de la note, les mentions `@nom` et le bloc `[mention]` sont décrits dans [Les tâches et les mentions](help:taches).
+
 ## Les inclusions
 
 `![[Autre note]]` montre l’autre note **dans** celle-ci, dans un cadre avec son titre (un clic sur le titre l’ouvre) ; `![[Autre note#Titre]]` une seule section, `![[image.png|300]]` une image (300 points de large), `![[Vue.vues]]` une [vue](help:vues), `![[doc.pdf#page=3]]` un [extrait de PDF](help:notes#un-extrait-de-pdf). Le contenu inclus se lit seulement : il se modifie dans sa propre note. Une note incluse qui manque, ou qui s’inclut elle-même, est dite dans son cadre. Un changement de la note incluse sur le disque se voit après un instant.

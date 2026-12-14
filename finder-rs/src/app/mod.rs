@@ -722,8 +722,14 @@ impl FinderApp {
         }
         let font_path = terminals::nerd_font();
         let home = home();
+        // a file given (`finder note.md`): its folder opens, then the file itself, as a click on it (`follow`)
+        let start = start.map(|p| expand(&p));
+        let start_file = start.as_ref().filter(|p| p.is_file()).map(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()));
         let folder = start
-            .map(|p| expand(&p))
+            .map(|p| match &start_file {
+                Some(f) => f.parent().map_or(p, Path::to_path_buf),
+                None => p,
+            })
             .filter(|p| is_dir_within(p, 1.5))
             .or(saved.folder.filter(|p| is_dir_within(p, 1.5)))
             .unwrap_or(home);
@@ -896,6 +902,9 @@ impl FinderApp {
             app.index_ignore = store.index_ignore();
         }
         app.apply_theme(ctx);
+        if let Some(file) = start_file {
+            app.follow(&file);
+        }
         app
     }
 
