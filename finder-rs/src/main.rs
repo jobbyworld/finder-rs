@@ -4,6 +4,8 @@
 //! The Finder in pure Rust. `finder [folder]`
 
 mod actions;
+mod activity;
+mod activity_pane;
 mod app;
 mod cards;
 mod dock;

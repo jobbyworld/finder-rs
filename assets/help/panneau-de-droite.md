@@ -57,4 +57,12 @@ Une recherche dans la **base du Finder** (ce qui a été visité ou indexé), im
 
 ### Activités
 
-Les indexations en cours (avec *Annuler*), les **dossiers surveillés** (une épingle garde un dossier surveillé même quand aucune vue ne l’affiche ; *Retirer* arrête de le surveiller) et le **journal** des évènements, avec *Vider le journal*.
+De haut en bas :
+
+- **L’indexation en cours** : sa progression, le dossier lu, et une croix pour l’annuler.
+- **Épinglés** : les dossiers (ou fichiers) surveillés même quand aucune vue ne les affiche, gardés d’un lancement à l’autre. L’épingle les désépingle (ils restent surveillés tant qu’une vue les affiche), la croix arrête aussitôt de les surveiller. Une épingle ne surveille que le premier niveau du dossier ; le bouton de l’arbre surveille aussi **tous ses sous-dossiers** (« et ses sous-dossiers » sur la ligne ; gardé d’un lancement à l’autre). Sur une grande arborescence partagée, le journal reçoit alors beaucoup plus de lignes. On épingle un dossier par l’épingle de sa ligne dans *Surveillés par les vues*, ou par l’action *Épingler la surveillance* (la sélection, sinon le dossier affiché).
+- **Lecteurs réseau** : au démarrage, puis chaque minute, chaque épingle est vérifiée sans bloquer la fenêtre. Un lecteur réseau absent garde son épingle avec un avertissement : *le suivi ne peut pas être effectué* (aussi dans une fenêtre d’avis et dans le journal) ; *Réessayer* le vérifie de suite, et le suivi reprend tout seul quand il revient.
+- **Surveillés par les vues** (replié) : les dossiers que les vues affichent ; ils ne sont plus surveillés quelques secondes après qu’aucune vue ne les montre.
+- **Le journal** : les changements vus sur le disque (*Créé*, *Modifié*, *Renommé* avec l’ancien et le nouveau nom, *Supprimé*), les indexations, les règles des propriétés et les alertes, du plus récent au plus ancien, sous le titre de leur jour. Les écritures répétées d’un même fichier en deux secondes ne font qu’une ligne (« ×3 »). Les filtres *Tout*, *Fichiers*, *Indexation*, *Alertes* et le champ de texte choisissent les lignes ; la corbeille vide le journal.
+
+Un clic sur une ligne ouvre ce qu’elle montre : un dossier dans la vue, un fichier que le Finder sait afficher (note, PDF, image, texte) directement dans sa prévisualisation, un autre fichier sélectionné dans son dossier.

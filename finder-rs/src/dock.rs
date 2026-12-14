@@ -603,7 +603,7 @@ pub(crate) fn side_content(app: &mut FinderApp, ui: &mut egui::Ui, pane: Pane) {
         Pane::Preview => app.preview(ui),
         Pane::Actions => actions_pane(app, ui),
         Pane::Appearance => {}
-        Pane::Activity => activity_pane(app, ui),
+        Pane::Activity => crate::activity_pane::pane(app, ui),
         Pane::Sql => crate::sqlpane::pane(&mut app.sql, ui),
         Pane::Tags => crate::tagsui::pane(app, ui),
         Pane::Properties => crate::metaui::pane(app, ui),
@@ -821,74 +821,6 @@ fn actions_pane(app: &mut FinderApp, ui: &mut egui::Ui) {
         (ACTIONS[index].run)(app, &ctx);
     }
     app.palette_pane = state;
-}
-
-fn activity_pane(app: &mut FinderApp, ui: &mut egui::Ui) {
-    // an indexation in progress: the share of the folders read (an estimate: the walk learns of its
-    // sub-folders as it goes), the entries recorded and the folder being read
-    let mut cancel = false;
-    if let Some((folder, progress)) = app.index_progress() {
-        use std::sync::atomic::Ordering::Relaxed;
-        let (done, known) = (progress.folders_done.load(Relaxed), progress.folders_known.load(Relaxed));
-        let fraction = progress.fraction();
-        ui.strong(format!("Indexation de {}", folder.display()));
-        ui.add(egui::ProgressBar::new(fraction).text(format!("{:.0} %", fraction * 100.0)).animate(true));
-        ui.horizontal(|ui| {
-            ui.weak(format!("{done} / {known} dossiers · {} éléments", progress.entries.load(Relaxed)));
-            if ui.small_button("Annuler").clicked() {
-                cancel = true;
-            }
-        });
-        let current = progress.current.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        ui.add(egui::Label::new(RichText::new(current).monospace().small().weak()).truncate());
-        ui.separator();
-    }
-    if cancel {
-        app.cancel_indexing();
-    }
-    let watched = app.watched_folders();
-    let mut pin: Option<(std::path::PathBuf, bool)> = None;
-    let mut remove: Option<std::path::PathBuf> = None;
-    egui::CollapsingHeader::new(format!("Dossiers surveillés ({})", watched.len())).id_salt("watched-folders").default_open(true).show(ui, |ui| {
-        for (path, pinned) in &watched {
-            ui.horizontal(|ui| {
-                let label = if *pinned { "Désépingler" } else { "Épingler" };
-                if ui.small_button(label).on_hover_text("Un dossier épinglé reste surveillé même quand aucune vue ne l'affiche").clicked() {
-                    pin = Some((path.clone(), !pinned));
-                }
-                if ui.small_button("Retirer").on_hover_text("Arrête de surveiller (une vue qui l'affiche le surveille de nouveau)").clicked() {
-                    remove = Some(path.clone());
-                }
-                if *pinned {
-                    ui.add(finder_widgets::icons::Glyph::Pin.image(ui.visuals().text_color(), 12.0));
-                }
-                let text = RichText::new(path.display().to_string()).monospace().small();
-                ui.add(egui::Label::new(text).truncate());
-            });
-        }
-        if watched.is_empty() {
-            ui.weak("Aucun dossier surveillé");
-        }
-    });
-    if let Some((path, pinned)) = pin {
-        app.set_pinned_folder(&path, pinned);
-    }
-    if let Some(path) = remove {
-        app.unwatch_folder(&path);
-    }
-    ui.separator();
-    ui.horizontal(|ui| {
-        ui.weak("Journal");
-        if ui.small_button("Vider le journal").clicked() {
-            app.activity.clear();
-        }
-    });
-    for line in app.activity.iter().rev().take(200) {
-        ui.add(egui::Label::new(RichText::new(line).monospace().small()).wrap());
-    }
-    if app.activity.is_empty() {
-        ui.weak("Aucun changement vu pour l'instant");
-    }
 }
 
 /// The tab of a new folder: in the tabs of the tab `after`, or in new tabs that replace it

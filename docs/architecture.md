@@ -7,7 +7,7 @@ finder-style     tokens of the style, themes, the debug log
    ^
 finder-widgets   columns, bar of a view, table, data grid, tabs, dates, calendar, kanban, chips, icons, menu lists
    ^
-finder-files     file views (list, icons, tree), watcher, transfers, path bar
+finder-files     file views (list, icons, tree), watcher, pins and network drives, transfers, path bar
    ^
 finder-shell     window, shell, layout rules, style sheets, native backdrops, drag and drop
 
@@ -38,6 +38,7 @@ A new module goes in the crate of its theme and must not import a crate above it
 | `dock.rs` | the dock (`egui_tiles`): the *Vue centrale* (a tab per folder), the *Tiroir du bas* (terminals, Base SQL, Aide) and the *Onglets d'outils* (Récents, Recherche, Index, Activités), layout saved; `side_content` draws the pane of a section |
 | `sidepanel.rs` | the *Panneau de droite* (Aperçu, Actions, Étiquettes, Propriétés): its panes as sections that fold (`SidePanel`: sections and width saved; the folding is `closed_sections` under `volet:<title>`) |
 | `views.rs`, `viewer.rs` | the file views fed with the folder, selection and sort; the viewer (markdown, code, image, PDF) |
+| `activity.rs`, `activity_pane.rs`, `app/activity.rs` | the Activités pane: the journal (the kinds of notify in French, bursts merged, filters), the pins (`finder_files::pins`, checked on a thread, `finder_files::netdrive`), a line opens what it shows |
 | `notes.rs`, `notelinks.rs` | the notes: properties, body edited through a guarded queue, links asked of the database (the watcher and the sheet around `finder_store::notelinks`) |
 | `tagsui.rs`, `metaui.rs`, `search.rs`, `indexsearch.rs`, `sqlpane.rs`, `vuesbody.rs` | the panes of tags, properties, search, index, SQL, and a `.vues` in the viewer (the criteria and queries are in `finder-store`) |
 | `help.rs` | the help: the pages of `assets/help/*.md` compiled in (`PAGES`), the pane *Aide* of the *Tiroir du bas* (`Pane::Help`), its links `help:<page>#<chapitre>` and the diagram of the window `assets/help/fenetre.svg` (`WINDOW_DIAGRAM`, given to egui as `bytes://help/fenetre.svg`) ([help-todo.md](help-todo.md)) |

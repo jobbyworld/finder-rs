@@ -26,6 +26,7 @@ use crate::views::{self, Views};
 mod tabs;
 mod navigation;
 mod indexing;
+mod activity;
 mod file_ops;
 mod appearance;
 mod zones;
@@ -252,6 +253,10 @@ struct Saved {
     closed_sections: Vec<String>,
     /// what the indexation of a folder leaves out
     index_ignore: finder_store::indexignore::IgnoreRules,
+    /// the paths pinned in the Activités pane (watched even when no view shows them)
+    pinned_folders: Vec<PathBuf>,
+    /// the pins of `pinned_folders` that watch their sub-folders too
+    pinned_recursive: Vec<PathBuf>,
     /// the style sheet (a name of `assets/style_sheets`, "" for none; nothing saved: `finder`)
     sheet_name: Option<String>,
     /// the headings of the notes are numbered, their sections can be folded, and the sections folded by note (the rank of
@@ -319,6 +324,8 @@ impl Default for Saved {
             open_folders: Vec::new(),
             closed_sections: Vec::new(),
             index_ignore: Default::default(),
+            pinned_folders: Vec::new(),
+            pinned_recursive: Vec::new(),
             sheet_name: None,
             heading_numbers: false,
             fold_sections: false,
@@ -460,8 +467,10 @@ pub struct FinderApp {
     dock: Option<egui_tiles::Tree<Pane>>,
     /// the panel on the right: the panes that are not folders nor terminals, in sections that fold
     pub side: crate::sidepanel::SidePanel,
-    /// what the system told about the disk, newest last
-    pub activity: std::collections::VecDeque<String>,
+    /// the journal of the Activités pane: what the system told about the disk and the messages of the app
+    pub activity: crate::activity::Journal,
+    /// the paths pinned in the Activités pane (the first window only), kept between two runs
+    pub pins: finder_files::pins::Pins,
     select_after: Vec<PathBuf>,
     pub tags: Option<TagStore>,
     /// the note shown whose front matter was last read into the base, with its size and date (read again when they move)
@@ -826,6 +835,7 @@ impl FinderApp {
             dock: Some(dock::restore(saved.dock.as_deref())),
             side: crate::sidepanel::SidePanel::restore(saved.side.as_deref()),
             activity: Default::default(),
+            pins: finder_files::pins::Pins::restore(&saved.pinned_folders, &saved.pinned_recursive),
             select_after: Vec::new(),
             tags: TagStore::open(None).ok(),
             fm_synced: None,
@@ -936,6 +946,8 @@ impl eframe::App for FinderApp {
             open_folders: self.open_folders.iter().cloned().collect(),
             closed_sections: self.closed_sections.iter().cloned().collect(),
             index_ignore: self.index_ignore.clone(),
+            pinned_folders: self.pins.paths(),
+            pinned_recursive: self.pins.recursive_paths(),
             sheet_name: Some(self.sheet.clone()),
             heading_numbers: crate::notes::heading_numbers(),
             fold_sections: crate::notes::fold_sections(),
@@ -1170,7 +1182,7 @@ impl FinderApp {
         let prof = std::env::var_os("FINDER_PROF").is_some();
         let t0 = std::time::Instant::now();
         self.poll_transfer();
-        self.poll_activity();
+        self.poll_activity(&ctx);
         let t_refresh = t0.elapsed();
         // only when it changes: a viewport command asks for another frame, so sending it every frame never lets the app sleep
         let title = self.folder().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Finder".into());

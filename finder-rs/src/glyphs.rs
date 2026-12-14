@@ -45,6 +45,9 @@ pub fn column_icon(glyph: Glyph) -> finder_widgets::columns::ColumnIcon {
 /// An icon by the name of its file in `assets/icons`
 pub fn by_name(name: &str) -> Glyph {
     match name {
+        "alert" => glyph!("alert"),
+        "info" => glyph!("info"),
+        "pin" => glyph!("pin"),
         "checkbox-mixed" => glyph!("checkbox-mixed"),
         "checkbox-off" => glyph!("checkbox-off"),
         "checkbox-on" => glyph!("checkbox-on"),

@@ -168,6 +168,14 @@ pub static ACTIONS: &[Action] = &[
     Action { label: "Afficher la recherche", icon: "search", shortcut: None, enabled: always, run: |app, _| app.pending_pane = Some(crate::dock::Pane::Search) },
     Action { label: "Afficher l'index", icon: "search", shortcut: None, enabled: always, run: |app, _| app.pending_pane = Some(crate::dock::Pane::Index) },
     Action { label: "Afficher les récents", icon: "list", shortcut: None, enabled: always, run: |app, _| app.pending_pane = Some(crate::dock::Pane::Recent) },
+    Action { label: "Épingler la surveillance", icon: "pin", shortcut: None, enabled: always, run: |app, _| {
+        // the items selected, else the folder shown: watched even when no view shows them, from one run to the next
+        let targets = if app.selected.is_empty() { vec![app.folder().to_path_buf()] } else { app.selected_paths() };
+        for path in targets {
+            app.pin_path(&path);
+        }
+        app.pending_pane = Some(crate::dock::Pane::Activity);
+    }},
     Action { label: "Afficher les activités", icon: "refresh", shortcut: None, enabled: always, run: |app, _| app.pending_pane = Some(crate::dock::Pane::Activity) },
     Action { label: "Afficher l'aide", icon: "help", shortcut: Some(KeyboardShortcut::new(Modifiers::NONE, Key::F1)), enabled: always, run: |app, _| app.show_help("", None) },
     Action { label: "Réglages…", icon: "gear", shortcut: cmd(Key::Comma), enabled: always, run: |_, ctx| crate::app::settings::request_open(ctx) },

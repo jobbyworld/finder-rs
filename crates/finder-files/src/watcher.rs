@@ -102,6 +102,13 @@ impl Changes {
     }
 
     fn keep(&mut self, kind: String, paths: Vec<PathBuf>) {
+        // the same event twice at once: a folder watched with its tree and its sub-folder shown by a view
+        if let Some(last) = self.log.back() {
+            let close = SystemTime::now().duration_since(last.time).is_ok_and(|d| d < Duration::from_millis(50));
+            if close && last.kind == kind && last.paths == paths {
+                return;
+            }
+        }
         if self.log.len() == LOG_SIZE {
             self.log.pop_front();
         }
@@ -126,10 +133,45 @@ pub struct Listing {
 
 pub struct Watched {
     pub last_used: Instant,
-    /// watched with FileWatcher.watch: kept until unwatch
+    /// pinned by the person (the Activités pane): kept until unpinned
     pub pinned: bool,
+    /// the holders of the app (an [`AppWatch`]: the file of a viewer) that need it
+    pub app_refs: u32,
+    /// kept by the app until `unwatch_path` (the folder of the links of the notes)
+    pub app_kept: bool,
+    /// its sub-folders are watched too (a pin with the option): the system watches the whole tree
+    pub recursive: bool,
     /// the system accepted the watch
     pub ok: bool,
+}
+
+impl Watched {
+    /// What keeps the path watched (the views keep it by listing it at each frame)
+    pub fn origin(&self) -> Origin {
+        if self.pinned {
+            Origin::Pinned
+        } else if self.app_refs > 0 || self.app_kept {
+            Origin::App
+        } else {
+            Origin::View
+        }
+    }
+
+    /// Forgotten by `cleanup` once unused
+    fn held(&self) -> bool {
+        self.pinned || self.app_refs > 0 || self.app_kept
+    }
+}
+
+/// Why a path is watched
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// pinned by the person
+    Pinned,
+    /// needed by the app (the file of a viewer, the folder of the notes)
+    App,
+    /// shown by a view (forgotten some seconds after no view shows it)
+    View,
 }
 
 /// The state shared by a FileWatcher and the views that use it
@@ -200,18 +242,26 @@ impl Core {
         }
     }
 
-    /// Watches the path if it is not, and marks it as used now
-    pub fn watch(&mut self, path: &Path, pinned: bool) -> PathBuf {
+    /// Watches the path if it is not, and marks it as used now (a view lists it)
+    pub fn watch(&mut self, path: &Path) -> PathBuf {
+        self.watch_with(path, |_| {})
+    }
+
+    /// Watches the path, marks it as used now and lets `hold` say what keeps it
+    fn watch_with(&mut self, path: &Path, hold: impl FnOnce(&mut Watched)) -> PathBuf {
         let canonical = self.canonical(path);
         let rewatch = self.changes().removed.remove(&canonical);
         let now = Instant::now();
         let watched = self.watched.entry(canonical.clone()).or_insert(Watched {
             last_used: now,
-            pinned,
+            pinned: false,
+            app_refs: 0,
+            app_kept: false,
+            recursive: false,
             ok: false,
         });
         watched.last_used = now;
-        watched.pinned |= pinned;
+        hold(watched);
         if rewatch || !watched.ok {
             if let Some(watcher) = &mut self.watcher {
                 if rewatch {
@@ -219,8 +269,8 @@ impl Core {
                     self.canonical.remove(path); // it may have been replaced by a link
                 }
                 // a folder that does not exist yet is tried again at the next frame
-                watched.ok = canonical.exists()
-                    && watcher.watch(&canonical, RecursiveMode::NonRecursive).is_ok();
+                let mode = if watched.recursive { RecursiveMode::Recursive } else { RecursiveMode::NonRecursive };
+                watched.ok = canonical.exists() && watcher.watch(&canonical, mode).is_ok();
             }
         }
         canonical
@@ -248,7 +298,7 @@ impl Core {
         if let Some(ctx) = ctx {
             self.set_ctx(ctx);
         }
-        let canonical = self.watch(dir, false);
+        let canonical = self.watch(dir);
         let (generation, now) = {
             let changes = self.changes();
             (changes.generation_of(&canonical), changes.generation)
@@ -282,7 +332,7 @@ impl Core {
         let old: Vec<PathBuf> = self
             .watched
             .iter()
-            .filter(|(_, w)| !w.pinned && w.last_used.elapsed() > UNUSED)
+            .filter(|(_, w)| !w.held() && w.last_used.elapsed() > UNUSED)
             .map(|(path, _)| path.clone())
             .collect();
         for path in &old {
@@ -302,15 +352,55 @@ impl Core {
         self.changes().generation_of(&canonical)
     }
 
-    /// Watches a file or a folder until `unwatch`, even when no view shows it
+    /// Watches a file or a folder for the app until `unwatch_path`, even when no view shows it
     pub fn watch_path(&mut self, path: &Path) {
-        self.watch(&expand(path), true);
+        self.watch_with(&expand(path), |w| w.app_kept = true);
     }
 
-    /// Stops watching a path given to `watch_path`
+    /// Stops watching for the app a path given to `watch_path` (a pin or a view still keep it)
     pub fn unwatch_path(&mut self, path: &Path) {
         let canonical = self.canonical(&expand(path));
-        self.unwatch(&canonical);
+        if let Some(w) = self.watched.get_mut(&canonical) {
+            w.app_kept = false;
+            w.last_used = Instant::now();
+        }
+    }
+
+    /// One more holder of the app needs the path watched (see [`AppWatch`]); returns its canonical form
+    pub fn retain_app(&mut self, path: &Path) -> PathBuf {
+        self.watch_with(&expand(path), |w| w.app_refs += 1)
+    }
+
+    /// A holder given by `retain_app` no longer needs the path: forgotten some seconds later when nothing else keeps it
+    pub fn release_app(&mut self, canonical: &Path) {
+        if let Some(w) = self.watched.get_mut(canonical) {
+            w.app_refs = w.app_refs.saturating_sub(1);
+            w.last_used = Instant::now();
+        }
+    }
+
+    /// Pins a path for the person: watched until unpinned, even when no view shows it. Call it only for a path
+    /// known to be there (a network drive that is gone would block the frame); returns its canonical form
+    pub fn pin_path(&mut self, path: &Path, recursive: bool) -> PathBuf {
+        let canonical = self.watch_with(&expand(path), |w| w.pinned = true);
+        self.set_recursive(&canonical, recursive);
+        canonical
+    }
+
+    /// Watches the sub-folders of a watched path too, or no longer: the system watch is set again in the new mode
+    pub fn set_recursive(&mut self, canonical: &Path, recursive: bool) {
+        let Some(w) = self.watched.get_mut(canonical) else { return };
+        if w.recursive == recursive {
+            return;
+        }
+        w.recursive = recursive;
+        if w.ok {
+            if let Some(watcher) = &mut self.watcher {
+                let _ = watcher.unwatch(canonical);
+                let mode = if recursive { RecursiveMode::Recursive } else { RecursiveMode::NonRecursive };
+                w.ok = watcher.watch(canonical, mode).is_ok();
+            }
+        }
     }
 
     /// True once after each change of the path (the file itself, or an item of the folder) seen by
@@ -337,18 +427,24 @@ impl Core {
         paths
     }
 
-    /// The paths watched now with their pinned state, sorted by path
-    pub fn watched_list(&self) -> Vec<(PathBuf, bool)> {
-        let mut paths: Vec<(PathBuf, bool)> = self.watched.iter().map(|(p, w)| (p.clone(), w.pinned)).collect();
-        paths.sort();
+    /// The paths watched now with what keeps them, sorted by path
+    pub fn watched_list(&self) -> Vec<(PathBuf, Origin)> {
+        let mut paths: Vec<(PathBuf, Origin)> = self.watched.iter().map(|(p, w)| (p.clone(), w.origin())).collect();
+        paths.sort_by(|a, b| a.0.cmp(&b.0));
         paths
     }
 
-    /// Pins (kept until `unwatch`) or unpins a watched path, given in the canonical form of `watched_list`
-    pub fn pin(&mut self, canonical: &Path, pinned: bool) {
-        if let Some(w) = self.watched.get_mut(canonical) {
-            w.pinned = pinned;
-            w.last_used = Instant::now();
+    /// Unpins a path, given in the canonical form of `watched_list` or of `pin_path`. `now`: it stops being watched
+    /// at once unless the app needs it (a view that shows it watches it again), else some seconds later
+    pub fn unpin(&mut self, canonical: &Path, now: bool) {
+        let Some(w) = self.watched.get_mut(canonical) else { return };
+        w.pinned = false;
+        w.last_used = Instant::now();
+        if now && !w.held() {
+            self.unwatch(canonical);
+        } else {
+            // what stays watched (a view, the app) needs its folder only
+            self.set_recursive(canonical, false);
         }
     }
 
@@ -428,6 +524,25 @@ fn read_dir(dir: &Path) -> Vec<Entry> {
         .collect()
 }
 
+/// The file of a viewer watched while the viewer lives: released when dropped. Never drop it while the core is locked.
+pub struct AppWatch {
+    core: Arc<Mutex<Core>>,
+    canonical: PathBuf,
+}
+
+impl AppWatch {
+    pub fn new(core: &Arc<Mutex<Core>>, path: &Path) -> AppWatch {
+        let canonical = lock(core).retain_app(path);
+        AppWatch { core: core.clone(), canonical }
+    }
+}
+
+impl Drop for AppWatch {
+    fn drop(&mut self) {
+        lock(&self.core).release_app(&self.canonical);
+    }
+}
+
 static DEFAULT: OnceLock<Arc<Mutex<Core>>> = OnceLock::new();
 
 /// The watcher of the views created without one
@@ -447,4 +562,104 @@ pub fn expand(path: &Path) -> PathBuf {
         }
     }
     path.to_path_buf()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("finder-watch-{name}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn origin(core: &Core, path: &Path) -> Option<Origin> {
+        core.watched_list().into_iter().find(|(p, _)| p == path).map(|(_, o)| o)
+    }
+
+    #[test]
+    fn a_pin_and_an_app_holder_are_kept_apart() {
+        let core = Arc::new(Mutex::new(Core::new()));
+        let dir = folder("apart");
+        let canonical = lock(&core).pin_path(&dir, false);
+        assert_eq!(origin(&lock(&core), &canonical), Some(Origin::Pinned));
+        let viewer = AppWatch::new(&core, &dir);
+        // unpinned while the viewer needs it: still watched, for the app
+        lock(&core).unpin(&canonical, true);
+        assert_eq!(origin(&lock(&core), &canonical), Some(Origin::App));
+        drop(viewer);
+        // released: no longer held, forgotten by the cleanup once unused
+        let mut c = lock(&core);
+        c.watched.get_mut(&canonical).unwrap().last_used = Instant::now() - UNUSED * 2;
+        c.last_cleanup = Instant::now() - Duration::from_secs(5);
+        c.cleanup();
+        assert_eq!(origin(&c, &canonical), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_holders_of_the_app_are_counted() {
+        let core = Arc::new(Mutex::new(Core::new()));
+        let dir = folder("count");
+        let (a, b) = (AppWatch::new(&core, &dir), AppWatch::new(&core, &dir));
+        let canonical = a.canonical.clone();
+        assert_eq!(lock(&core).watched[&canonical].app_refs, 2);
+        drop(a);
+        assert_eq!(origin(&lock(&core), &canonical), Some(Origin::App));
+        drop(b);
+        assert_eq!(lock(&core).watched[&canonical].app_refs, 0);
+        assert_eq!(origin(&lock(&core), &canonical), Some(Origin::View));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unpinned_now_a_path_no_one_needs_is_no_longer_watched() {
+        let core = Arc::new(Mutex::new(Core::new()));
+        let dir = folder("now");
+        let canonical = lock(&core).pin_path(&dir, false);
+        lock(&core).unpin(&canonical, true);
+        assert_eq!(origin(&lock(&core), &canonical), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// On a real share: a file created in a pinned folder is seen (`FINDER_NETWORK_PATH`, see netdrive)
+    #[test]
+    #[ignore]
+    fn a_change_on_a_real_share_is_seen() {
+        let Some(dir) = std::env::var_os("FINDER_NETWORK_PATH").map(PathBuf::from) else { return };
+        let core = Arc::new(Mutex::new(Core::new()));
+        let canonical = lock(&core).pin_path(&dir, false);
+        println!("watched: {:?} ok={}", canonical, lock(&core).watched[&canonical].ok);
+        let file = dir.join(format!("finder-test-{}.txt", std::process::id()));
+        fs::write(&file, "test").unwrap();
+        fs::remove_file(&file).unwrap();
+        let mut seen = Vec::new();
+        for _ in 0..50 {
+            seen.extend(lock(&core).take_events().into_iter().map(|e| (e.kind, e.paths)));
+            if seen.len() >= 2 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        println!("{seen:?}");
+        assert!(!seen.is_empty());
+        // in a sub-folder: seen once the option is on
+        let sub = dir.join(format!("finder-sub-{}", std::process::id()));
+        fs::create_dir_all(&sub).unwrap();
+        lock(&core).set_recursive(&canonical, true);
+        let _ = lock(&core).take_events();
+        fs::write(sub.join("a.txt"), "test").unwrap();
+        let mut deep = Vec::new();
+        for _ in 0..50 {
+            deep.extend(lock(&core).take_events().into_iter().filter(|e| e.paths.iter().any(|p| p.ends_with("a.txt"))).map(|e| e.kind));
+            if !deep.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        println!("sub-folder: {deep:?}");
+        let _ = fs::remove_dir_all(&sub);
+        assert!(!deep.is_empty());
+    }
 }

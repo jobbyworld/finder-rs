@@ -1523,6 +1523,7 @@ dependencies = [
  "egui_ltreeview",
  "finder-style",
  "finder-widgets",
+ "libc",
  "notify",
  "windows",
 ]

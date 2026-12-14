@@ -7,12 +7,12 @@ impl FinderApp {
     /// the result goes to the Activités pane
     pub fn index_folder(&mut self, folder: PathBuf) {
         if self.indexing.is_some() {
-            self.activity.push_back("Indexation déjà en cours".into());
+            self.activity.note(crate::activity::Kind::Indexing, "Indexation déjà en cours", vec![folder]);
             return;
         }
         let progress = Arc::new(finder_store::tagstore::IndexProgress::default());
         let result = Arc::new(Mutex::new(None));
-        self.activity.push_back(format!("Indexation de {}…", folder.display()));
+        self.activity.note(crate::activity::Kind::Indexing, "Indexation commencée", vec![folder.clone()]);
         let (p, r, f, rules) = (progress.clone(), result.clone(), folder.clone(), self.index_ignore.clone());
         std::thread::spawn(move || {
             let n = finder_store::tagstore::index_tree(None, &f, &rules, &p);
@@ -44,12 +44,13 @@ impl FinderApp {
         let done = *result.lock().unwrap();
         match done {
             Some(n) => {
-                let text = match n {
-                    Some(n) => format!("Indexation terminée : nombre de fichiers indexés : {n} (dans {})", folder.display()),
-                    None if cancelled => format!("Indexation de {} annulée", folder.display()),
-                    None => format!("Indexation de {} impossible", folder.display()),
+                let (kind, text) = match n {
+                    Some(n) => (crate::activity::Kind::Indexing, format!("Indexation terminée : {}", crate::model::count(n, "fichier indexé", "fichiers indexés"))),
+                    None if cancelled => (crate::activity::Kind::Indexing, "Indexation annulée".to_owned()),
+                    None => (crate::activity::Kind::Error, "Indexation impossible".to_owned()),
                 };
-                self.activity.push_back(text);
+                let folder = folder.clone();
+                self.activity.note(kind, text, vec![folder]);
                 self.indexing = None;
                 // the folders are known now: the rules read their names
                 if n.is_some() {
@@ -67,37 +68,9 @@ impl FinderApp {
             return;
         }
         let (written, unknown) = store.apply_meta_rules();
-        self.activity.push_back(format!("Règles des propriétés : {}", crate::model::count(written, "valeur écrite", "valeurs écrites")));
+        self.activity.note(crate::activity::Kind::Rules, format!("Règles des propriétés : {}", crate::model::count(written, "valeur écrite", "valeurs écrites")), vec![]);
         if !unknown.is_empty() {
-            self.activity.push_back(format!("Règles des propriétés : propriété inconnue : {}", unknown.join(", ")));
-        }
-    }
-
-    /// The folders watched now, with their pinned state
-    pub fn watched_folders(&self) -> Vec<(PathBuf, bool)> {
-        lock(&self.core).watched_list()
-    }
-
-    /// Pins a watched folder (kept even when no view shows it) or unpins it
-    pub fn set_pinned_folder(&self, path: &std::path::Path, pinned: bool) {
-        lock(&self.core).pin(path, pinned);
-    }
-
-    /// Stops watching a folder (a view that still shows it watches it again)
-    pub fn unwatch_folder(&self, path: &std::path::Path) {
-        lock(&self.core).unwatch(path);
-    }
-
-    pub(crate) fn poll_activity(&mut self) {
-        for e in lock(&self.core).take_events() {
-            if e.kind.starts_with("Access") {
-                continue;
-            }
-            let names = e.paths.iter().map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect::<Vec<_>>().join(", ");
-            self.activity.push_back(format!("{}  {}  {}", chrono::Local::now().format("%H:%M:%S"), e.kind, names));
-            if self.activity.len() > 300 {
-                self.activity.pop_front();
-            }
+            self.activity.warn(format!("Règles des propriétés : propriété inconnue : {}", unknown.join(", ")), vec![]);
         }
     }
 

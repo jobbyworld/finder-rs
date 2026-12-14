@@ -160,7 +160,7 @@ impl FinderApp {
     /// left out, the stop stays on its folder, with a line in the activities)
     pub(crate) fn arrive(&mut self) {
         if self.history.skip_missing(|p| p.exists()) {
-            self.activity.push_back("Note introuvable : dossier affiché".into());
+            self.activity.warn("Note introuvable : dossier affiché", vec![]);
         }
         self.after_navigation();
         if let Some(view) = self.history.current_view().cloned() {

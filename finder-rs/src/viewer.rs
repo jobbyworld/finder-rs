@@ -11,7 +11,7 @@ use finder_text::markdown;
 use finder_pdf::pdf_nav::{Bookmark, Target};
 #[cfg(feature = "pdf")]
 use finder_pdf::pdf_view::{self, PdfDocument, PdfView, PdfViewOptions, ThumbnailOptions};
-use finder_files::watcher::{lock, Core};
+use finder_files::watcher::{lock, AppWatch, Core};
 
 use finder_notes::note_view::OpenRequest;
 
@@ -163,6 +163,8 @@ pub struct Viewer {
     set_scroll: Option<f32>,
     /// the mode chosen in the topbar, applied at the start of the next frame of the viewer (it belongs to this note)
     pub requested: Option<NoteMode>,
+    /// the file is watched while the viewer lives (a viewer of a tab in the background included)
+    _watch: AppWatch,
 }
 
 /// What the viewer asks of the app after a frame
@@ -234,8 +236,7 @@ impl Viewer {
         } else {
             return None;
         };
-        lock(core).watch_path(path);
-        Some(Viewer { path: path.to_path_buf(), body, scroll: 0.0, set_scroll: None, requested: None })
+        Some(Viewer { path: path.to_path_buf(), body, scroll: 0.0, set_scroll: None, requested: None, _watch: AppWatch::new(core, path) })
     }
 
     /// The mode of the note shown (None when the viewer shows no markdown note): what the topbar offers to change
@@ -887,7 +888,8 @@ mod tests {
         let mut body = crate::vuesbody::VuesBody::new(&path);
         body.set_mode(NoteMode::Source);
         body.source.as_mut().unwrap().text = "views: [bad".into();
-        let mut viewer = Viewer { path: path.clone(), body: Body::Vues(Box::new(body)), scroll: 0.0, set_scroll: None, requested: None };
+        let core = finder_files::watcher::default_core();
+        let mut viewer = Viewer { path: path.clone(), body: Body::Vues(Box::new(body)), scroll: 0.0, set_scroll: None, requested: None, _watch: AppWatch::new(&core, &path) };
         let _ = take_left_messages();
         viewer.finish(); // what `on_exit` calls through `finish_notes`
         assert!(take_left_messages().iter().any(|l| l.contains("gardée")));
