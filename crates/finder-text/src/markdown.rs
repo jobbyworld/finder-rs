@@ -247,6 +247,11 @@ pub fn folds_restore(folds: std::collections::BTreeMap<String, Vec<usize>>) {
     FOLDS.with_borrow_mut(|f| *f = folds.into_iter().map(|(k, v)| (k, v.into_iter().collect())).collect());
 }
 
+/// Today as egui-md wants it (`AAAA-MM-JJ`, local time): overdue tasks, the `✅` date of a task checked.
+pub fn today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
 /// Before an editor of a text draws: what is kept for `key` is given to it, unless it has just been changed by the person
 /// (`seen` is what the editor held at the last call). `start` is the rank of its first heading in the whole text (0 unless
 /// the text is a piece that continues another).
@@ -375,6 +380,7 @@ pub fn show(ui: &mut egui::Ui, text: &str, options: &MarkdownOptions) -> Option<
         let editor = &mut viewer.editor;
         // the options are cheap to set, and the app may change them between two frames
         editor.set_max_width(max_width);
+        editor.set_today(Some(&today()));
         editor.set_align(options.align);
         editor.set_default_width(options.default_width.map(|w| w as f32));
         editor.set_max_image_width(options.max_image_width.map(|w| w as f32));
@@ -524,6 +530,9 @@ pub fn edit(ui: &mut egui::Ui, id: &str, text: &mut String, doc_path: Option<&Pa
         editor.set_floating_toc(hooks.floating_toc);
         editor.set_text_size(text_size(ui));
         editor.set_max_width(hooks.max_width.filter(|w| *w > 0.0));
+        // tasks as Obsidian's Tasks plugin: `✅ date` when checked, the next occurrence of a recurring one
+        editor.set_task_tracking(true);
+        editor.set_today(Some(&today()));
         if hooks.fold_sections {
             folds_before(editor, hooks.fold_key.as_deref(), 0, &mut entry.folds);
         }

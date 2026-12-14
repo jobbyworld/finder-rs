@@ -759,6 +759,9 @@ impl NoteEditor {
         editor.set_text_size(finder_text::markdown::text_size(ui));
         editor.set_max_width(narrow_column().then_some(640.0));
         editor.set_overflow(if scroll_overflow() { egui_md::Overflow::Scroll } else { egui_md::Overflow::Shrink });
+        // tasks as Obsidian's Tasks plugin: `✅ date` when checked, the next occurrence of a recurring one; local date
+        editor.set_task_tracking(true);
+        editor.set_today(Some(&finder_text::markdown::today()));
         let fold_key = self.path.to_string_lossy().into_owned();
         if fold_sections() {
             finder_text::markdown::folds_before(editor, Some(&fold_key), 0, &mut self.folds);

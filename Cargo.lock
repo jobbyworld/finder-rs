@@ -1077,7 +1077,7 @@ dependencies = [
 [[package]]
 name = "egui-md"
 version = "0.1.0"
-source = "git+https://github.com/jobbyworld/egui-md?rev=3a6b4e43ec1611ac9f35344dd561b107d7d5bf38#3a6b4e43ec1611ac9f35344dd561b107d7d5bf38"
+source = "git+https://github.com/jobbyworld/egui-md?rev=a06b3b0f35e6542960aa1f3c85484839935833b2#a06b3b0f35e6542960aa1f3c85484839935833b2"
 dependencies = [
  "egui",
  "egui_extras",
@@ -1645,6 +1645,7 @@ dependencies = [
 name = "finder-text"
 version = "0.7.0"
 dependencies = [
+ "chrono",
  "craft-pdf",
  "egui",
  "egui-md",
@@ -2811,7 +2812,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "md-core"
 version = "0.1.0"
-source = "git+https://github.com/jobbyworld/egui-md?rev=3a6b4e43ec1611ac9f35344dd561b107d7d5bf38#3a6b4e43ec1611ac9f35344dd561b107d7d5bf38"
+source = "git+https://github.com/jobbyworld/egui-md?rev=a06b3b0f35e6542960aa1f3c85484839935833b2#a06b3b0f35e6542960aa1f3c85484839935833b2"
 dependencies = [
  "pulldown-cmark",
 ]

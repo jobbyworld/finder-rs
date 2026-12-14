@@ -4,7 +4,10 @@
 
 Les cases à cocher des notes (`- [ ]`, `- [x]`) sont des actions. egui-md pourrait les rassembler dans un bloc
 `[todo]` / `[done]` en haut d’une note, avec une syntaxe plus riche à la Obsidian (états, échéance, priorité,
-récurrence : voir `docs/PLAN.md` d’egui-md). Pour finder-rs, trois questions.
+récurrence : voir `docs/PLAN.md` d’egui-md). **Côté egui-md, c’est fait (2026-12-14, a06b3b0)** : états, métadonnées de
+l’extension *Tasks* et champs *Dataview*, `✅ date` au cochage et récurrence (activés dans les deux éditeurs de notes),
+blocs `[todo]` / `[done]` / `[mention]`, mentions `@nom` / `@[nom : action]`, et `MarkdownEditor::tasks()` /
+`mentions()` qui donnent à finder-rs de quoi indexer. Pour finder-rs, trois questions restent.
 
 **Indexer les actions.** Une table `tasks` dans la base : fichier, ligne (ou ancre), texte, état, échéance, priorité,
 tags. Lue avec la note, comme son front matter, et mise à jour quand le fichier change.
