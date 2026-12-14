@@ -317,6 +317,7 @@ fn hooks(app: &FinderApp) -> Hooks<'_> {
     };
     let mut extras = vec![tags, opened];
     extras.extend(crate::metaui::extras(app, crate::metaui::RESERVED));
+    extras.extend(crate::metaui::pdf_extras(app));
     // the colors of the tags as dots on the icon (the list and the tree have the column of the tags)
     let badges: Option<Box<dyn Fn(&std::path::Path) -> Vec<egui::Color32> + '_>> =
         (app.view == ViewMode::Icons).then(|| Box::new(move |path: &std::path::Path| app.row_tags(path).iter().map(|(color, _, _, _)| *color).collect()) as _);

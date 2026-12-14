@@ -17,12 +17,7 @@ const SHOWN: usize = 300;
 
 /// A path as the person reads it: without the `\\?\` prefix of Windows, the home folder as `~`
 pub fn shown_path(path: &Path) -> String {
-    let text = path.to_string_lossy();
-    let text = if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
-        format!(r"\\{rest}")
-    } else {
-        text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned()
-    };
+    let text = finder_files::netdrive::plain(path).to_string_lossy().into_owned();
     match std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
         Ok(home) if !home.is_empty() && text.starts_with(&home) => text.replacen(&home, "~", 1),
         _ => text,

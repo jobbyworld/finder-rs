@@ -11,7 +11,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-#[cfg(feature = "pdf")]
 use rusqlite::OptionalExtension;
 use rusqlite::{params, Connection};
 
@@ -490,7 +489,64 @@ fn now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
+/// What the indexation read of a PDF (a row of `pdf_info`): the flags are `None` when the file could not be read
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PdfRecord {
+    pub pages: Option<i64>,
+    pub encrypted: Option<bool>,
+    pub needs_password: Option<bool>,
+    /// the rights in the order of `PDF_RIGHTS`
+    pub rights: [Option<bool>; 6],
+    pub title: Option<String>,
+    pub author: Option<String>,
+    pub subject: Option<String>,
+    pub keywords: Option<String>,
+    pub creator: Option<String>,
+    pub producer: Option<String>,
+    /// the dates the document gives, in seconds since 1970
+    pub created: Option<f64>,
+    pub modified: Option<f64>,
+    pub pdf_version: Option<String>,
+    pub error: Option<String>,
+}
+
+/// The columns of the rights of `pdf_info`, in the order of `PdfRecord::rights`
+pub const PDF_RIGHTS: [&str; 6] = ["can_print", "can_copy", "can_modify", "can_annotate", "can_fill_forms", "can_assemble"];
+
 impl TagStore {
+    /// What the indexation read of a PDF, `None` when it has not read it
+    pub fn pdf_info_of(&self, path: &Path) -> Option<PdfRecord> {
+        let sql = format!(
+            "SELECT pages, encrypted, needs_password, {}, title, author, subject, keywords, creator, producer, created, modified, pdf_version, error
+             FROM pdf_info WHERE path = ?",
+            PDF_RIGHTS.join(", ")
+        );
+        let text = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
+        self.db
+            .query_row(&sql, params![key(path)], |r| {
+                let flag = |i: usize| r.get::<_, Option<i64>>(i).map(|v| v.map(|v| v != 0));
+                Ok(PdfRecord {
+                    pages: r.get(0)?,
+                    encrypted: flag(1)?,
+                    needs_password: flag(2)?,
+                    rights: [flag(3)?, flag(4)?, flag(5)?, flag(6)?, flag(7)?, flag(8)?],
+                    title: text(r.get(9)?),
+                    author: text(r.get(10)?),
+                    subject: text(r.get(11)?),
+                    keywords: text(r.get(12)?),
+                    creator: text(r.get(13)?),
+                    producer: text(r.get(14)?),
+                    created: r.get(15)?,
+                    modified: r.get(16)?,
+                    pdf_version: text(r.get(17)?),
+                    error: text(r.get(18)?),
+                })
+            })
+            .optional()
+            .ok()
+            .flatten()
+    }
+
     pub fn open(path: Option<&Path>) -> rusqlite::Result<Self> {
         let db = match path {
             Some(p) if p.as_os_str() == ":memory:" => Connection::open_in_memory()?,
@@ -856,6 +912,25 @@ mod tests {
 
     fn store() -> TagStore {
         TagStore::open(Some(Path::new(":memory:"))).unwrap()
+    }
+
+    #[test]
+    fn the_pdf_read_by_the_indexation_is_given_back() {
+        let s = store();
+        let path = std::env::temp_dir().join("Rapport.pdf");
+        assert_eq!(s.pdf_info_of(&path), None, "a PDF not read gives nothing");
+        s.db.execute(
+            "INSERT INTO pdf_info (path, pages, encrypted, can_print, can_copy, title, author, created) VALUES (?, 12, 0, 1, 0, 'Le titre', '  ', 1700000000)",
+            params![key(&path)],
+        )
+        .unwrap();
+        let info = s.pdf_info_of(&path).unwrap();
+        assert_eq!(info.pages, Some(12));
+        assert_eq!(info.encrypted, Some(false));
+        assert_eq!(info.rights[..3], [Some(true), Some(false), None]);
+        assert_eq!(info.title.as_deref(), Some("Le titre"));
+        assert_eq!(info.author, None, "a blank text is no value");
+        assert_eq!(info.created, Some(1_700_000_000.0));
     }
 
     #[test]

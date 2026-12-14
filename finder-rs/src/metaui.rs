@@ -140,6 +140,146 @@ fn system_rows(app: &FinderApp, path: &std::path::Path, typed: Option<&(PathBuf,
     .collect()
 }
 
+/// The group of what the indexation read of a PDF, listed after *Système*
+const PDF_GROUP: &str = "PDF";
+
+/// What the indexation read of the PDF files drawn (`pdf_info`), by path. The indexation writes it on its own
+/// connection, so the cache is dropped every few seconds rather than at a change of the store
+#[derive(Default)]
+pub struct PdfCache {
+    since: Option<std::time::Instant>,
+    rows: HashMap<PathBuf, Option<Rc<finder_store::tagstore::PdfRecord>>>,
+}
+
+/// How long what was read of `pdf_info` is kept
+const PDF_CACHE_LIFE: std::time::Duration = std::time::Duration::from_secs(5);
+
+fn is_pdf(path: &std::path::Path) -> bool {
+    path.extension().is_some_and(|x| x.eq_ignore_ascii_case("pdf"))
+}
+
+/// A date of a PDF (seconds since 1970) as the lists write it
+fn pdf_date(t: Option<f64>, format: &str) -> String {
+    t.filter(|t| *t > 0.0)
+        .map(|t| finder_files::files::date(Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs_f64(t)), format))
+        .unwrap_or_default()
+}
+
+impl FinderApp {
+    /// What the indexation read of a PDF; `None` for another file or a PDF not read yet
+    pub(crate) fn pdf_record(&self, path: &std::path::Path) -> Option<Rc<finder_store::tagstore::PdfRecord>> {
+        if !is_pdf(path) {
+            return None;
+        }
+        let mut cache = self.pdf_cache.borrow_mut();
+        if cache.since.is_none_or(|t| t.elapsed() > PDF_CACHE_LIFE) {
+            cache.rows.clear();
+            cache.since = Some(std::time::Instant::now());
+        }
+        cache.rows.entry(path.to_path_buf()).or_insert_with(|| self.tags.as_ref().and_then(|s| s.pdf_info_of(path)).map(Rc::new)).clone()
+    }
+}
+
+/// The section of the PDF columns among the columns of the views
+const PDF_SECTION: &str = "PDF";
+
+/// The names of the PDF columns of the views; they are in `RESERVED`, so a property of the same name is told apart
+const PDF_COLUMNS: [&str; 10] =
+    ["Pages", "Titre PDF", "Auteur PDF", "Sujet PDF", "Mots-clés PDF", "Créé avec (PDF)", "Producteur PDF", "Version PDF", "Création PDF", "Modification PDF"];
+
+/// The columns of the views that give what the indexation read of the PDF (empty for another file)
+pub fn pdf_extras(app: &FinderApp) -> Vec<finder_files::files::Extra<'_>> {
+    use finder_store::tagstore::PdfRecord;
+    use finder_widgets::columns::DataType;
+    type Read = fn(&PdfRecord) -> Value;
+    fn t(v: &Option<String>) -> Value {
+        v.clone().map_or(Value::None, Value::Text)
+    }
+    let reads: [(Read, DataType, f32); 10] = [
+        (|r| r.pages.map_or(Value::None, |n| Value::Num(n as f64)), DataType::Number, 70.0),
+        (|r| t(&r.title), DataType::Text, 180.0),
+        (|r| t(&r.author), DataType::Text, 140.0),
+        (|r| t(&r.subject), DataType::Text, 160.0),
+        (|r| t(&r.keywords), DataType::Text, 160.0),
+        (|r| t(&r.creator), DataType::Text, 140.0),
+        (|r| t(&r.producer), DataType::Text, 140.0),
+        (|r| t(&r.pdf_version), DataType::Text, 80.0),
+        (|r| r.created.filter(|t| *t > 0.0).map_or(Value::None, Value::Num), DataType::Date, 140.0),
+        (|r| r.modified.filter(|t| *t > 0.0).map_or(Value::None, Value::Num), DataType::Date, 140.0),
+    ];
+    PDF_COLUMNS
+        .iter()
+        .zip(reads)
+        .map(|(title, (read, ty, width))| {
+            let value = move |path: &std::path::Path| app.pdf_record(path).map_or(Value::None, |r| read(&r));
+            finder_files::files::Extra {
+                title: (*title).to_owned(),
+                icon: None,
+                width,
+                cell: Box::new(move |ui, path| {
+                    let shown = match (value(path), ty) {
+                        (Value::None, _) => return,
+                        (Value::Num(n), DataType::Date) => pdf_date(Some(n), finder_files::files::HUMAN_DATES),
+                        (Value::Num(n), _) => (n as i64).to_string(),
+                        (Value::Text(s), _) => s,
+                    };
+                    ui.add(egui::Label::new(shown).truncate().selectable(false));
+                }),
+                ty,
+                value: Some(Box::new(value)),
+                sort: None,
+                options: None,
+                group: Some(PDF_SECTION.to_owned()),
+            }
+        })
+        .collect()
+}
+
+/// The rows of the group *PDF*, read only, from `pdf_info`: what the indexation read of the file (nothing for
+/// another file or a PDF not read yet); the rows without a value are left out
+fn pdf_rows(app: &FinderApp, path: &std::path::Path) -> Vec<Property> {
+    let Some(info) = app.pdf_record(path) else { return vec![] };
+    let date = |t: Option<f64>| pdf_date(t, finder_files::files::HUMAN_DATES);
+    let yes_no = |v: Option<bool>| v.map(|v| if v { "Oui" } else { "Non" }.to_owned()).unwrap_or_default();
+    // the rights: "toutes" or the list of those the document refuses
+    const RIGHTS: [&str; 6] = ["impression", "copie", "modification", "annotation", "formulaires", "assemblage"];
+    let refused: Vec<&str> = info.rights.iter().zip(RIGHTS).filter(|(v, _)| **v == Some(false)).map(|(_, name)| name).collect();
+    let rights = if info.rights.iter().all(Option::is_none) {
+        String::new()
+    } else if refused.is_empty() {
+        "Toutes".to_owned()
+    } else {
+        format!("Interdit : {}", refused.join(", "))
+    };
+    let text = |v: &Option<String>| v.clone().unwrap_or_default();
+    [
+        ("sys.pdf.pages", "Pages", info.pages.map(|n| n.to_string()).unwrap_or_default(), "Nombre de pages, lu par l'indexation"),
+        ("sys.pdf.title", "Titre", text(&info.title), "Le titre que le document se donne"),
+        ("sys.pdf.author", "Auteur", text(&info.author), ""),
+        ("sys.pdf.subject", "Sujet", text(&info.subject), ""),
+        ("sys.pdf.keywords", "Mots-clés", text(&info.keywords), ""),
+        ("sys.pdf.creator", "Créé avec", text(&info.creator), "Le logiciel qui a créé le document"),
+        ("sys.pdf.producer", "Producteur", text(&info.producer), "Le logiciel qui a écrit le PDF"),
+        ("sys.pdf.version", "Version PDF", text(&info.pdf_version), ""),
+        ("sys.pdf.created", "Créé le", date(info.created), "La date de création que le document donne"),
+        ("sys.pdf.modified", "Modifié le", date(info.modified), "La date de modification que le document donne"),
+        ("sys.pdf.encrypted", "Chiffré", yes_no(info.encrypted), ""),
+        ("sys.pdf.password", "Mot de passe", yes_no(info.needs_password.filter(|v| *v)), "Un mot de passe est demandé pour l'ouvrir"),
+        ("sys.pdf.rights", "Droits", rights, "Ce que le document permet : impression, copie, modification, annotation, formulaires, assemblage"),
+        ("sys.pdf.error", "Erreur", text(&info.error), "Le document n'a pas pu être lu"),
+    ]
+    .into_iter()
+    .filter(|(_, _, value, _)| !value.is_empty())
+    .map(|(id, label, value, description)| {
+        let mut p = Property::new(id, label, Kind::Readonly);
+        p.group = PDF_GROUP.to_owned();
+        p.value = value;
+        p.description = description.to_owned();
+        p
+    })
+    .collect()
+}
+
 /// The name of an item as the group *Système* shows it: a folder's whole name and no extension; a file's name
 /// without its extension, and the extension
 fn name_parts(path: &std::path::Path) -> (String, String) {
@@ -346,7 +486,11 @@ impl FinderApp {
 }
 
 /// The names the columns of the views already have
-pub const RESERVED: &[&str] = &["Nom", "Modifié", "Taille", "Type", "Étiquettes", "Dernière ouverture"];
+pub const RESERVED: &[&str] = &[
+    "Nom", "Modifié", "Taille", "Type", "Étiquettes", "Dernière ouverture",
+    // the PDF columns (`PDF_COLUMNS`)
+    "Pages", "Titre PDF", "Auteur PDF", "Sujet PDF", "Mots-clés PDF", "Créé avec (PDF)", "Producteur PDF", "Version PDF", "Création PDF", "Modification PDF",
+];
 
 /// The key of the column of a property in the views: its name, told apart when a column has it already
 pub fn column_key(def: &MetaDef) -> String {
@@ -785,6 +929,7 @@ pub fn pane(app: &mut FinderApp, ui: &mut egui::Ui) {
         let from_file = app.tags.as_ref().map(|s| s.meta_from_file(&path)).unwrap_or_default();
         let resolved: Vec<Rc<Resolved>> = defs.iter().map(|d| if d.ty == MetaType::Formula { Rc::new(Resolved::None) } else { app.meta_resolved(d, &path) }).collect();
         let mut rows = system_rows(app, &path, app.meta.rename.as_ref());
+        rows.extend(pdf_rows(app, &path));
         rows.extend(defs.iter().zip(&resolved).map(|(def, resolved)| property_of(app, def, resolved, values.get(&def.id).map(String::as_str), from_file.contains(&def.id), &path)));
         rows
     };

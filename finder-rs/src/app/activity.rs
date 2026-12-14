@@ -29,8 +29,11 @@ impl FinderApp {
     }
 
     /// Opens what a line of the Activités pane shows: a folder here, a file the viewer reads in the viewer (selected
-    /// in its folder), another file selected in its folder
+    /// in its folder), another file selected in its folder. A path of the watcher loses its `\\?\` prefix
     pub fn open_from_activity(&mut self, path: &Path) {
+        // the watcher gives the canonical form (`\\?\UNC\…` on Windows): the folder is opened, and indexed, under
+        // the plain form the rest of the app uses
+        let path = &finder_files::netdrive::plain(path);
         if path.is_dir() {
             self.reveal_path(path);
         } else if crate::viewer::can_view(path) {

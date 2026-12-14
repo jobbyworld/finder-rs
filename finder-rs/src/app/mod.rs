@@ -490,6 +490,8 @@ pub struct FinderApp {
     pub meta: crate::metaui::MetaUi,
     /// the properties, their values and what they resolve to for the rows shown, until the store changes
     pub meta_cache: std::cell::RefCell<crate::metaui::MetaCache>,
+    /// what the indexation read of the PDF files shown (`pdf_info`), read again every few seconds
+    pub pdf_cache: std::cell::RefCell<crate::metaui::PdfCache>,
     /// what the cells of the property columns changed, applied once the view is drawn
     pub meta_edits: std::cell::RefCell<Vec<crate::metaui::MetaEdit>>,
     /// a pane to show, asked while the dock was being drawn (a click on the icon of a column)
@@ -848,6 +850,7 @@ impl FinderApp {
             tag_state: Default::default(),
             meta: crate::metaui::MetaUi::showing(saved.properties_shown),
             meta_cache: Default::default(),
+            pdf_cache: Default::default(),
             meta_edits: Default::default(),
             pending_pane: None,
             index_ignore: saved.index_ignore.clone(),

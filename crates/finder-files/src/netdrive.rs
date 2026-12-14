@@ -27,6 +27,22 @@ pub fn is_network(path: &Path) -> bool {
     os::is_network(path)
 }
 
+/// A path without the `\\?\` prefix that `canonicalize` gives on Windows (`\\?\UNC\server\share` is
+/// `\\server\share`, `\\?\C:\x` is `C:\x`): the form the views and the database use. Unchanged elsewhere
+pub fn plain(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    let Some(rest) = text.strip_prefix(r"\\?\") else { return path.to_path_buf() };
+    if rest.len() >= 4 && rest[..4].eq_ignore_ascii_case(r"UNC\") {
+        return PathBuf::from(format!(r"\\{}", &rest[4..]));
+    }
+    // a drive letter only: a verbatim path of another kind keeps its prefix
+    let mut chars = rest.chars();
+    match (chars.next(), chars.next()) {
+        (Some(letter), Some(':')) if letter.is_ascii_alphabetic() => PathBuf::from(rest),
+        _ => path.to_path_buf(),
+    }
+}
+
 /// A path written with the `\\?\` prefix of Windows is a share when it is `\\?\UNC\…`, else a plain `\\server\share`
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 fn is_unc(path: &str) -> bool {
@@ -124,6 +140,14 @@ mod os {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_verbatim_prefix_is_left_out() {
+        assert_eq!(plain(Path::new(r"\\?\UNC\192.168.10.1\Partage\Dossier")), PathBuf::from(r"\\192.168.10.1\Partage\Dossier"));
+        assert_eq!(plain(Path::new(r"\\?\C:\Users\moi")), PathBuf::from(r"C:\Users\moi"));
+        assert_eq!(plain(Path::new(r"\\?\Volume{abc}\x")), PathBuf::from(r"\\?\Volume{abc}\x"));
+        assert_eq!(plain(Path::new("/Users/moi")), PathBuf::from("/Users/moi"));
+    }
 
     #[test]
     fn the_shares_of_windows_are_known_by_their_form() {

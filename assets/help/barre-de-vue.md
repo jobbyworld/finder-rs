@@ -41,6 +41,8 @@ Chaque chose qui s’applique est une puce, à gauche de la bande : *Groupé par
 
 ## Le menu Champs de l’en-tête
 
+Les colonnes viennent du fichier (nom, date, taille, type, étiquettes, dernière ouverture), des propriétés (une section par groupe) et, dans la section **PDF**, de ce que l’indexation a lu des PDF : *Pages*, *Titre PDF*, *Auteur PDF*, *Sujet PDF*, *Mots-clés PDF*, *Créé avec (PDF)*, *Producteur PDF*, *Version PDF*, *Création PDF* et *Modification PDF* (vides pour un autre fichier ou un PDF pas encore indexé). Elles se trient et se filtrent comme les autres.
+
 Le clic droit sur l’en-tête ouvre le même réglage des colonnes que le bouton **Champs**. En bas :
 
 - *Grouper par…* (la liste seulement : l’arbre ne groupe pas) ;

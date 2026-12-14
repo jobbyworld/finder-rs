@@ -1575,4 +1575,46 @@ mod tests {
             }
         }
     }
+
+    /// On a real base (`FINDER_VUES_DB`, the `tags.db`) and a folder of it (`FINDER_VUES_ROOT`): a `.vues` filters,
+    /// sorts and reads the `pdf.*` fields that the indexation wrote
+    #[test]
+    #[ignore = "needs FINDER_VUES_DB and FINDER_VUES_ROOT"]
+    fn a_real_base_gives_the_pdf_fields() {
+        let (Ok(db), Ok(root)) = (std::env::var("FINDER_VUES_DB"), std::env::var("FINDER_VUES_ROOT")) else { return };
+        let db = Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let root = if cfg!(windows) { root.to_lowercase() } else { root };
+        let ctx = Ctx {
+            file: Path::new("essai.vues"),
+            roots: vec![root.clone()],
+            sep: std::path::MAIN_SEPARATOR,
+            fold_paths: cfg!(windows),
+            defs: &[],
+            tags: &[],
+            now: chrono::Local::now().naive_local(),
+            force_residual: false,
+        };
+        let text = "version: 1\ntarget:\n  roots: ['.']\n  kind: files\n  filters: 'pdf.pages > 20 && !pdf.encrypted'\nviews:\n  - type: table\n    name: Gros PDF\n    order: [file.name, pdf.pages, pdf.title, pdf.author, pdf.producer, pdf.version, pdf.created, pdf.canCopy]\n    sort:\n      - property: pdf.pages\n        direction: DESC\n    limit: 5\n";
+        let vues = Vues::parse(text).unwrap();
+        let (q, f) = run(&db, &vues, &ctx);
+        assert!(f.errors.is_empty(), "{:?}\n{}", f.errors, q.sql);
+        assert!(!f.rows.is_empty(), "no PDF of more than 20 pages under {root}");
+        let ev = Evaluator::new(&vues, &ctx);
+        let mut last = f64::INFINITY;
+        for row in &f.rows {
+            let note = ev.note(row);
+            let pages = match ev.value(&note, "pdf.pages").unwrap() {
+                V::Num(n) => n,
+                other => panic!("pdf.pages of {}: {other:?}", row.path),
+            };
+            assert!(pages > 20.0 && pages <= last, "the filter and the sort on pdf.pages");
+            last = pages;
+            let shown: Vec<String> = ["pdf.title", "pdf.author", "pdf.producer", "pdf.version", "pdf.created", "pdf.canCopy"]
+                .iter()
+                .map(|id| format!("{id}={:?}", ev.value(&note, id).unwrap()))
+                .collect();
+            println!("{pages:>5} {} | {}", row.name, shown.join(" | "));
+        }
+        println!("{} PDF de plus de 20 pages (5 montrés)", f.total);
+    }
 }
