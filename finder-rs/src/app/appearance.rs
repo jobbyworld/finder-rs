@@ -390,6 +390,33 @@ impl FinderApp {
         add("notes.scroll", "Défiler si ça dépasse", "Notes", Kind::Bool, on(crate::notes::scroll_overflow()), "Un tableau ou un bloc plus large que la colonne défile sur le côté au lieu de se réduire");
         add("dock.tabs", "Barre d'onglets toujours visible", "Général", Kind::Bool, on(dock::always_show_tabs()), "Montre la barre d'onglets même pour un seul dossier ou fichier, pour le repérer et le glisser vers une division");
         add("notes.toc", "Sommaire flottant", "Notes", Kind::Bool, on(crate::notes::floating_toc()), "Une icône en haut à gauche d’une note ou d’un PDF, un trait par titre : au survol, sa table des matières jusqu’au niveau 3 (les signets d’un PDF)");
+        // the daily note and the templates: the folders typed or chosen, empty for the default one
+        {
+            let files = &self.note_files;
+            let journal = "Note journalière et modèles";
+            let shown = |dir: PathBuf| format!("Vide : {}", dir.display());
+            let daily_default = shown(NoteFiles::default().daily_dir());
+            let templates_default = shown(NoteFiles::default().templates_dir());
+            add("notes.daily_folder", "Dossier des notes journalières", journal, Kind::Text, files.daily_folder.clone(), &daily_default);
+            add("notes.daily_pick", "", journal, Kind::Action { label: "Choisir le dossier…".into() }, String::new(), "Le dossier des notes journalières, dans le sélecteur du système");
+            add("notes.daily_format", "Nom de la note journalière", journal, Kind::Text, files.daily_format.clone(), "Un format de date : YYYY-MM-DD (vide), dddd D MMMM YYYY ; un / fait des sous-dossiers (YYYY/MM/YYYY-MM-DD)");
+            let mut options = vec![PropOption { id: String::new(), label: "Aucun".into(), color: None }];
+            options.extend(self.note_templates().into_iter().map(|(name, _)| PropOption { id: name.clone(), label: name, color: None }));
+            let mut p = Property::new("notes.daily_template", "Modèle de la note journalière", Kind::Choice { options, multiple: false, open: false });
+            p.group = journal.to_owned();
+            p.selected = vec![files.daily_template.clone()];
+            p.description = "Un fichier du dossier des modèles ; sans modèle, la note commence par la date".to_owned();
+            rows.push(p);
+            let mut add = |id: &str, name: &str, kind: Kind, value: String, description: &str| {
+                let mut p = Property::new(id, name, kind);
+                p.group = journal.to_owned();
+                p.value = value;
+                p.description = description.to_owned();
+                rows.push(p);
+            };
+            add("notes.templates_folder", "Dossier des modèles", Kind::Text, files.templates_folder.clone(), &templates_default);
+            add("notes.templates_pick", "", Kind::Action { label: "Choisir le dossier…".into() }, String::new(), "Les modèles sont les fichiers .md de ce dossier : {{title}}, {{date}}, {{time}}, {{date:dddd D MMMM YYYY}} y sont remplacés");
+        }
         // the style sheets (tokens of both themes and the look of the app, see assets/style_sheets)
         let sheets = crate::sheets::names();
         if !sheets.is_empty() {
@@ -998,6 +1025,23 @@ impl FinderApp {
             "notes.scroll" => crate::notes::set_scroll_overflow(value == "1"),
             "dock.tabs" => dock::set_always_show_tabs(value == "1"),
             "notes.toc" => crate::notes::set_floating_toc(value == "1"),
+            "notes.daily_folder" => self.note_files.daily_folder = value.trim().to_owned(),
+            "notes.daily_format" => self.note_files.daily_format = value.trim().to_owned(),
+            "notes.daily_template" => self.note_files.daily_template = value.clone(),
+            "notes.templates_folder" => self.note_files.templates_folder = value.trim().to_owned(),
+            "notes.daily_pick" | "notes.templates_pick" => {
+                let daily = id == "notes.daily_pick";
+                let start = if daily { self.note_files.daily_dir() } else { self.note_files.templates_dir() };
+                let title = if daily { "Dossier des notes journalières" } else { "Dossier des modèles" };
+                let mut dialog = rfd::FileDialog::new().set_title(title);
+                if let Some(dir) = start.ancestors().find(|d| d.is_dir()) {
+                    dialog = dialog.set_directory(dir);
+                }
+                if let Some(chosen) = dialog.pick_folder() {
+                    let chosen = chosen.display().to_string();
+                    if daily { self.note_files.daily_folder = chosen } else { self.note_files.templates_folder = chosen }
+                }
+            }
             "terminal.opacity" => self.terminal_opacity = (number() / 100.0).clamp(0.0, 1.0) as f32,
             "font.ui" | "font.terminal" => {
                 let installed = installed_fonts();

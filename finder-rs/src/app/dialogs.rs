@@ -258,7 +258,12 @@ impl FinderApp {
         // for the checks of the look (FINDER_SHOT): the palette opened by itself
         if let Some(page) = std::env::var_os("FINDER_PALETTE") {
             if ctx.cumulative_frame_nr() == 20 {
-                let mut state = PaletteState { tags: page == "tags", ..Default::default() };
+                let page = match page.to_string_lossy().as_ref() {
+                    "tags" => Some(palette::SubPage::Tags),
+                    "templates" => Some(palette::SubPage::Templates),
+                    _ => None,
+                };
+                let mut state = PaletteState { sub: page.is_some(), page: page.unwrap_or_default(), ..Default::default() };
                 if let Some(q) = std::env::var_os("FINDER_TAGQUERY") {
                     state.tag_query = q.to_string_lossy().into_owned();
                 }

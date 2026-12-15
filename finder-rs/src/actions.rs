@@ -87,6 +87,9 @@ fn claude_available(_: &FinderApp) -> bool {
     openapps::claude_available()
 }
 
+/// The label of the action that makes a note: in the palette, the entry of the page of the templates
+pub const NEW_NOTE: &str = "Nouvelle note";
+
 pub static ACTIONS: &[Action] = &[
     Action { label: "Ouvrir", icon: "open", shortcut: cmd(Key::ArrowDown), enabled: has_selection, run: |app, _| {
         for path in app.selected_paths() { app.open(&path); }
@@ -123,7 +126,9 @@ pub static ACTIONS: &[Action] = &[
     Action { label: "Sommaire flottant des notes (oui/non)", icon: "document", shortcut: None, enabled: always, run: |_, _| {
         crate::notes::set_floating_toc(!crate::notes::floating_toc());
     }},
-    Action { label: "Nouvelle note", icon: "document", shortcut: None, enabled: always, run: |app, _| app.new_note() },
+    // the palette shows it as a page: an empty note or a template, and the name of the note (`palette.rs`)
+    Action { label: NEW_NOTE, icon: "document", shortcut: None, enabled: always, run: |app, _| app.new_note() },
+    Action { label: "Note journalière", icon: "calendar", shortcut: None, enabled: always, run: |app, _| app.daily_note() },
     Action { label: "Regrouper dans un dossier", icon: "group", shortcut: Some(KeyboardShortcut::new(GROUP_MODIFIERS, Key::N)), enabled: can_group, run: |app, _| app.group_selection() },
     Action { label: "Renommer", icon: "rename", shortcut: Some(KeyboardShortcut::new(Modifiers::NONE, Key::F2)), enabled: one_selected, run: |app, _| {
         if let Some(p) = app.selected_paths().first() { app.start_rename(p.clone()); }
