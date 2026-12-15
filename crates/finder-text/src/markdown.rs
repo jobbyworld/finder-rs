@@ -533,6 +533,8 @@ pub fn edit(ui: &mut egui::Ui, id: &str, text: &mut String, doc_path: Option<&Pa
         // tasks as Obsidian's Tasks plugin: `✅ date` when checked, the next occurrence of a recurring one
         editor.set_task_tracking(true);
         editor.set_today(Some(&today()));
+        // the task window of egui-md: a click on a pill (📅, 🔁…), « Modifier la tâche… » on a box, « Tâche… » in `/`
+        editor.set_task_editor(true);
         if hooks.fold_sections {
             folds_before(editor, hooks.fold_key.as_deref(), 0, &mut entry.folds);
         }
