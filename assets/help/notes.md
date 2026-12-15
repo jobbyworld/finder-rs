@@ -89,6 +89,28 @@ Rien n’est à enregistrer à la main : ce qui est tapé est écrit un instant 
 
 Un changement fait par un autre programme, sans saisie en cours, s’affiche tout seul.
 
+## La note journalière et les modèles
+
+L’action *Note journalière* ouvre la note du jour. Si elle n’existe pas, elle est créée d’abord (jamais par-dessus un fichier). Trois réglages, dans *Réglages › Notes* :
+
+- **Dossier des notes journalières** : `Documents/Journal` s’il est vide ; *Choisir le dossier…* ouvre le sélecteur du système ;
+- **Nom de la note journalière** : un format de date, `YYYY-MM-DD` s’il est vide. `dddd D MMMM YYYY` donne « lundi 14 décembre 2026 » ; un `/` fait des sous-dossiers (`YYYY/MM/YYYY-MM-DD`) ;
+- **Modèle de la note journalière** : un modèle du dossier des modèles. Sans modèle, la note commence par la date en titre.
+
+Dans la palette, *Nouvelle note ›* ouvre une page, comme les étiquettes : un champ pour le **nom** de la note (facultatif), puis *Note vide* et les **modèles**. ↑↓ choisissent, Entrée crée la note dans le dossier affiché et l’ouvre ; ← ou Échap reviennent aux actions. Sans nom, la note prend le nom du modèle (`Réunion.md`, puis `Réunion 2.md`) ; une note vide sans nom est créée comme avant, et son nom se tape dans la liste.
+
+Les modèles sont les fichiers `.md` du **dossier des modèles** (`Documents/Modèles` s’il est vide, réglé dans *Réglages › Notes*), sous-dossiers compris. Ces variables d’Obsidian y sont remplacées à la création :
+
+| Variable | Remplacée par |
+|---|---|
+| `{{title}}` | le nom de la note |
+| `{{date}}` | la date, `2026-12-14` |
+| `{{time}}` | l’heure, `09:30` |
+| `{{date:dddd D MMMM YYYY}}` | la date dans ce format : « lundi 14 décembre 2026 » |
+| `{{time:HH[h]mm}}` | l’heure dans ce format : « 09h30 » |
+
+Les formats : `YYYY` l’année, `MM` / `M` le mois en chiffres, `MMMM` / `MMM` son nom (« décembre », « déc. »), `DD` / `D` le jour, `dddd` / `ddd` le jour de la semaine (« lundi », « lun. »), `HH` `mm` `ss` l’heure ; un texte entre crochets est recopié tel quel.
+
 ## Les actions des notes
 
-Dans la [palette](help:barre-d-outils#la-palette-des-actions) : *Nouvelle note*, *Numéroter les titres des notes*, *Replier les sections des notes* (un chevron à droite de chaque titre, au survol), *Sommaire flottant des notes* (une icône en haut à gauche, un trait par titre, qui ouvre le plan au survol, jusqu’au niveau 3), *Exporter en PDF* (le PDF est écrit à côté de la note), *Ouvrir avec Typora*, *Créer un coffre Obsidian*.
+Dans la [palette](help:barre-d-outils#la-palette-des-actions) : *Nouvelle note* (une note vide ou un [modèle](help:notes#la-note-journaliere-et-les-modeles)), *Note journalière*, *Numéroter les titres des notes*, *Replier les sections des notes* (un chevron à droite de chaque titre, au survol), *Sommaire flottant des notes* (une icône en haut à gauche, un trait par titre, qui ouvre le plan au survol, jusqu’au niveau 3), *Exporter en PDF* (le PDF est écrit à côté de la note), *Ouvrir avec Typora*, *Créer un coffre Obsidian*.

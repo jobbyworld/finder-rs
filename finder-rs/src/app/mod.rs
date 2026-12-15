@@ -37,6 +37,8 @@ mod preview;
 mod dialogs;
 mod palette;
 mod docks;
+mod journal;
+pub(crate) use journal::NoteFiles;
 
 const STATE_KEY: &str = "finder-state";
 const MACOS_BACKDROP_MODES: &[(&str, &str)] = &[
@@ -274,6 +276,8 @@ struct Saved {
     /// the bar of tabs is shown for a dock that holds one folder only
     always_show_tabs: bool,
     note_folds: std::collections::BTreeMap<String, Vec<usize>>,
+    /// the folders and the formats of the daily note and of the templates
+    note_files: NoteFiles,
 }
 
 impl Default for Saved {
@@ -336,6 +340,7 @@ impl Default for Saved {
             properties_shown: Default::default(),
             always_show_tabs: false,
             note_folds: Default::default(),
+            note_files: NoteFiles::default(),
         }
     }
 }
@@ -425,6 +430,8 @@ pub struct FinderApp {
     /// the bar of the list and of the tree is shown even when nothing of it applies (`Saved::view_bar`)
     pub view_bar: bool,
     blue_folders: bool,
+    /// the daily note and the templates (*Réglages › Notes*)
+    pub(crate) note_files: NoteFiles,
     closed_sections: std::collections::BTreeSet<String>,
     pub search: String,
     /// the items shown at the last frame, in their order (what the views show: filters and sort included)
@@ -675,6 +682,7 @@ impl FinderApp {
             show_hidden: self.show_hidden,
             comfort_rows: self.comfort_rows,
             blue_folders: self.blue_folders,
+            note_files: self.note_files.clone(),
             sheet_name: Some(self.sheet.clone()),
             show_dock: false,
             terminal_opacity: self.terminal_opacity,
@@ -816,6 +824,7 @@ impl FinderApp {
             comfort_rows: saved.comfort_rows,
             view_bar: saved.view_bar,
             blue_folders: saved.blue_folders,
+            note_files: saved.note_files.clone(),
             closed_sections: saved.closed_sections.iter().cloned().collect(),
             search: String::new(),
             items: Vec::new(),
@@ -952,6 +961,7 @@ impl eframe::App for FinderApp {
             show_hidden: self.show_hidden,
             comfort_rows: self.comfort_rows,
             blue_folders: self.blue_folders,
+            note_files: self.note_files.clone(),
             watch_sheet: self.watch_sheet,
             dock: self.dock.as_ref().and_then(|d| serde_json::to_string(d).ok()),
             side: serde_json::to_string(&self.side).ok(),

@@ -24,3 +24,4 @@ pub mod vues_gantt;
 pub mod vues_bar;
 pub mod vues_table;
 pub mod vues_view;
+pub mod templates;

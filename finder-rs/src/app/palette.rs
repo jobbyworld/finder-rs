@@ -1,9 +1,20 @@
 //! The palette of the actions as a component: a search field over the enabled actions, the entry "Étiquettes"
-//! (a page that slides in with the tree of the tags, each with a box to check for the selected items).
+//! (a page that slides in with the tree of the tags, each with a box to check for the selected items) and the action
+//! "Nouvelle note" (a page that slides in with a field for the name of the note, an empty note and the templates).
 //! `FinderApp::palette_view` draws it in any ui: the popup (`palette_modal`, Ctrl/Cmd+P or a right click) and the
 //! Actions section of the panel on the right use the same code, each with its own `PaletteState`.
 
 use super::*;
+
+/// The page that slides in over the actions
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum SubPage {
+    /// the tree of the tags, with their boxes
+    #[default]
+    Tags,
+    /// a new note: an empty note or a template
+    Templates,
+}
 
 /// What the user has typed and chosen in a palette
 #[derive(Clone, Default)]
@@ -12,11 +23,15 @@ pub(crate) struct PaletteState {
     pub query: String,
     /// the highlighted action
     pub index: usize,
-    /// the page of the tags is shown (the page that slides in) and its highlighted row
-    pub tags: bool,
+    /// a page is shown over the actions (the page that slides in), which one (kept while it slides out) and its
+    /// highlighted row
+    pub sub: bool,
+    pub page: SubPage,
     pub cursor: usize,
     /// what is typed in the field of the page of the tags (a name or a path a/b/c)
     pub tag_query: String,
+    /// the name of the new note typed in the page of the templates
+    pub note_name: String,
     /// a field of the palette had the focus at the last frame (in a section, the keys are for the palette only then)
     pub focused: bool,
     /// the field of the page that is now shown takes the focus (after a change of page)
@@ -40,6 +55,8 @@ pub(crate) struct PaletteOut {
     pub chosen: Option<usize>,
     /// Escape was pressed on the main page
     pub escape: bool,
+    /// something was done in a page (a note made): the popup closes
+    pub done: bool,
 }
 
 impl FinderApp {
@@ -74,7 +91,7 @@ impl FinderApp {
         });
         if let Some(i) = out.chosen {
             (actions::ACTIONS[i].run)(self, ctx);
-        } else if !(out.escape || response.should_close()) {
+        } else if !(out.escape || out.done || response.should_close()) {
             self.palette = Some(state);
         }
     }
@@ -83,16 +100,34 @@ impl FinderApp {
     /// (or checks a tag), Right opens the tags, Space checks, Left or Backspace goes back, Escape leaves
     pub(crate) fn palette_view(&mut self, ui: &mut egui::Ui, st: &mut PaletteState, o: &PaletteOptions) -> PaletteOut {
         let ctx = ui.ctx().clone();
-        let slide = ctx.animate_bool_with_time_and_easing(o.id, st.tags, 0.22, egui::emath::easing::cubic_out);
-        let on_tags = st.tags;
+        let slide = ctx.animate_bool_with_time_and_easing(o.id, st.sub, 0.22, egui::emath::easing::cubic_out);
+        let on_sub = st.sub;
+        let on_tags = st.sub && st.page == SubPage::Tags;
+        let on_templates = st.sub && st.page == SubPage::Templates;
         let mut query = st.query.clone();
         let mut index = st.index;
         let needle = crate::search::fold(query.trim());
-        let mut rows: Vec<Option<usize>> = Vec::new(); // None: the entry of the tags
-        if crate::search::fold("Étiquettes").contains(&needle) || "tags".contains(&needle) {
-            rows.push(None);
+        /// a row of the main page: an action, or the entry of a page
+        #[derive(Clone, Copy)]
+        enum Row {
+            Action(usize),
+            Page(SubPage),
         }
-        rows.extend(actions::ACTIONS.iter().enumerate().filter(|(_, a)| (a.enabled)(self) && crate::search::fold(a.label).contains(&needle)).map(|(i, _)| i).map(Some));
+        let mut rows: Vec<Row> = Vec::new();
+        if crate::search::fold("Étiquettes").contains(&needle) || "tags".contains(&needle) {
+            rows.push(Row::Page(SubPage::Tags));
+        }
+        rows.extend(
+            actions::ACTIONS
+                .iter()
+                .enumerate()
+                .filter(|(_, a)| (a.enabled)(self) && crate::search::fold(a.label).contains(&needle))
+                .map(|(i, a)| if a.label == actions::NEW_NOTE { Row::Page(SubPage::Templates) } else { Row::Action(i) }),
+        );
+        // the rows of the page of the templates: an empty note, then the templates of the folder of the user
+        let templates: Vec<(String, PathBuf)> = if (slide > 0.0 || on_sub) && st.page == SubPage::Templates { self.note_templates() } else { Vec::new() };
+        let template_rows = 1 + templates.len();
+        let mut make_note: Option<Option<PathBuf>> = None;
         // the rows of the page of the tags: the tags (the tree, or what the field finds), and the
         // creation of what the field holds when it does not exist yet
         enum TagItem {
@@ -125,21 +160,20 @@ impl FinderApp {
             if owned.is_empty() || have == 0 { 0 } else if have == owned.len() { 2 } else { 1 }
         };
         st.cursor = st.cursor.min(items.len().saturating_sub(1));
-        let typing = !st.tag_query.is_empty();
+        let typing = if on_templates { !st.note_name.is_empty() } else { !st.tag_query.is_empty() };
         let keys = o.grab_keys || st.focused;
         let (down, up, enter, escape, left, right, space, backspace) = if keys {
             ctx.input_mut(|i| {
                 let n = Modifiers::NONE;
-                let both = on_tags;
                 (
                     i.consume_key(n, Key::ArrowDown),
                     i.consume_key(n, Key::ArrowUp),
                     i.consume_key(n, Key::Enter),
                     i.consume_key(n, Key::Escape),
-                    both && !typing && i.consume_key(n, Key::ArrowLeft),
-                    !on_tags && query.is_empty() && i.consume_key(n, Key::ArrowRight),
-                    both && !typing && i.consume_key(n, Key::Space),
-                    both && !typing && i.consume_key(n, Key::Backspace),
+                    on_sub && !typing && i.consume_key(n, Key::ArrowLeft),
+                    !on_sub && query.is_empty() && i.consume_key(n, Key::ArrowRight),
+                    on_tags && !typing && i.consume_key(n, Key::Space),
+                    on_sub && !typing && i.consume_key(n, Key::Backspace),
                 )
             })
         } else {
@@ -147,13 +181,27 @@ impl FinderApp {
         };
         let mut out = PaletteOut::default();
         let mut chosen: Option<usize> = None;
-        let mut open_tags = false;
+        let mut open_page: Option<SubPage> = None;
         let mut toggled: Option<(i64, bool)> = None;
         let mut create: Option<Vec<String>> = None;
-        if on_tags {
+        if on_templates {
+            if escape || left || backspace {
+                st.sub = false;
+                st.refocus = true;
+            }
+            if down {
+                st.cursor = (st.cursor + 1).min(template_rows - 1);
+            }
+            if up {
+                st.cursor = st.cursor.saturating_sub(1);
+            }
+            if enter {
+                make_note = Some(st.cursor.checked_sub(1).and_then(|k| templates.get(k)).map(|(_, p)| p.clone()));
+            }
+        } else if on_tags {
             if escape {
                 // Escape goes back to the actions
-                st.tags = false;
+                st.sub = false;
                 st.refocus = true;
             }
             if down {
@@ -163,7 +211,7 @@ impl FinderApp {
                 st.cursor = st.cursor.saturating_sub(1);
             }
             if left || backspace {
-                st.tags = false;
+                st.sub = false;
                 st.refocus = true;
             }
             if enter || (space && !typing) {
@@ -189,13 +237,19 @@ impl FinderApp {
             }
             if enter || right {
                 match rows.get(index) {
-                    Some(None) => open_tags = true,
-                    Some(Some(i)) if enter => chosen = Some(*i),
+                    Some(Row::Page(page)) => open_page = Some(*page),
+                    Some(Row::Action(i)) if enter => chosen = Some(*i),
                     _ => {}
                 }
             }
         }
-        let shortcuts: Vec<String> = rows.iter().map(|r| r.and_then(|i| actions::ACTIONS[i].shortcut.as_ref().map(|s| ctx.format_shortcut(s))).unwrap_or_default()).collect();
+        let shortcuts: Vec<String> = rows
+            .iter()
+            .map(|r| match r {
+                Row::Action(i) => actions::ACTIONS[*i].shortcut.as_ref().map(|s| ctx.format_shortcut(s)).unwrap_or_default(),
+                Row::Page(_) => "›".to_owned(),
+            })
+            .collect();
         let accent = self.accent_color();
         let page_size = o.size;
         let mut cursor = st.cursor;
@@ -216,7 +270,7 @@ impl FinderApp {
             // a margin above and below the field: its focus ring is not cut by the edge of the page
             page.add_space(finder_style::scale::space(1));
             let edit = page.add(egui::TextEdit::singleline(&mut query).id(o.id.with("query")).hint_text("Rechercher une action…").desired_width(f32::INFINITY));
-            if !on_tags && (o.autofocus || refocus) && !edit.has_focus() {
+            if !on_sub && (o.autofocus || refocus) && !edit.has_focus() {
                 edit.request_focus();
             }
             focused |= edit.has_focus();
@@ -230,7 +284,7 @@ impl FinderApp {
             egui::ScrollArea::vertical().id_salt(o.id.with("actions")).max_height(page_size.y - 52.0).show(&mut page, |ui| {
                 for (row, entry) in rows.iter().enumerate() {
                     let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::click());
-                    if row == index && !on_tags && highlight_main {
+                    if row == index && !on_sub && highlight_main {
                         ui.painter().rect_filled(rect, item_round, select_fill);
                         if down || up {
                             ui.scroll_to_rect(rect, None);
@@ -240,26 +294,81 @@ impl FinderApp {
                     }
                     let color = ui.visuals().text_color();
                     let (icon, label) = match entry {
-                        None => ("tag", "Étiquettes"),
-                        Some(i) => (actions::ACTIONS[*i].icon, actions::ACTIONS[*i].label),
+                        Row::Page(SubPage::Tags) => ("tag", "Étiquettes"),
+                        Row::Page(SubPage::Templates) => ("document", actions::NEW_NOTE),
+                        Row::Action(i) => (actions::ACTIONS[*i].icon, actions::ACTIONS[*i].label),
                     };
                     glyphs::image(glyphs::by_name(icon), 16.0, color).paint_at(ui, egui::Rect::from_center_size(rect.left_center() + egui::vec2(18.0, 0.0), egui::vec2(16.0, 16.0)));
                     ui.painter().text(rect.left_center() + egui::vec2(34.0, 0.0), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(finder_style::scale::text::BODY), color);
-                    let right_text = if entry.is_none() { "›" } else { shortcuts[row].as_str() };
+                    let right_text = shortcuts[row].as_str();
                     ui.painter().text(rect.right_center() - egui::vec2(8.0, 0.0), egui::Align2::RIGHT_CENTER, right_text, egui::FontId::proportional(finder_style::scale::text::S), ui.visuals().weak_text_color());
                     if r.hovered() && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
                         index = row;
                     }
                     if r.clicked() {
                         match entry {
-                            None => open_tags = true,
-                            Some(i) => chosen = Some(*i),
+                            Row::Page(page) => open_page = Some(*page),
+                            Row::Action(i) => chosen = Some(*i),
                         }
                     }
                 }
             });
         }
-        if slide > 0.0 {
+        let mut note_name = st.note_name.clone();
+        if slide > 0.0 && st.page == SubPage::Templates {
+            let mut page = ui.new_child(egui::UiBuilder::new().max_rect(area.translate(egui::vec2((1.0 - slide) * area.width(), 0.0))));
+            page.set_clip_rect(area);
+            page.horizontal(|ui| {
+                ui.set_min_width(area.width() - 8.0);
+                if glyphs::button(ui, glyphs::CHEVRON_LEFT, 14.0, false, "Retour (←)").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    go_back = true;
+                }
+                ui.label(RichText::new(actions::NEW_NOTE).strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.weak(RichText::new("↑↓  ↵ : créer  ←  Échap").small());
+                });
+            });
+            page.add_space(finder_style::scale::space(1));
+            let edit = page.add(egui::TextEdit::singleline(&mut note_name).id(o.id.with("note-name")).hint_text("Nom de la note (facultatif)").desired_width(f32::INFINITY));
+            if on_templates && (o.autofocus || refocus) && !edit.has_focus() {
+                edit.request_focus();
+            }
+            focused |= edit.has_focus();
+            page.add_space(finder_style::scale::space(1));
+            let folder = self.note_files.templates_dir();
+            egui::ScrollArea::vertical().id_salt(o.id.with("templates")).max_height(page_size.y - 92.0).show(&mut page, |ui| {
+                for n in 0..template_rows {
+                    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::click());
+                    if n == cursor {
+                        ui.painter().rect_filled(rect, item_round, select_fill);
+                        if down || up {
+                            ui.scroll_to_rect(rect, None);
+                        }
+                    } else if r.hovered() {
+                        ui.painter().rect_filled(rect, item_round, hover_fill);
+                    }
+                    let (glyph, label) = match n.checked_sub(1).and_then(|k| templates.get(k)) {
+                        None => ("document", "Note vide"),
+                        Some((name, _)) => ("note", name.as_str()),
+                    };
+                    let color = ui.visuals().text_color();
+                    glyphs::image(glyphs::by_name(glyph), 16.0, color).paint_at(ui, egui::Rect::from_center_size(egui::pos2(rect.left() + 18.0, rect.center().y), egui::vec2(16.0, 16.0)));
+                    ui.painter().text(egui::pos2(rect.left() + 34.0, rect.center().y), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(finder_style::scale::text::BODY), color);
+                    if r.hovered() && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
+                        cursor = n;
+                    }
+                    if r.clicked() {
+                        make_note = Some(n.checked_sub(1).and_then(|k| templates.get(k)).map(|(_, p)| p.clone()));
+                    }
+                }
+                if templates.is_empty() {
+                    ui.add_space(finder_style::scale::space(1));
+                    ui.weak(format!("Aucun modèle dans {}", folder.display()));
+                    ui.weak(RichText::new("Le dossier se règle dans Réglages › Notes").small());
+                }
+            });
+        }
+        if slide > 0.0 && st.page == SubPage::Tags {
             let mut page = ui.new_child(egui::UiBuilder::new().max_rect(area.translate(egui::vec2((1.0 - slide) * area.width(), 0.0))));
             page.set_clip_rect(area);
             page.horizontal(|ui| {
@@ -345,11 +454,14 @@ impl FinderApp {
         st.index = index;
         st.cursor = cursor;
         st.tag_query = tag_query;
+        st.note_name = note_name;
         st.focused = focused;
-        if open_tags {
-            st.tags = true;
+        if let Some(page) = open_page {
+            st.sub = true;
+            st.page = page;
             st.cursor = 0;
             st.tag_query.clear();
+            st.note_name.clear();
             st.refocus = true;
         }
         if let Some(parts) = create {
@@ -365,8 +477,19 @@ impl FinderApp {
             st.cursor = 0;
         }
         if go_back {
-            st.tags = false;
+            st.sub = false;
             st.refocus = true;
+        }
+        if let Some(template) = make_note {
+            // the note is made and opened: the palette closes as when an action runs
+            let name = std::mem::take(&mut st.note_name);
+            if template.is_none() && name.trim().is_empty() {
+                self.new_note();
+            } else {
+                self.new_note_from(template.as_deref(), &name);
+            }
+            st.sub = false;
+            out.done = true;
         }
         if let Some((tag, on)) = toggled {
             if let Some(store) = self.tags.as_mut() {
