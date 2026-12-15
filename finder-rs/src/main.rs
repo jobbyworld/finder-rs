@@ -56,6 +56,7 @@ fn main() -> eframe::Result {
     let start = std::env::args().enumerate().skip(1).filter(|(i, _)| Some(*i) != log_value).map(|(_, a)| a).find(|a| !a.starts_with("--")).map(std::path::PathBuf::from);
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Finder")
+        .with_app_id("Finder") // = the app name of run_native (same storage dir); Linux: matches Finder.desktop (taskbar pinning)
         .with_inner_size([1200.0, 760.0])
         .with_min_inner_size([640.0, 400.0])
         .with_transparent(true);
