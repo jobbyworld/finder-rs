@@ -379,26 +379,20 @@ fn unique_pdf(source: &Path) -> PathBuf {
 /// Writes the PDF of a markdown file next to it, in a thread (the window never waits). The watcher of the
 /// folder shows the new file.
 fn export_markdown_pdf(source: PathBuf) {
-    use finder_text::markdown_pdf::{build, Bar, Cover, Geo, Options, Theme};
+    use finder_text::markdown_pdf::{note_to_pdf, Bar, Cover, Geo, Options};
     let out = unique_pdf(&source);
     std::thread::spawn(move || {
         let run = || -> Result<(), String> {
             let text = std::fs::read_to_string(&source).map_err(|e| e.to_string())?;
-            let mm = 72.0 / 25.4;
             let options = Options {
-                theme: Theme::parse("light").unwrap(),
-                geo: Geo { w: 210.0 * mm, h: 297.0 * mm, margin: 20.0 * mm },
-                title: None,
-                author: None,
+                geo: Geo::a4(),
                 cover: Some(Cover::default()),
                 toc: Some(("Table des matières".to_string(), 3)),
-                bookmarks: true,
-                header: None,
-                footer: Some(Bar { center: "{page} / {pages}".into(), ..Default::default() }),
-                base_dir: source.parent().map(Path::to_path_buf),
+                footer: Some(Bar::page_numbers()),
+                ..Options::default()
             };
-            let (bytes, _, _) = build(&text, &options)?;
-            std::fs::write(&out, bytes).map_err(|e| e.to_string())
+            let pdf = note_to_pdf(&text, Some(&source), &options)?;
+            std::fs::write(&out, pdf.bytes).map_err(|e| e.to_string())
         };
         if let Err(error) = run() {
             eprintln!("markdown_to_pdf: {}: {error}", source.display());

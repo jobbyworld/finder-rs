@@ -1077,7 +1077,7 @@ dependencies = [
 [[package]]
 name = "egui-md"
 version = "0.1.0"
-source = "git+https://github.com/jobbyworld/egui-md?rev=a06b3b0f35e6542960aa1f3c85484839935833b2#a06b3b0f35e6542960aa1f3c85484839935833b2"
+source = "git+https://github.com/jobbyworld/egui-md?rev=c92f35c04eba28d0008d6184639ec4cc7c5529da#c92f35c04eba28d0008d6184639ec4cc7c5529da"
 dependencies = [
  "egui",
  "egui_extras",
@@ -1086,6 +1086,21 @@ dependencies = [
  "mermaid-svg",
  "resvg",
  "syntect",
+]
+
+[[package]]
+name = "egui-md-pdf"
+version = "0.1.0"
+source = "git+https://github.com/jobbyworld/egui-md?rev=c92f35c04eba28d0008d6184639ec4cc7c5529da#c92f35c04eba28d0008d6184639ec4cc7c5529da"
+dependencies = [
+ "craft-pdf",
+ "egui",
+ "egui-md",
+ "egui_extras",
+ "egui_system_font_provider",
+ "harfrust",
+ "image",
+ "ttf-parser",
 ]
 
 [[package]]
@@ -1132,31 +1147,6 @@ dependencies = [
  "webbrowser",
  "windows-sys 0.61.2",
  "winit",
-]
-
-[[package]]
-name = "egui_commonmark"
-version = "0.27.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8603a0199518ceea60b3df43bb15844395733f9be096532fb0876caf7ccbfc36"
-dependencies = [
- "egui",
- "egui_commonmark_backend",
- "egui_extras",
- "pulldown-cmark",
-]
-
-[[package]]
-name = "egui_commonmark_backend"
-version = "0.27.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ebcc8f62bfd64ffe5c922d87bd6519b735be9653972d4da07e3078b1144518c"
-dependencies = [
- "bitflags 2.13.2",
- "egui",
- "egui_extras",
- "fancy-regex",
- "pulldown-cmark",
 ]
 
 [[package]]
@@ -1646,17 +1636,12 @@ name = "finder-text"
 version = "0.7.0"
 dependencies = [
  "chrono",
- "craft-pdf",
  "egui",
  "egui-md",
- "egui_commonmark",
+ "egui-md-pdf",
  "egui_extras",
  "finder-style",
- "harfrust",
- "image",
  "mermaid-svg",
- "pulldown-cmark",
- "ttf-parser",
  "usvg",
 ]
 
@@ -2812,7 +2797,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "md-core"
 version = "0.1.0"
-source = "git+https://github.com/jobbyworld/egui-md?rev=a06b3b0f35e6542960aa1f3c85484839935833b2#a06b3b0f35e6542960aa1f3c85484839935833b2"
+source = "git+https://github.com/jobbyworld/egui-md?rev=c92f35c04eba28d0008d6184639ec4cc7c5529da#c92f35c04eba28d0008d6184639ec4cc7c5529da"
 dependencies = [
  "pulldown-cmark",
 ]
