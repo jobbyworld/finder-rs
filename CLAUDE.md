@@ -13,6 +13,7 @@ cargo build --profile dist -p finder-rs          # target/dist/finder (fat LTO, 
 cargo test --workspace                           # the tests of every crate
 cargo xtask bundle-macos                         # builds target/dist, then dist/Finder.app and dist/Finder.dmg
 cargo xtask bundle-macos --link --profile fast   # dist/Finder.app links to target/fast/finder (thin LTO; this Mac only, no dmg)
+cargo xtask install-linux [--profile fast] [--uninstall]   # Linux: ~/.local/bin, icon, Finder.desktop (taskbar pinning)
 cargo xtask shellext install | uninstall | status   # Windows 11 short context menu
 cargo xtask debug [folder] [--profile fast]      # target/dist/finder --debug (or target/fast)
 cargo xtask shots [--only a,b] [--compare DIR]    # the captures of xtask/shots.txt in target/shots (isolated homes)
