@@ -11,8 +11,8 @@ A file manager in pure Rust, built on [egui](https://github.com/emilk/egui): one
   (Vue, Édition, Source), mermaid diagrams.
 - **`.vues` files**: views of the database as a table, a calendar or a kanban, embedded in notes
   ([docs/vues-format.md](docs/vues-format.md)).
-- **PDF viewer** (search, selection, links), image and code viewers, a **terminal** (a shell, and a Python prompt) in the
-  *Tiroir du bas*.
+- **PDF viewer** (search, selection, links), image and code viewers, **terminals** in tabs of the
+  dock (*Réglages › Terminal*: a shell, a Python prompt or any program, its arguments, its folder and its place).
 - **Look**: light and dark themes, native glass and blur, style sheets (`assets/style_sheets`), a settings window
   (Cmd+,) with a search over every setting and three dispositions of the window (unified, split, disjoint).
 
@@ -28,7 +28,7 @@ Each part has one name, used in the help and in the docs (the names are French, 
 | *Barre latérale* | the column at the left: Favoris, Emplacements, Étiquettes |
 | *Vue centrale* | the folder (tree, list, icons) or the file open in its place, in tabs |
 | *Barre de vue* | the buttons *Lignes*, *Champs*, *Filtre*, *Tri*, *Couleur* above the files of the *Vue centrale* |
-| *Tiroir du bas* | the tabs below the *Vue centrale*: Shell, Python, Base SQL, Aide |
+| *Tiroir du bas* | the tabs below the *Vue centrale*: terminals, Base SQL, Aide |
 | *Onglets d'outils* | Récents, Recherche, Index, Activités, opened at the right of the *Vue centrale* |
 | *Dock* | the *Vue centrale*, the *Onglets d'outils* and the *Tiroir du bas* together: its tabs can be dragged and split |
 | *Panneau de droite* | the column at the right, on the selection: Aperçu, Actions, Étiquettes, Propriétés |
@@ -64,7 +64,7 @@ All are in `default`; a smaller build drops what it does not need.
 | `pdf` | the PDF reader and viewer, the metadata of the PDF files, markdown to PDF (about 7 MiB) |
 | `mermaid` | the ```` ```mermaid ```` diagrams of the notes (about 3 MiB) |
 | `terminal` | the Shell pane of the dock (`alacritty_terminal`) |
-| `python` | the Python prompt pane of the dock (needs `terminal`; it looks for a Python on the system when the pane opens) |
+| `python` | the *Python* terminal among the first profiles (needs `terminal`; the newest Python of the system, found when the profiles are made) |
 | `wgpu` | the GPU renderer (without it the window uses OpenGL) |
 | `http-images` | images shown from an http(s) url |
 | `heic` | the HEIC / HEIF pictures (pure Rust decoder) |

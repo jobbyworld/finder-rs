@@ -38,6 +38,16 @@ impl FinderApp {
     }
 
     pub(crate) fn make_new_tab(&mut self, target: PathBuf) {
+        let id = self.park_new_tab(target);
+        let after = self.current_tab;
+        if let Some(tree) = self.dock.as_mut() {
+            dock::add_central(tree, id, after);
+        }
+        self.show_dock = true;
+    }
+
+    /// The state of a new tab on `target` (a folder, or a file shown in the viewer of the tab), parked: its number
+    pub(crate) fn park_new_tab(&mut self, target: PathBuf) -> u64 {
         // a file opens in the viewer of the new tab, in the folder that holds it
         let (folder, file) = if target.is_file() {
             (target.parent().map(Path::to_path_buf).unwrap_or_else(|| self.folder().to_path_buf()), Some(target))
@@ -51,11 +61,7 @@ impl FinderApp {
             state.viewer = Viewer::open(&file, &self.core);
         }
         self.parked_tabs.insert(id, state);
-        let after = self.current_tab;
-        if let Some(tree) = self.dock.as_mut() {
-            dock::add_central(tree, id, after);
-        }
-        self.show_dock = true;
+        id
     }
 
     /// Puts the state of the tab `id` in the fields of the app, the state that was there is parked
@@ -75,18 +81,39 @@ impl FinderApp {
         std::mem::swap(&mut self.selected, &mut state.selected);
         std::mem::swap(&mut self.tag_filter, &mut state.tag_filter);
         std::mem::swap(&mut self.viewer, &mut state.viewer);
-        self.parked_tabs.insert(self.current_tab, state);
+        // the state of a tab closed (the last one was) is dropped, not parked
+        if self.orphan_tab.take().is_none() {
+            self.parked_tabs.insert(self.current_tab, state);
+        }
         self.current_tab = id;
     }
 
-    /// A tab is closed: its state is dropped (the one shown is replaced by another tab first)
+    /// A tab is closed: its state is dropped (the one shown is replaced by another tab first). The last one keeps its
+    /// state in the fields of the app, shown by no tab, until a new tab takes their place.
     pub fn close_tab(&mut self, id: u64) {
         if id == self.current_tab {
-            if let Some(&other) = self.parked_tabs.keys().min() {
-                self.swap_tab(other);
+            match self.parked_tabs.keys().min() {
+                Some(&other) => self.swap_tab(other),
+                None => {
+                    self.orphan_tab = Some((self.folder().to_path_buf(), self.viewer_path().map(Path::to_path_buf)));
+                    return;
+                }
             }
         }
         self.parked_tabs.remove(&id);
+    }
+
+    /// Every tab of folder is closed and the state left in the app moved (a click in the sidebar went somewhere): a tab
+    /// shows it again, with the other folders, in front
+    pub(crate) fn adopt_orphan_tab(&mut self, tree: &mut egui_tiles::Tree<Pane>) {
+        let Some((folder, file)) = &self.orphan_tab else { return };
+        if folder.as_path() == self.folder() && file.as_deref() == self.viewer_path() {
+            return;
+        }
+        self.orphan_tab = None;
+        let id = self.current_tab;
+        self.focus_tile = Some(dock::place(tree, Pane::Central(id), dock::Spot::Central));
+        self.focus_tab(id);
     }
 
     /// The tab `n` has the focus (a click on its tab or in its content)

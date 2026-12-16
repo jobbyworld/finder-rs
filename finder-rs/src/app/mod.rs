@@ -19,6 +19,7 @@ use crate::model::{self, History, SortKey, ViewState};
 use finder_store::tagstore::{How, TagStore};
 use crate::tagsui;
 use crate::terminals::{self, Terminals};
+use crate::terminal_profiles::{self, Profile, SavedTab};
 use finder_notes::note_view::OpenRequest;
 use crate::viewer::{self, Viewer};
 use crate::views::{self, Views};
@@ -37,6 +38,7 @@ mod preview;
 mod dialogs;
 mod palette;
 mod docks;
+mod terminal_ui;
 mod journal;
 pub(crate) use journal::NoteFiles;
 
@@ -273,8 +275,9 @@ struct Saved {
     properties_block: bool,
     /// the properties the pane lists: all, those of the file, those that have a value
     properties_shown: crate::metaui::Shown,
-    /// the bar of tabs is shown for a dock that holds one folder only
-    always_show_tabs: bool,
+    /// the terminals the user can open (None: the first ones, the shell and Python), and the terminal tabs open
+    terminal_profiles: Option<Vec<Profile>>,
+    terminal_tabs: Vec<SavedTab>,
     note_folds: std::collections::BTreeMap<String, Vec<usize>>,
     /// the folders and the formats of the daily note and of the templates
     note_files: NoteFiles,
@@ -338,7 +341,8 @@ impl Default for Saved {
             scroll_overflow: false,
             properties_block: false,
             properties_shown: Default::default(),
-            always_show_tabs: false,
+            terminal_profiles: None,
+            terminal_tabs: Vec::new(),
             note_folds: Default::default(),
             note_files: NoteFiles::default(),
         }
@@ -424,6 +428,17 @@ pub struct FinderApp {
     focus_view: bool,
     custom_titlebar: bool,
     terminals: Terminals,
+    /// the terminals the user can open (*Réglages › Terminal*), in the order of the menus
+    pub terminal_profiles: Vec<Profile>,
+    /// the terminal that was in front last (the actions of the terminal act on it when none is)
+    last_terminal: Option<u64>,
+    /// what is in front: the toolbar and the bottom bar show it (computed at the start of each frame)
+    pub active_view: ActiveView,
+    /// tabs asked for while the dock could not be changed (a menu, an action): put in it at the next frame
+    pub dock_requests: Vec<DockRequest>,
+    /// the last tab of folder was closed: its state is in the fields of the app, and no tab shows it. What it showed
+    /// then (the folder, the file of the viewer): a navigation away from it (the sidebar) opens a tab on it again
+    orphan_tab: Option<(PathBuf, Option<PathBuf>)>,
     pub show_hidden: bool,
     /// the rows of the views in the comfortable density (`Saved::comfort_rows`)
     pub comfort_rows: bool,
@@ -624,6 +639,24 @@ pub struct TabState {
     viewer: Option<Viewer>,
 }
 
+/// What is in front of the window, that the toolbar and the bottom bar show: the folder of the active tab, the file
+/// open in it, a terminal (the number of its tab), the help, or nothing (every tab closed)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActiveView {
+    Folder,
+    File,
+    Terminal(u64),
+    Help,
+    Empty,
+}
+
+/// A tab asked for, put in the dock at the next frame: a folder (or a file) in a new tab, at a spot (None: next to the
+/// active tab), or a terminal already opened, by the number of its tab
+pub enum DockRequest {
+    Folder(PathBuf, Option<dock::Spot>),
+    Terminal(u64, dock::Spot),
+}
+
 impl FinderApp {
     pub fn new(cc: &eframe::CreationContext<'_>, start: Option<PathBuf>, custom_titlebar: bool) -> Self {
         // the system fonts of the diagrams are loaded on a thread now, not on the first note that has one
@@ -647,7 +680,6 @@ impl FinderApp {
         crate::notes::set_narrow_column(saved.narrow_column);
         crate::notes::set_properties_block(saved.properties_block);
         crate::notes::set_scroll_overflow(saved.scroll_overflow);
-        dock::set_always_show_tabs(saved.always_show_tabs);
         finder_text::markdown::folds_restore(std::mem::take(&mut saved.note_folds));
         // FINDER_SHEET tries a sheet without choosing it in the panel
         if let Ok(name) = std::env::var("FINDER_SHEET") {
@@ -711,6 +743,7 @@ impl FinderApp {
             hidden_columns: self.views.hidden_columns(),
             view_filters: self.views.filters(),
             view_bar: self.view_bar,
+            terminal_profiles: Some(self.terminal_profiles.clone()),
             ..Saved::default()
         };
         let mut app = Self::build(ctx, saved, Some(folder), false);
@@ -741,7 +774,27 @@ impl FinderApp {
             .filter(|p| is_dir_within(p, 1.5))
             .or(saved.folder.filter(|p| is_dir_within(p, 1.5)))
             .unwrap_or(home);
-        let folder_for_terminal = folder.clone();
+        // the terminals of the layout saved are opened again (the shell and Python of the layouts saved before the
+        // profiles become tabs of the first two profiles)
+        let mut terminals = Terminals::new(font_path.as_deref());
+        let terminal_profiles = saved.terminal_profiles.clone().unwrap_or_else(terminal_profiles::defaults);
+        let dock_tree = {
+            let tabs = &saved.terminal_tabs;
+            let mut reopen = |pane: Pane| -> Option<Pane> {
+                let (profile, start, id) = match pane {
+                    Pane::Shell => (terminal_profiles::SHELL_ID, folder.clone(), None),
+                    Pane::Python => (terminal_profiles::PYTHON_ID, folder.clone(), None),
+                    Pane::Terminal(n) => {
+                        let tab = tabs.iter().find(|t| t.id == n)?;
+                        (tab.profile, Some(tab.folder.clone()).filter(|f| f.is_dir()).unwrap_or_else(|| folder.clone()), Some(n))
+                    }
+                    other => return Some(other),
+                };
+                let profile = terminal_profiles.iter().find(|p| p.id == profile)?;
+                terminals.spawn(profile, &start, id).map(Pane::Terminal)
+            };
+            dock::restore(saved.dock.as_deref(), &mut reopen)
+        };
         // the disposition is a setting of the whole process: a window opened from another has the same one
         // FINDER_DISPOSITION=unified|split|disjoint forces it (for the checks of the look)
         let disposition = std::env::var("FINDER_DISPOSITION").unwrap_or_else(|_| saved.disposition.clone());
@@ -819,7 +872,12 @@ impl FinderApp {
             corners_applied: false,
             focus_view: false,
             custom_titlebar,
-            terminals: Terminals::new(&folder_for_terminal, font_path.as_deref()),
+            terminals,
+            terminal_profiles,
+            last_terminal: None,
+            active_view: ActiveView::Folder,
+            dock_requests: Vec::new(),
+            orphan_tab: None,
             show_hidden: saved.show_hidden,
             comfort_rows: saved.comfort_rows,
             view_bar: saved.view_bar,
@@ -849,7 +907,7 @@ impl FinderApp {
             notice: None,
             note_create: None,
             indexing: None,
-            dock: Some(dock::restore(saved.dock.as_deref())),
+            dock: Some(dock_tree),
             side: crate::sidepanel::SidePanel::restore(saved.side.as_deref()),
             activity: Default::default(),
             pins: finder_files::pins::Pins::restore(&saved.pinned_folders, &saved.pinned_recursive),
@@ -978,7 +1036,8 @@ impl eframe::App for FinderApp {
             properties_block: crate::notes::properties_block(),
             properties_shown: self.meta.shown,
             scroll_overflow: crate::notes::scroll_overflow(),
-            always_show_tabs: dock::always_show_tabs(),
+            terminal_profiles: Some(self.terminal_profiles.clone()),
+            terminal_tabs: self.terminals.saved(),
             note_folds: {
                 // the most recent notes only would be better; the biggest lists of a long life are cut
                 let mut folds = finder_text::markdown::folds_snapshot();
@@ -1172,6 +1231,8 @@ impl FinderApp {
     fn body(&mut self, ui: &mut egui::Ui) {
         self.hide_new_properties();
         if let Some(mut tree) = self.dock.take() {
+            self.adopt_orphan_tab(&mut tree);
+            self.apply_dock_requests(&mut tree);
             if let Some(pane) = self.pending_pane.take() {
                 if pane.is_side() {
                     // its section is added if it was taken away, and opened
@@ -1192,6 +1253,12 @@ impl FinderApp {
             if let Some(rect) = panel_rect {
                 ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| crate::sidepanel::show(self, ui));
             }
+            // what the + of a bar asked while the dock was drawn
+            if !self.dock_requests.is_empty() {
+                self.apply_dock_requests(&mut tree);
+                ui.ctx().request_repaint();
+            }
+            self.drop_lost_terminals(&tree);
             self.dock = Some(tree);
         }
     }
@@ -1269,6 +1336,7 @@ impl FinderApp {
             self.active_tab = n;
             self.swap_tab(n);
         }
+        self.active_view = self.compute_active_view(shown.is_some());
         let before = self.show_sidebar;
         let mut sidebar_shown = before;
         {
@@ -1301,7 +1369,8 @@ impl FinderApp {
         if sidebar_shown != before {
             self.show_sidebar = sidebar_shown;
         }
-        if self.terminals_shown() {
+        // the terminals that follow the Finder go to the folder of the active tab
+        if self.orphan_tab.is_none() {
             let folder = self.folder().to_path_buf();
             self.terminals.follow(&folder);
         }

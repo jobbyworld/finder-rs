@@ -12,3 +12,4 @@ help ; docs ; FINDER_THEME=dark ; FINDER_ACTION=Afficher l'aide
 search ; docs ; FINDER_THEME=dark ; FINDER_ACTION=Afficher la recherche
 properties ; docs ; FINDER_THEME=light ; FINDER_META=manager
 activity ; docs ; FINDER_THEME=dark ; FINDER_ACTION=Épingler la surveillance
+terminal ; docs ; FINDER_THEME=dark ; FINDER_ACTION=Ouvrir un terminal

@@ -12,10 +12,23 @@ use super::FinderApp;
 /// A window of the app asked for the settings; the first window (the one that owns the state) opens it
 static OPEN_REQUEST: AtomicBool = AtomicBool::new(false);
 
+/// The page the settings window is asked to show when it opens
+static PAGE_REQUEST: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
+
 /// Asks for the settings window (from an action or a shortcut of any window)
 pub fn request_open(ctx: &egui::Context) {
     OPEN_REQUEST.store(true, Ordering::Relaxed);
     ctx.request_repaint();
+}
+
+/// Asks for the settings window at a page (an id of `GROUPS`)
+pub fn request_page(ctx: &egui::Context, page: &str) {
+    if let Some(page) = GROUPS.iter().flat_map(|(_, pages)| pages.iter()).find(|p| p.id == page) {
+        if let Ok(mut wanted) = PAGE_REQUEST.lock() {
+            *wanted = Some(page.id);
+        }
+    }
+    request_open(ctx);
 }
 
 struct Page {
@@ -76,6 +89,10 @@ impl FinderApp {
         // for the checks of the look (FINDER_APPEARANCE): the window opens by itself
         let by_env = std::env::var_os("FINDER_APPEARANCE").is_some() && ctx.cumulative_frame_nr() == 20;
         if OPEN_REQUEST.swap(false, Ordering::Relaxed) || by_env {
+            if let Some(page) = PAGE_REQUEST.lock().ok().and_then(|mut p| p.take()) {
+                self.settings.page = page;
+                self.settings.query.clear();
+            }
             if self.settings.open {
                 ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
             }
@@ -161,6 +178,11 @@ impl FinderApp {
                     ui.label(RichText::new("Le journal se règle au lancement : --debug, --log FICHIER ou FINDER_DEBUG=1.").weak());
                 }
                 "appearance" => self.appearance_page(ui),
+                "terminal" => {
+                    self.settings_rows(ui, id, "");
+                    #[cfg(feature = "terminal")]
+                    self.terminal_profiles_page(ui);
+                }
                 _ => self.settings_rows(ui, id, ""),
             }
         });

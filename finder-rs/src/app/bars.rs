@@ -15,6 +15,10 @@ impl FinderApp {
     /// folder at the left, the free space moves the window, the view, the search, the terminal and
     /// the panes at the right (each group in a segmented control)
     pub(crate) fn toolbar(&mut self, ui: &mut egui::Ui) {
+        // a terminal, the help or nothing in front: their own bar
+        if !matches!(self.active_view, ActiveView::Folder | ActiveView::File) {
+            return self.other_toolbar(ui, self.active_view);
+        }
         let outer = ui.max_rect();
         let band = egui::Rect::from_min_size(outer.min, egui::vec2(outer.width(), TOP_H));
         let row = band.width();
@@ -82,24 +86,7 @@ impl FinderApp {
                 // the theme and the settings: one button, its menu
                 self.theme_control(ui);
                 ui.add_space(8.0);
-                // the panel on the right (the tabs of the dock are in the menu of the theme)
-                let dock_cell = 0;
-                let cells = [glyphs::cell(glyphs::by_name(if self.show_dock { "dock-open" } else { "dock-closed" }), false, "Afficher / masquer le panneau de droite (⌘J, clic droit : ses sections)")];
-                let toggles = glyphs::segmented(ui, "panes", 18.0, &cells);
-                if toggles.clicked.is_some() {
-                    self.show_dock = !self.show_dock;
-                }
-                egui::Popup::context_menu(&toggles.responses[dock_cell])
-                    .style(finder_style::style::menu_style())
-                    .show(|ui| {
-                        if ui.checkbox(&mut self.show_dock, "Afficher / Masquer").clicked() {
-                            ui.close();
-                        }
-                        ui.separator();
-                        if let Some(tree) = self.dock.as_mut() {
-                            dock::menu(tree, &mut self.side, ui);
-                        }
-                    });
+                self.panes_toggle(ui);
                 ui.add_space(8.0);
                 if show_search {
                     ui.add(egui::TextEdit::singleline(&mut self.search).id(egui::Id::unique("search-field")).hint_text("Rechercher").align(egui::Align2::LEFT_CENTER).desired_width(search_width));
@@ -136,6 +123,87 @@ impl FinderApp {
                     let wanted = modes.clicked.map(|i| all[i]);
                     if let (Some(mode), Some(v)) = (wanted, self.viewer.as_mut()) {
                         v.requested = Some(mode);
+                    }
+                }
+            });
+        });
+    }
+
+    /// The panel on the right (the tabs of the dock are in the menu of the theme): a click shows or hides it, its right
+    /// click checks its sections
+    pub(crate) fn panes_toggle(&mut self, ui: &mut egui::Ui) {
+        let cells = [glyphs::cell(glyphs::by_name(if self.show_dock { "dock-open" } else { "dock-closed" }), false, "Afficher / masquer le panneau de droite (⌘J, clic droit : ses sections)")];
+        let toggles = glyphs::segmented(ui, "panes", 18.0, &cells);
+        if toggles.clicked.is_some() {
+            self.show_dock = !self.show_dock;
+        }
+        egui::Popup::context_menu(&toggles.responses[0])
+            .style(finder_style::style::menu_style())
+            .show(|ui| {
+                if ui.checkbox(&mut self.show_dock, "Afficher / Masquer").clicked() {
+                    ui.close();
+                }
+                ui.separator();
+                if let Some(tree) = self.dock.as_mut() {
+                    dock::menu(tree, &mut self.side, ui);
+                }
+            });
+    }
+
+    /// The toolbar when a terminal, the help or nothing is in front: its icon, its name and what it is about at the
+    /// left; at the right the theme, the panel and, for a terminal, its commands (follow the Finder, `cd` here, restart)
+    fn other_toolbar(&mut self, ui: &mut egui::Ui, view: ActiveView) {
+        let outer = ui.max_rect();
+        let (row, height) = (outer.width(), TOP_H);
+        ui.spacing_mut().interact_size.y = glyphs::CONTROL_H;
+        let (glyph, title, detail) = match view {
+            ActiveView::Terminal(n) => ("terminal", self.terminals.title(n), self.terminals.get(n).map(|i| i.folder.display().to_string()).unwrap_or_default()),
+            ActiveView::Help => ("help", "Aide".to_owned(), crate::help::PAGES.get(self.help.page).map(|p| p.title.to_owned()).unwrap_or_default()),
+            _ => ("panes", "Aucun onglet".to_owned(), "le + d'une barre d'onglets, ⌘⇧T ou ⌘T en ouvre un".to_owned()),
+        };
+        // the commands of a terminal at the right: follow the Finder, cd here, restart
+        let terminal = match view {
+            ActiveView::Terminal(n) if cfg!(feature = "terminal") => Some(n),
+            _ => None,
+        };
+        let right = 3.0 * 34.0 + 20.0 + if terminal.is_some() { 3.0 * 32.0 + 16.0 } else { 0.0 };
+        ui.allocate_ui_with_layout(egui::vec2(row, height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            if !self.show_sidebar {
+                self.sidebar_button(ui);
+                ui.add_space(6.0);
+            }
+            let room = (ui.available_width() - right).max(60.0);
+            ui.allocate_ui_with_layout(egui::vec2(room, height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
+                ui.add(glyphs::image(glyphs::by_name(glyph), 16.0, ui.visuals().text_color()));
+                ui.add_space(6.0);
+                ui.add(egui::Label::new(RichText::new(title).size(finder_style::scale::text::L).strong()).selectable(false));
+                if !detail.is_empty() {
+                    ui.add_space(8.0);
+                    ui.add(egui::Label::new(RichText::new(detail).weak()).truncate());
+                }
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(4.0);
+                self.theme_control(ui);
+                ui.add_space(8.0);
+                self.panes_toggle(ui);
+                #[cfg(feature = "terminal")]
+                if let Some(n) = terminal {
+                    ui.add_space(8.0);
+                    let follow = self.terminals.get(n).is_some_and(|i| i.follow);
+                    let cells = [
+                        glyphs::cell(glyphs::by_name("link"), follow, "Suivre le dossier du Finder"),
+                        glyphs::cell(glyphs::FOLDER_ENTER, false, "cd ici : aller au dossier affiché"),
+                        glyphs::cell(glyphs::by_name("refresh"), false, "Redémarrer le terminal"),
+                    ];
+                    let commands = glyphs::segmented(ui, "terminal-commands", 16.0, &cells);
+                    let folder = self.folder().to_path_buf();
+                    match commands.clicked {
+                        Some(0) => self.terminals.toggle_follow(n),
+                        Some(1) => self.terminals.cd_here(n, &folder),
+                        Some(2) => self.terminals.restart(n, None),
+                        _ => {}
                     }
                 }
             });
@@ -196,6 +264,26 @@ impl FinderApp {
     /// on a folder goes there (the viewer closes), a click on the last element types a path (Enter on a folder goes
     /// there, on a file opens it like a link does)
     pub(crate) fn path_bar(&mut self, ui: &mut egui::Ui) {
+        match self.active_view {
+            ActiveView::Folder | ActiveView::File => {}
+            // the folder of the terminal: a click on a folder sends it there (`cd`)
+            ActiveView::Terminal(n) => {
+                let Some(folder) = self.terminals.get(n).map(|i| i.folder.clone()) else { return };
+                let options = BreadcrumbOptions { max_width: ui.available_width().max(40.0), id: "finder-terminal-path".into(), ..Default::default() };
+                let out = breadcrumb(ui, &folder, &options);
+                #[cfg(feature = "terminal")]
+                if let Some(path) = out.clicked {
+                    let path = expand(Path::new(&path));
+                    if path.is_dir() {
+                        self.terminals.cd_here(n, &path);
+                    }
+                }
+                #[cfg(not(feature = "terminal"))]
+                let _ = out;
+                return;
+            }
+            ActiveView::Help | ActiveView::Empty => return,
+        }
         let here = path_bar_path(self.viewer_path(), &self.selected_paths(), self.folder(), |p| p.exists());
         if std::mem::take(&mut self.path_edit_request) {
             finder_files::path::begin_edit(ui, "finder-path", &here.to_string_lossy());
@@ -493,6 +581,24 @@ impl FinderApp {
     }
 
     pub(crate) fn status_bar(&self, ui: &mut egui::Ui) {
+        // a terminal, the help, nothing: what it is, then the copies and the transfers, which are about the whole app
+        let other = match self.active_view {
+            ActiveView::Folder | ActiveView::File => None,
+            ActiveView::Terminal(n) => Some(match self.terminals.get(n) {
+                Some(i) => {
+                    let follow = if i.follow { " — suit le dossier du Finder" } else { "" };
+                    format!("{} — {} — {}{follow}", i.name, i.command, self.terminals.status(n))
+                }
+                None => "Terminal fermé".to_owned(),
+            }),
+            ActiveView::Help => Some(format!("Aide — {}", crate::help::PAGES.get(self.help.page).map_or("", |p| p.title))),
+            ActiveView::Empty => Some("Aucun onglet ouvert".to_owned()),
+        };
+        if let Some(text) = other {
+            self.info_text(ui, text);
+            self.status_transfers(ui);
+            return;
+        }
         let folders = self.items.iter().filter(|e| e.is_dir).count();
         let files = self.items.len() - folders;
         // a file in the viewer: the bar speaks of it, not of the folder behind it
@@ -509,6 +615,11 @@ impl FinderApp {
             text += &format!(" — surveillance indisponible : {error}");
         }
         self.info_text(ui, text);
+        self.status_transfers(ui);
+    }
+
+    /// The files copied or cut, and the copies running
+    fn status_transfers(&self, ui: &mut egui::Ui) {
         if let Some((paths, cut)) = &self.clipboard {
             self.info_text(ui, if *cut { model::count(paths.len(), "coupé", "coupés") } else { model::count(paths.len(), "copié", "copiés") });
         }

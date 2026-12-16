@@ -19,12 +19,14 @@ La bande en haut de la fenêtre (voir [les parties de la fenêtre](help:fenetre)
 - **Arbre, Liste, Icônes** (⌘1, ⌘2, ⌘3) : la façon de montrer le dossier. Voir [les vues de fichiers](help:vues-de-fichiers). Ces boutons sont masqués quand un fichier est ouvert : ses modes prennent leur place.
 - **Rechercher** : ne garde dans la vue que les éléments dont le nom contient le texte ; Échap l’efface. Les recherches plus fines sont dans [le panneau de droite](help:panneau-de-droite#recherche).
 - **Volets** (⌘J) : montre ou masque le [panneau de droite](help:panneau-de-droite), et lui seul. Son **clic droit** coche les sections du panneau (Aperçu, Actions, Étiquettes, Propriétés) et propose *Réinitialiser la disposition*.
-- **Thème** (le soleil, la lune) : son menu choisit le thème, montre ou masque chaque **onglet du dock** (un œil ouvert pour un onglet affiché, fermé pour un onglet retiré : Shell, Python, Base SQL, Activités, Récents, Index, Recherche, Aide ; le menu reste ouvert pour en changer plusieurs), et ouvre les *Réglages…* (⌘,) et l’*Aide* (F1). Il n’y a pas de bouton du terminal : son onglet se montre par son œil, ou par ⌘T.
+- **Thème** (le soleil, la lune) : son menu choisit le thème, montre ou masque chaque **onglet du dock** (un œil ouvert pour un onglet affiché, fermé pour un onglet retiré : Base SQL, Activités, Récents, Index, Recherche, Aide ; le menu reste ouvert pour en changer plusieurs), et ouvre les *Réglages…* (⌘,) et l’*Aide* (F1). Les terminaux n’y sont pas : ils s’ouvrent par l’action *Ouvrir un terminal* (⌘T) ou le + d’une barre d’onglets.
+
+La barre suit l’onglet qui a le focus. Quand c’est un **terminal**, elle montre son nom et son dossier, et à droite trois boutons : suivre le dossier du Finder, *cd ici*, redémarrer (voir [le terminal](help:terminal#le-terminal-au-premier-plan)). Quand c’est l’**aide**, la page lue. Quand tous les onglets sont fermés, *Aucun onglet*.
 
 Quand la fenêtre est étroite, le champ de recherche puis les boutons de vue se retirent pour laisser la place au nom.
 
 ## La palette des actions
 
-⌘P, la barre d’espace (quand rien n’est en cours de saisie) ou le **clic droit** sur un fichier ouvrent la palette : un champ qui cherche parmi les actions possibles maintenant (ouvrir, renommer, copier, créer une note, indexer…), avec leurs raccourcis. ↑ ↓ choisissent, Entrée lance, Échap ferme. L’entrée *Étiquettes* (ou → quand le champ est vide) fait glisser la page des étiquettes : une case par étiquette pour la sélection, Espace coche, ← revient. Le clic droit n’a pas d’autre menu : la palette en tient lieu.
+⌘P, la barre d’espace (quand rien n’est en cours de saisie) ou le **clic droit** sur un fichier ouvrent la palette : un champ qui cherche parmi les actions possibles maintenant (ouvrir, renommer, copier, créer une note, indexer…), avec leurs raccourcis. ↑ ↓ choisissent, Entrée lance, Échap ferme. L’entrée *Étiquettes* (ou → quand le champ est vide) fait glisser la page des étiquettes : une case par étiquette pour la sélection, Espace coche, ← revient. *Nouvelle note* et *Ouvrir un terminal* font glisser leur page de la même façon (les modèles, les [terminaux](help:terminal#ouvrir-un-terminal)). Le clic droit n’a pas d’autre menu : la palette en tient lieu.
 
 La même palette est la section *Actions* du [panneau de droite](help:panneau-de-droite).

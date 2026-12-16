@@ -388,7 +388,6 @@ impl FinderApp {
         add("notes.block", "Bloc Propriétés dans la note", "Notes", Kind::Bool, on(crate::notes::properties_block()), "Les propriétés en tête de la note, en plus du volet Propriétés (elles y sont toujours quand les volets sont masqués)");
         add("notes.narrow", "Colonne 640 px", "Notes", Kind::Bool, on(crate::notes::narrow_column()), "Le texte des notes est dans une colonne de 640 points, centrée");
         add("notes.scroll", "Défiler si ça dépasse", "Notes", Kind::Bool, on(crate::notes::scroll_overflow()), "Un tableau ou un bloc plus large que la colonne défile sur le côté au lieu de se réduire");
-        add("dock.tabs", "Barre d'onglets toujours visible", "Général", Kind::Bool, on(dock::always_show_tabs()), "Montre la barre d'onglets même pour un seul dossier ou fichier, pour le repérer et le glisser vers une division");
         add("notes.toc", "Sommaire flottant", "Notes", Kind::Bool, on(crate::notes::floating_toc()), "Une icône en haut à gauche d’une note ou d’un PDF, un trait par titre : au survol, sa table des matières jusqu’au niveau 3 (les signets d’un PDF)");
         // the daily note and the templates: the folders typed or chosen, empty for the default one
         {
@@ -1023,7 +1022,6 @@ impl FinderApp {
             "notes.narrow" => crate::notes::set_narrow_column(value == "1"),
             "notes.block" => crate::notes::set_properties_block(value == "1"),
             "notes.scroll" => crate::notes::set_scroll_overflow(value == "1"),
-            "dock.tabs" => dock::set_always_show_tabs(value == "1"),
             "notes.toc" => crate::notes::set_floating_toc(value == "1"),
             "notes.daily_folder" => self.note_files.daily_folder = value.trim().to_owned(),
             "notes.daily_format" => self.note_files.daily_format = value.trim().to_owned(),
@@ -1239,7 +1237,7 @@ impl FinderApp {
 /// The page of the settings window that holds a row of `appearance_rows`
 fn settings_page_of(id: &str) -> &'static str {
     match id {
-        "blue" | "dock.tabs" => "general",
+        "blue" => "general",
         "sheet" | "sheet.watch" => "sheet",
         _ if id.starts_with("save.") => "sheet",
         _ if id.starts_with("font.") => "fonts",
