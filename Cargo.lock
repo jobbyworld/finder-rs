@@ -1077,7 +1077,7 @@ dependencies = [
 [[package]]
 name = "egui-md"
 version = "0.1.0"
-source = "git+https://github.com/jobbyworld/egui-md?rev=0799956cfdd9d2461f01341d1854a2952afc0c88#0799956cfdd9d2461f01341d1854a2952afc0c88"
+source = "git+https://github.com/jobbyworld/egui-md?rev=2d3d47ad41a07f9d19538747c45745420ffddc6b#2d3d47ad41a07f9d19538747c45745420ffddc6b"
 dependencies = [
  "egui",
  "egui_extras",
@@ -1091,7 +1091,7 @@ dependencies = [
 [[package]]
 name = "egui-md-pdf"
 version = "0.1.0"
-source = "git+https://github.com/jobbyworld/egui-md?rev=0799956cfdd9d2461f01341d1854a2952afc0c88#0799956cfdd9d2461f01341d1854a2952afc0c88"
+source = "git+https://github.com/jobbyworld/egui-md?rev=2d3d47ad41a07f9d19538747c45745420ffddc6b#2d3d47ad41a07f9d19538747c45745420ffddc6b"
 dependencies = [
  "craft-pdf",
  "egui",
@@ -2797,7 +2797,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "md-core"
 version = "0.1.0"
-source = "git+https://github.com/jobbyworld/egui-md?rev=0799956cfdd9d2461f01341d1854a2952afc0c88#0799956cfdd9d2461f01341d1854a2952afc0c88"
+source = "git+https://github.com/jobbyworld/egui-md?rev=2d3d47ad41a07f9d19538747c45745420ffddc6b#2d3d47ad41a07f9d19538747c45745420ffddc6b"
 dependencies = [
  "pulldown-cmark",
 ]
