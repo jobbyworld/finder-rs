@@ -1077,13 +1077,14 @@ dependencies = [
 [[package]]
 name = "egui-md"
 version = "0.1.0"
-source = "git+https://github.com/jobbyworld/egui-md?rev=0799956cfdd9d2461f01341d1854a2952afc0c88#0799956cfdd9d2461f01341d1854a2952afc0c88"
+source = "git+https://github.com/jobbyworld/egui-md?rev=a1b53ab060fc8960de5f9f890642e458710eaf54#a1b53ab060fc8960de5f9f890642e458710eaf54"
 dependencies = [
  "egui",
  "egui_extras",
  "emojis",
  "md-core",
  "mermaid-svg",
+ "png",
  "resvg",
  "syntect",
 ]
@@ -1091,7 +1092,7 @@ dependencies = [
 [[package]]
 name = "egui-md-pdf"
 version = "0.1.0"
-source = "git+https://github.com/jobbyworld/egui-md?rev=0799956cfdd9d2461f01341d1854a2952afc0c88#0799956cfdd9d2461f01341d1854a2952afc0c88"
+source = "git+https://github.com/jobbyworld/egui-md?rev=a1b53ab060fc8960de5f9f890642e458710eaf54#a1b53ab060fc8960de5f9f890642e458710eaf54"
 dependencies = [
  "craft-pdf",
  "egui",
@@ -1587,12 +1588,15 @@ dependencies = [
  "finder-style",
  "finder-widgets",
  "image",
+ "libc",
  "log",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "raw-window-handle",
  "serde_json",
+ "wayland-backend",
+ "wayland-client",
  "window-vibrancy",
  "windows",
  "windows-core",
@@ -2797,7 +2801,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "md-core"
 version = "0.1.0"
-source = "git+https://github.com/jobbyworld/egui-md?rev=0799956cfdd9d2461f01341d1854a2952afc0c88#0799956cfdd9d2461f01341d1854a2952afc0c88"
+source = "git+https://github.com/jobbyworld/egui-md?rev=a1b53ab060fc8960de5f9f890642e458710eaf54#a1b53ab060fc8960de5f9f890642e458710eaf54"
 dependencies = [
  "pulldown-cmark",
 ]
