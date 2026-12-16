@@ -320,6 +320,10 @@ impl FinderApp {
             let m = ctx.input(|i| i.modifiers);
             (m.shift, m.ctrl, m.alt, m.command)
         });
+        // over the note edited: the note takes them (`notes::attach`), as links and pictures
+        if crate::notes::files_over_note(ctx) {
+            return;
+        }
         // over the favorites of the sidebar: the folders are added there
         if self.favorites_drop(ctx, &hovered, &dropped) {
             return;

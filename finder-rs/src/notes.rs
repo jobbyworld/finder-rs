@@ -764,6 +764,8 @@ impl NoteEditor {
         editor.set_today(Some(&finder_text::markdown::today()));
         // the task window of egui-md: a click on a pill (📅, 🔁…), « Modifier la tâche… » on a box, « Tâche… » in `/`
         editor.set_task_editor(true);
+        // the menu of the right click: undo, cut, copy, paste, plain text, formatting, link, block (egui-md)
+        editor.set_context_menu(true);
         let fold_key = self.path.to_string_lossy().into_owned();
         if fold_sections() {
             finder_text::markdown::folds_before(editor, Some(&fold_key), 0, &mut self.folds);
@@ -772,6 +774,7 @@ impl NoteEditor {
             editor.set_scroll_offset(y);
         }
         let out = editor.show(ui);
+        let (inserted, said) = attach(ui.ctx(), editor, &self.path, &out);
         self.scroll = editor.scroll_offset();
         seek_heading(ui, editor, &mut self.pending_heading);
         if fold_sections() {
@@ -794,10 +797,13 @@ impl NoteEditor {
                 finder_style::links::open_link(ui.ctx(), &url);
             }
         }
-        if out.changed {
+        if out.changed || inserted {
             let typed = norm(&editor.to_markdown());
             self.md_text = typed.clone();
             self.edit_text = typed;
+        }
+        if let Some(text) = said {
+            self.say(text);
         }
         if self.edit_text != self.last {
             self.last = self.edit_text.clone();
@@ -1120,4 +1126,72 @@ mod tests {
         e.settle_conflict("---\na: 1\n---\nautre\n");
         assert!(!e.conflict && e.body.is_some());
     }
+}
+
+thread_local! {
+    /// The rectangle of the note edited at a frame (its number): files dropped there go into the note
+    static EDITOR_RECT: std::cell::Cell<Option<(u64, egui::Rect)>> = const { std::cell::Cell::new(None) };
+}
+
+/// The pointer of the system during a drag of files (the window gets no pointer event then), else egui's
+fn drag_pointer(ctx: &egui::Context) -> Option<egui::Pos2> {
+    finder_shell::native_dnd::native_pointer().or_else(|| ctx.pointer_latest_pos())
+}
+
+/// Files are dragged over the note edited at this frame: the drop goes into the note, not into the folder (`drops`)
+pub fn files_over_note(ctx: &egui::Context) -> bool {
+    let frame = ctx.cumulative_frame_nr();
+    EDITOR_RECT.get().filter(|(n, _)| *n == frame).is_some_and(|(_, rect)| drag_pointer(ctx).is_some_and(|p| rect.contains(p)))
+}
+
+/// What is pasted (⌘V, *Coller* of the menu) or dropped on the note: a picture is written in `images/` next to the
+/// note (PNG), a picture from elsewhere is copied there, and their links go to the caret, relative to the note
+/// (`egui_md::attach`). Gives whether the text changed, and the message to show.
+fn attach(ctx: &egui::Context, editor: &mut egui_md::MarkdownEditor, note: &Path, out: &egui_md::Output) -> (bool, Option<String>) {
+    use egui_md::attach;
+    EDITOR_RECT.set(Some((ctx.cumulative_frame_nr(), out.response.rect)));
+    let Some(dir) = note.parent() else { return (false, None) };
+    let (mut inserted, mut said) = (false, None);
+    if let Some(img) = &out.pasted_image {
+        match attach::save_image(img, dir) {
+            Ok(p) => {
+                editor.insert_on_own_line(&attach::markdown_for(&p, Some(dir)));
+                inserted = true;
+                said = Some(format!("Image enregistrée : {}", attach::link_path(&p, Some(dir)).replace("%20", " ")));
+            }
+            Err(e) => said = Some(format!("Image non collée : {e}")),
+        }
+    }
+    let mut files = out.pasted_files.clone();
+    let dropped = finder_shell::native_dnd::dropped_files(ctx);
+    if !dropped.is_empty() && drag_pointer(ctx).is_some_and(|p| out.response.rect.contains(p)) {
+        // taken by the note: `drops` does not copy them into the folder
+        ctx.input_mut(|i| i.raw.dropped_files.clear());
+        files.extend(dropped);
+    }
+    if files.is_empty() {
+        return (inserted, said);
+    }
+    let mut links = vec![];
+    for p in files {
+        let p = if attach::is_image(&p) {
+            match attach::bring_image(&p, dir) {
+                Ok(to) => to,
+                Err(e) => {
+                    said = Some(format!("Copie d'image impossible : {e}"));
+                    p
+                }
+            }
+        } else {
+            p
+        };
+        links.push(attach::markdown_for(&p, Some(dir)));
+    }
+    let text = links.join("\n");
+    if links.iter().any(|l| l.starts_with('!')) {
+        editor.insert_on_own_line(&text);
+    } else {
+        editor.run(egui_md::Command::InsertText(text));
+    }
+    (true, said)
 }

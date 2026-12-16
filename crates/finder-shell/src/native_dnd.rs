@@ -8,6 +8,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use egui::{Context, Pos2, RawInput};
 
+#[cfg(target_os = "linux")]
+mod wayland;
+
 /// Gives the file views (`files::set_native_dnd`) the pointer and the drag out of the system. Call it
 /// once at startup.
 pub fn register() {
@@ -768,8 +771,20 @@ pub fn set_window(window: &impl raw_window_handle::HasWindowHandle) {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+/// Linux: on Wayland, the listening of the drops starts with the first frame (winit has none there)
+#[cfg(target_os = "linux")]
+pub fn set_window(window: &(impl raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle)) {
+    wayland::start(window);
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 pub fn set_window(_window: &impl raw_window_handle::HasWindowHandle) {}
+
+/// Stops what listens to the drops, before the window closes (`on_exit`)
+pub fn stop() {
+    #[cfg(target_os = "linux")]
+    wayland::stop();
+}
 
 /// To call at each frame with the raw input (the `raw_input_hook` of eframe): keeps the scale of the
 /// window and, on Windows, brings the files and attachments dragged from other applications, which
@@ -781,7 +796,9 @@ pub fn pump_drop_input(ctx: &Context, raw: &mut RawInput) {
         win::drop_in::pump(ctx, raw);
         win::drop_in::pump_internal(ctx, raw);
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    wayland::pump(ctx, raw);
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     let _ = raw;
 }
 
@@ -811,8 +828,12 @@ pub fn native_pointer() -> Option<Pos2> {
     win::pointer(ppp).map(|(x, y)| egui::pos2(x, y))
 }
 
+/// The pointer during a drag of files, from Wayland (Linux; nothing on X11, where egui has it)
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn native_pointer() -> Option<Pos2> {
+    #[cfg(target_os = "linux")]
+    return wayland::pointer();
+    #[cfg(not(target_os = "linux"))]
     None
 }
 

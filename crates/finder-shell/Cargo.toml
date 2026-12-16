@@ -18,6 +18,12 @@ log = "0.4"
 window-vibrancy = "0.8.1"
 raw-window-handle = "0.6.2"
 
+# Wayland: the drops on the window, which winit 0.30 does not give there (`native_dnd::wayland`)
+[target.'cfg(target_os = "linux")'.dependencies]
+wayland-client = { version = "0.31", features = ["system"] }
+wayland-backend = { version = "0.3", features = ["client_system"] }
+libc = "0.2"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWorkspace", "NSView", "NSWindow", "NSScreen", "NSAccessibility", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext", "NSPasteboard", "NSApplication", "NSEvent", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSResponder", "objc2-core-graphics"] }

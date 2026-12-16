@@ -995,6 +995,8 @@ impl eframe::App for FinderApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.finish_notes();
+        // before winit closes the connection the listening of the drops shares (Wayland)
+        finder_shell::native_dnd::stop();
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
