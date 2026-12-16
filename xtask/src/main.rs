@@ -3,6 +3,7 @@
 //! ```text
 //! cargo xtask bundle-macos [--binary PATH] [--out DIR] [--name NAME] [--bundle-id ID] [--version V] [--no-dmg] [--link]
 //!                           [--profile P]       (builds target/<P> first unless --binary; P is dist by default)
+//! cargo xtask install-linux [--profile P] [--prefix DIR] [--uninstall]   (menu entry and taskbar pinning)
 //! cargo xtask shellext install|uninstall|status [--program PATH]      (Windows 11: "Ouvrir avec Finder")
 //! cargo xtask debug [FOLDER] [--log FILE] [--profile P]               (builds target/<P>, runs it with --debug)
 //! cargo xtask shots [--profile P] [--only A,B] [--out DIR] [--compare DIR]   (the captures of xtask/shots.txt)
@@ -12,6 +13,7 @@
 //! `fast` (thin LTO, quick rebuilds), `small`, `release` or `dev`.
 
 mod bundle_macos;
+mod install_linux;
 mod shellext;
 mod shots;
 
@@ -100,10 +102,11 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("bundle-macos") => bundle_macos::run(&args[1..]),
+        Some("install-linux") => install_linux::run(&args[1..]),
         Some("shellext") => shellext::run(&args[1..]),
         Some("debug") => debug(&args[1..]),
         Some("shots") => shots::run_all(&args[1..]),
-        _ => Err("usage: cargo xtask bundle-macos | shellext install|uninstall|status | debug [folder] | shots".to_string()),
+        _ => Err("usage: cargo xtask bundle-macos | install-linux | shellext install|uninstall|status | debug [folder] | shots".to_string()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

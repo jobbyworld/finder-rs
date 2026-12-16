@@ -43,6 +43,7 @@ cargo run --release -p finder-rs -- [folder]       # run
 cargo build --profile dist -p finder-rs            # the executable of the release: target/dist/finder
 cargo xtask bundle-macos                           # macOS: builds target/dist, then dist/Finder.app and dist/Finder.dmg
 cargo xtask bundle-macos --link --profile fast     # macOS: dist/Finder.app links to target/fast/finder (a rebuild updates it)
+cargo xtask install-linux --profile fast            # Linux: ~/.local/bin, the icon and Finder.desktop (menu, taskbar pinning)
 cargo xtask shellext install                       # Windows 11: "Ouvrir avec Finder" in the short context menu
 cargo xtask debug [folder]                         # the app with --debug (events logged to the terminal and a file)
 cargo run -p finder-ctl -- help                    # tags and properties from a terminal; `finder-ctl mcp` for Claude
