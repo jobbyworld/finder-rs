@@ -21,6 +21,10 @@ La bande en bas de la fenêtre (voir [les parties de la fenêtre](help:fenetre))
 - les **copies en cours**, avec leur barre de progression ;
 - un avertissement si le dossier ne peut pas être surveillé (ses changements ne se verraient pas tout seuls).
 
+## Un terminal ou l’aide au premier plan
+
+La barre suit l’onglet qui a le focus. Pour un **terminal**, le chemin est son dossier (un clic sur un dossier du chemin y fait un `cd`) et l’état dit son nom, sa commande et si elle tourne ou s’est terminée (avec son code). Pour l’**aide**, l’état donne la page lue ; quand tous les onglets sont fermés, *Aucun onglet ouvert*. Voir [le terminal](help:terminal#le-terminal-au-premier-plan).
+
 ## Le thème et les réglages
 
 Cette barre n’a pas de bouton. Le thème (**Clair** ⌘7, **Sombre** ⌘8, **Thème du système** ⌘9) et les **Réglages…** (⌘,) sont dans le menu du bouton du thème, à droite de la [barre d’outils](help:barre-d-outils#a-droite). La fenêtre des réglages a une recherche sur tous les réglages, et la page *Apparence* (disposition des zones, feuille de style, fond).

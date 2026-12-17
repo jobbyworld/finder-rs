@@ -1,6 +1,7 @@
 //! The palette of the actions as a component: a search field over the enabled actions, the entry "Étiquettes"
 //! (a page that slides in with the tree of the tags, each with a box to check for the selected items) and the action
-//! "Nouvelle note" (a page that slides in with a field for the name of the note, an empty note and the templates).
+//! "Nouvelle note" (a page that slides in with a field for the name of the note, an empty note and the templates) and
+//! the action "Ouvrir un terminal" (a page with the terminals of *Réglages › Terminal*).
 //! `FinderApp::palette_view` draws it in any ui: the popup (`palette_modal`, Ctrl/Cmd+P or a right click) and the
 //! Actions section of the panel on the right use the same code, each with its own `PaletteState`.
 
@@ -14,6 +15,8 @@ pub(crate) enum SubPage {
     Tags,
     /// a new note: an empty note or a template
     Templates,
+    /// a terminal to open: the profiles, then the settings of the terminals
+    Terminals,
 }
 
 /// What the user has typed and chosen in a palette
@@ -104,6 +107,7 @@ impl FinderApp {
         let on_sub = st.sub;
         let on_tags = st.sub && st.page == SubPage::Tags;
         let on_templates = st.sub && st.page == SubPage::Templates;
+        let on_terminals = st.sub && st.page == SubPage::Terminals;
         let mut query = st.query.clone();
         let mut index = st.index;
         let needle = crate::search::fold(query.trim());
@@ -122,12 +126,24 @@ impl FinderApp {
                 .iter()
                 .enumerate()
                 .filter(|(_, a)| (a.enabled)(self) && crate::search::fold(a.label).contains(&needle))
-                .map(|(i, a)| if a.label == actions::NEW_NOTE { Row::Page(SubPage::Templates) } else { Row::Action(i) }),
+                .map(|(i, a)| match a.label {
+                    actions::NEW_NOTE => Row::Page(SubPage::Templates),
+                    actions::OPEN_TERMINAL => Row::Page(SubPage::Terminals),
+                    _ => Row::Action(i),
+                }),
         );
         // the rows of the page of the templates: an empty note, then the templates of the folder of the user
         let templates: Vec<(String, PathBuf)> = if (slide > 0.0 || on_sub) && st.page == SubPage::Templates { self.note_templates() } else { Vec::new() };
         let template_rows = 1 + templates.len();
         let mut make_note: Option<Option<PathBuf>> = None;
+        // the rows of the page of the terminals: the profiles, then "Configurer les terminaux…"
+        let profiles: Vec<(u64, String, String)> = self.terminal_profiles.iter().map(|p| {
+            let command = if p.command.trim().is_empty() { "shell de l'utilisateur".to_owned() } else { format!("{} {}", p.command.trim(), p.args.trim()).trim().to_owned() };
+            (p.id, p.name.clone(), format!("{command} — {}", p.place.label().to_lowercase()))
+        }).collect();
+        let terminal_rows = profiles.len() + 1;
+        // a profile chosen (Some(id)), or the settings (None)
+        let mut open_terminal: Option<Option<u64>> = None;
         // the rows of the page of the tags: the tags (the tree, or what the field finds), and the
         // creation of what the field holds when it does not exist yet
         enum TagItem {
@@ -159,7 +175,9 @@ impl FinderApp {
             let have = owned.iter().filter(|o| o.contains(&id)).count();
             if owned.is_empty() || have == 0 { 0 } else if have == owned.len() { 2 } else { 1 }
         };
-        st.cursor = st.cursor.min(items.len().saturating_sub(1));
+        if on_tags {
+            st.cursor = st.cursor.min(items.len().saturating_sub(1));
+        }
         let typing = if on_templates { !st.note_name.is_empty() } else { !st.tag_query.is_empty() };
         let keys = o.grab_keys || st.focused;
         let (down, up, enter, escape, left, right, space, backspace) = if keys {
@@ -184,7 +202,21 @@ impl FinderApp {
         let mut open_page: Option<SubPage> = None;
         let mut toggled: Option<(i64, bool)> = None;
         let mut create: Option<Vec<String>> = None;
-        if on_templates {
+        if on_terminals {
+            if escape || left || backspace {
+                st.sub = false;
+                st.refocus = true;
+            }
+            if down {
+                st.cursor = (st.cursor + 1).min(terminal_rows - 1);
+            }
+            if up {
+                st.cursor = st.cursor.saturating_sub(1);
+            }
+            if enter {
+                open_terminal = Some(profiles.get(st.cursor).map(|p| p.0));
+            }
+        } else if on_templates {
             if escape || left || backspace {
                 st.sub = false;
                 st.refocus = true;
@@ -296,6 +328,7 @@ impl FinderApp {
                     let (icon, label) = match entry {
                         Row::Page(SubPage::Tags) => ("tag", "Étiquettes"),
                         Row::Page(SubPage::Templates) => ("document", actions::NEW_NOTE),
+                        Row::Page(SubPage::Terminals) => ("terminal", actions::OPEN_TERMINAL),
                         Row::Action(i) => (actions::ACTIONS[*i].icon, actions::ACTIONS[*i].label),
                     };
                     glyphs::image(glyphs::by_name(icon), 16.0, color).paint_at(ui, egui::Rect::from_center_size(rect.left_center() + egui::vec2(18.0, 0.0), egui::vec2(16.0, 16.0)));
@@ -365,6 +398,54 @@ impl FinderApp {
                     ui.add_space(finder_style::scale::space(1));
                     ui.weak(format!("Aucun modèle dans {}", folder.display()));
                     ui.weak(RichText::new("Le dossier se règle dans Réglages › Notes").small());
+                }
+            });
+        }
+        if slide > 0.0 && st.page == SubPage::Terminals {
+            let mut page = ui.new_child(egui::UiBuilder::new().max_rect(area.translate(egui::vec2((1.0 - slide) * area.width(), 0.0))));
+            page.set_clip_rect(area);
+            page.horizontal(|ui| {
+                ui.set_min_width(area.width() - 8.0);
+                if glyphs::button(ui, glyphs::CHEVRON_LEFT, 14.0, false, "Retour (←)").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    go_back = true;
+                }
+                ui.label(RichText::new(actions::OPEN_TERMINAL).strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.weak(RichText::new("↑↓  ↵ : ouvrir  ←  Échap").small());
+                });
+            });
+            page.add_space(finder_style::scale::space(1));
+            // no field on this page: the keys are read while the palette has them (`focused` is kept)
+            focused |= st.focused && on_terminals;
+            egui::ScrollArea::vertical().id_salt(o.id.with("terminals")).max_height(page_size.y - 40.0).show(&mut page, |ui| {
+                for n in 0..terminal_rows {
+                    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), egui::Sense::click());
+                    if n == cursor {
+                        ui.painter().rect_filled(rect, item_round, select_fill);
+                        if down || up {
+                            ui.scroll_to_rect(rect, None);
+                        }
+                    } else if r.hovered() {
+                        ui.painter().rect_filled(rect, item_round, hover_fill);
+                    }
+                    let (glyph, label, detail) = match profiles.get(n) {
+                        Some((_, name, detail)) => ("terminal", name.as_str(), detail.as_str()),
+                        None => ("gear", "Configurer les terminaux…", "Réglages › Terminal : commande, arguments, dossier, position"),
+                    };
+                    let color = ui.visuals().text_color();
+                    glyphs::image(glyphs::by_name(glyph), 16.0, color).paint_at(ui, egui::Rect::from_center_size(egui::pos2(rect.left() + 18.0, rect.center().y), egui::vec2(16.0, 16.0)));
+                    ui.painter().text(egui::pos2(rect.left() + 34.0, rect.center().y - 7.0), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(finder_style::scale::text::BODY), color);
+                    ui.painter().text(egui::pos2(rect.left() + 34.0, rect.center().y + 8.0), egui::Align2::LEFT_CENTER, detail, egui::FontId::proportional(finder_style::scale::text::S), ui.visuals().weak_text_color());
+                    if r.hovered() && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
+                        cursor = n;
+                    }
+                    if r.clicked() {
+                        open_terminal = Some(profiles.get(n).map(|p| p.0));
+                    }
+                }
+                if profiles.is_empty() {
+                    ui.add_space(finder_style::scale::space(1));
+                    ui.weak("Aucun terminal : ajoutez-en un dans Réglages › Terminal");
                 }
             });
         }
@@ -487,6 +568,15 @@ impl FinderApp {
                 self.new_note();
             } else {
                 self.new_note_from(template.as_deref(), &name);
+            }
+            st.sub = false;
+            out.done = true;
+        }
+        if let Some(choice) = open_terminal {
+            // the terminal opens (or the settings): the palette closes as when an action runs
+            match choice {
+                Some(profile) => self.open_terminal(profile, None),
+                None => super::settings::request_page(&ctx, "terminal"),
             }
             st.sub = false;
             out.done = true;

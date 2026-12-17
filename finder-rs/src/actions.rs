@@ -33,10 +33,11 @@ fn one_selected(app: &FinderApp) -> bool {
 fn one_picture(app: &FinderApp) -> bool {
     app.selected.len() == 1 && app.selected.iter().all(|p| crate::app::is_image(p))
 }
-/// the terminals are shown (the Actions pane has the focus when it is used, not a terminal)
+/// a terminal is open (the actions act on the one in front, else the last one that was: the Actions pane has the
+/// focus when it is used, not a terminal)
 #[cfg(feature = "terminal")]
 fn terminal_shown(app: &FinderApp) -> bool {
-    app.terminals_shown()
+    app.current_terminal().is_some()
 }
 fn can_paste(app: &FinderApp) -> bool {
     app.clipboard.as_ref().is_some_and(|(paths, _)| !paths.is_empty()) || finder_widgets::clipboard::has_files()
@@ -89,6 +90,8 @@ fn claude_available(_: &FinderApp) -> bool {
 
 /// The label of the action that makes a note: in the palette, the entry of the page of the templates
 pub const NEW_NOTE: &str = "Nouvelle note";
+/// The label of the action that opens a terminal: in the palette, the entry of the page of the terminals
+pub const OPEN_TERMINAL: &str = "Ouvrir un terminal";
 
 pub static ACTIONS: &[Action] = &[
     Action { label: "Ouvrir", icon: "open", shortcut: cmd(Key::ArrowDown), enabled: has_selection, run: |app, _| {
@@ -222,17 +225,18 @@ pub static ACTIONS: &[Action] = &[
     } },
     Action { label: "Fichiers cachés", icon: "eye", shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Period)), enabled: always, run: |app, _| app.show_hidden = !app.show_hidden },
     Action { label: "Barre latérale", icon: "sidebar", shortcut: cmd(Key::B), enabled: always, run: |app, _| app.toggle_sidebar() },
+    // the palette shows it as a page: the terminals of *Réglages › Terminal*; its shortcut opens the first one
     #[cfg(feature = "terminal")]
-    Action { label: "Terminal", icon: "terminal", shortcut: cmd(Key::T), enabled: always, run: |app, _| app.toggle_terminal() },
+    Action { label: OPEN_TERMINAL, icon: "terminal", shortcut: cmd(Key::T), enabled: |a| !a.terminal_profiles.is_empty(), run: |app, _| app.open_first_terminal() },
+    #[cfg(feature = "terminal")]
+    Action { label: "Configurer les terminaux…", icon: "gear", shortcut: None, enabled: always, run: |_, ctx| crate::app::settings::request_page(ctx, "terminal") },
     Action { label: "Volets", icon: "panes", shortcut: cmd(Key::J), enabled: always, run: |app, _| app.toggle_dock() },
     #[cfg(feature = "terminal")]
     Action { label: "Suivre le dossier du Finder (oui/non)", icon: "link", shortcut: None, enabled: terminal_shown, run: |app, _| app.toggle_follow_terminal() },
     #[cfg(feature = "terminal")]
     Action { label: "cd ici : aller au dossier affiché", icon: "folder-enter", shortcut: None, enabled: terminal_shown, run: |app, _| app.terminal_cd_here() },
     #[cfg(feature = "terminal")]
-    Action { label: "Redémarrer le shell", icon: "refresh", shortcut: None, enabled: terminal_shown, run: |app, _| app.restart_shell() },
-    #[cfg(feature = "python")]
-    Action { label: "Redémarrer Python", icon: "refresh", shortcut: None, enabled: terminal_shown, run: |app, _| app.restart_python() },
+    Action { label: "Redémarrer le terminal", icon: "refresh", shortcut: None, enabled: terminal_shown, run: |app, _| app.restart_terminal() },
 ];
 
 /// The shortcuts pressed this frame run their action. Not while a text field has the focus

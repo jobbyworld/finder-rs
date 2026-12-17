@@ -26,6 +26,7 @@ mod sidepanel;
 mod sqlpane;
 #[cfg_attr(not(feature = "terminal"), path = "terminals_off.rs")]
 mod terminals;
+mod terminal_profiles;
 mod viewer;
 mod views;
 mod vuesbody;

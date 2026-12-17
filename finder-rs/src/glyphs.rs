@@ -48,6 +48,7 @@ pub fn by_name(name: &str) -> Glyph {
         "alert" => glyph!("alert"),
         "info" => glyph!("info"),
         "pin" => glyph!("pin"),
+        "plus" => glyph!("plus"),
         "calendar" => glyph!("calendar"),
         "checkbox-mixed" => glyph!("checkbox-mixed"),
         "checkbox-off" => glyph!("checkbox-off"),

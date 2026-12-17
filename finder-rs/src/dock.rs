@@ -1,5 +1,5 @@
-//! The dock: the folders, the files and the terminals in tabs that can be closed, moved by their tab and brought
-//! back from the + menu. The layout is kept between runs. The other panes are the sections of the panel on the
+//! The dock: the folders, the files and the terminals in tabs that can be closed (all of them, the last folder too),
+//! moved by their tab and opened by the + of a bar of tabs (a folder or a terminal). The layout is kept between runs. The other panes are the sections of the panel on the
 //! right (`sidepanel.rs`); their content is drawn by [`side_content`].
 
 use eframe::egui::{self, RichText};
@@ -27,10 +27,12 @@ pub enum Pane {
     Search,
     /// the search in the SQLite index (names, PDF criteria)
     Index,
-    /// the shell of the terminal
+    /// the shell and the Python prompt of the layouts saved before the profiles of terminals: they become
+    /// `Terminal` tabs of the first two profiles when the layout is read, and are never in a tree after
     Shell,
-    /// its Python prompt (only with the feature `python`)
     Python,
+    /// a terminal, by the number of its tab (`terminals::Terminals`)
+    Terminal(u64),
     /// the meta properties of the selected item
     Properties,
     /// the help (`help.rs`): the list of its pages and the page read
@@ -44,16 +46,6 @@ pub const SIDE: [Pane; 4] = [Pane::Preview, Pane::Actions, Pane::Tags, Pane::Pro
 /// the panes that are tabs of the dock beside the folder (closed with their cross, shown again by an action
 /// *Afficher …*)
 pub const TOOLS: [Pane; 4] = [Pane::Search, Pane::Index, Pane::Recent, Pane::Activity];
-/// the shell and the Python prompt (the feature `python`, which needs the feature `terminal`)
-#[cfg(feature = "python")]
-const TERMINALS: [Pane; 2] = [Pane::Shell, Pane::Python];
-/// the shell only (the feature `terminal` without the feature `python`)
-#[cfg(all(feature = "terminal", not(feature = "python")))]
-const TERMINALS: [Pane; 1] = [Pane::Shell];
-/// without the feature `terminal` there is no shell pane
-#[cfg(not(feature = "terminal"))]
-const TERMINALS: [Pane; 0] = [];
-
 
 impl Pane {
     /// A pane that is a section of the panel on the right
@@ -75,7 +67,7 @@ impl Pane {
             Pane::Recent => "list",
             Pane::Search => "search",
             Pane::Index => "search",
-            Pane::Shell | Pane::Python => "terminal",
+            Pane::Shell | Pane::Python | Pane::Terminal(_) => "terminal",
             Pane::Help => "help",
         };
         crate::glyphs::by_name(name)
@@ -91,6 +83,7 @@ impl Pane {
             Pane::Sql => "Base SQL",
             Pane::Shell => "Shell",
             Pane::Python => "Python",
+            Pane::Terminal(_) => "Terminal",
             Pane::Tags => "Étiquettes",
             Pane::Properties => "Propriétés",
             Pane::Recent => "Récents",
@@ -104,42 +97,79 @@ impl Pane {
 /// The least height of the folder over the drawer, when the sheet gives none
 const CENTRAL_MIN_HEIGHT: f32 = 240.0;
 
-/// The folder, and the terminals in tabs below
+/// The folder alone, in its bar of tabs (the terminals are opened by the action *Ouvrir un terminal* or the +)
 fn default_tree() -> Tree<Pane> {
     let mut tiles = Tiles::default();
     let top = tiles.insert_pane(Pane::Central(0));
-    if TERMINALS.is_empty() {
-        return Tree::new(egui::Id::unique("finder-dock"), top, tiles);
-    }
-    let terminals: Vec<TileId> = TERMINALS.iter().map(|p| tiles.insert_pane(*p)).collect();
-    let terminals = tiles.insert_tab_tile(terminals);
-    let root = tiles.insert_vertical_tile(vec![top, terminals]);
-    if let Some(Tile::Container(Container::Linear(linear))) = tiles.get_mut(root) {
-        linear.shares.set_share(top, 3.0);
-        linear.shares.set_share(terminals, 1.0);
-    }
+    let root = tiles.insert_tab_tile(vec![top]);
     Tree::new(egui::Id::unique("finder-dock"), root, tiles)
 }
 
-/// The layout saved, or the default one when there is none or it does not read
-pub fn restore(saved: Option<&str>) -> Tree<Pane> {
-    // the layout as it was left: the tabs closed stay closed (the terminals, the base, the tools, the help come back
-    // by their eye in the menu of the theme); only a layout without the folder is replaced
-    let mut tree = saved.and_then(|s| serde_json::from_str::<Tree<Pane>>(s).ok()).filter(|t| t.root().is_some() && t.tiles.find_pane(&Pane::Central(0)).is_some()).unwrap_or_else(default_tree);
-    // the other tabs of folders are not kept between runs: their state is not
-    // (a layout saved by a build with the terminals has panes of them: without the feature they are dropped);
+/// The layout saved, or the default one when there is none or it does not read. `terminal` says what becomes of a
+/// terminal of the layout (`Terminal`, and the `Shell` and `Python` of the layouts saved before the profiles): the
+/// pane of the terminal opened again, or None to drop its tab.
+pub fn restore(saved: Option<&str>, terminal: &mut dyn FnMut(Pane) -> Option<Pane>) -> Tree<Pane> {
+    // the layout as it was left: the tabs closed stay closed (the base, the tools, the help come back by their eye in
+    // the menu of the theme, the terminals by the action *Ouvrir un terminal* or the + of a bar of tabs)
+    let mut tree = saved.and_then(|s| serde_json::from_str::<Tree<Pane>>(s).ok()).filter(|t| t.root().is_some()).unwrap_or_else(default_tree);
+    // the other tabs of folders are not kept between runs: their state is not;
     // the panes of the panel on the right were tabs of the dock in the layouts saved before it existed
-    let others: Vec<TileId> = tree.tiles.iter().filter_map(|(id, t)| match t {
-        Tile::Pane(Pane::Central(n)) => (*n != 0).then_some(*id),
-        Tile::Pane(Pane::Appearance) => Some(*id),
-        Tile::Pane(pane @ (Pane::Shell | Pane::Python)) => (!TERMINALS.contains(pane)).then_some(*id),
-        Tile::Pane(pane) => pane.is_side().then_some(*id),
+    let panes: Vec<(TileId, Pane)> = tree.tiles.iter().filter_map(|(id, t)| match t {
+        Tile::Pane(pane) => Some((*id, *pane)),
         _ => None,
     }).collect();
+    let mut others = Vec::new();
+    for (id, pane) in panes {
+        let gone = match pane {
+            Pane::Central(n) => n != 0,
+            Pane::Appearance => true,
+            Pane::Shell | Pane::Python | Pane::Terminal(_) => match terminal(pane) {
+                Some(new) => {
+                    if let Some(Tile::Pane(p)) = tree.tiles.get_mut(id) {
+                        *p = new;
+                    }
+                    false
+                }
+                None => true,
+            },
+            pane => pane.is_side(),
+        };
+        if gone {
+            others.push(id);
+        }
+    }
     for id in others {
         tree.remove_recursively(id);
     }
+    // the folder of the window is shown at the start, even when its tab was closed at the last run
+    if tree.tiles.find_pane(&Pane::Central(0)).is_none() {
+        place(&mut tree, Pane::Central(0), Spot::Central);
+    }
     tree
+}
+
+/// Where a pane is put in the dock
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spot {
+    /// in the drawer below the folders
+    Drawer,
+    /// in the tabs at the right of the folders
+    Beside,
+    /// in the tabs of the folders
+    Central,
+    /// in these tabs (the bar whose + was clicked)
+    In(TileId),
+}
+
+impl From<crate::terminal_profiles::Place> for Spot {
+    fn from(place: crate::terminal_profiles::Place) -> Self {
+        use crate::terminal_profiles::Place;
+        match place {
+            Place::Drawer => Spot::Drawer,
+            Place::Central => Spot::Central,
+            Place::Right => Spot::Beside,
+        }
+    }
 }
 
 /// with the layout rules, the share of the opacity of the sheet kept by the tabs that are not active (finder.py)
@@ -246,21 +276,8 @@ pub fn apply_dock_defaults() {
     }
 }
 
-/// The bar of tabs of a dock is shown even when it holds one folder (or file) only, so a tab can always be told apart
-/// and dragged to a split (a setting of the Appearance panel)
-static ALWAYS_SHOW_TABS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn always_show_tabs() -> bool {
-    ALWAYS_SHOW_TABS.load(std::sync::atomic::Ordering::Relaxed)
-}
-pub fn set_always_show_tabs(on: bool) {
-    ALWAYS_SHOW_TABS.store(on, std::sync::atomic::Ordering::Relaxed);
-}
-
 struct Behavior<'a> {
     app: &'a mut FinderApp,
-    /// containers whose only displayed tab is a folder: no title to show
-    hidden_bars: std::collections::HashSet<TileId>,
     /// the folders whose title is shown in a tab bar
     titled: std::collections::HashSet<TileId>,
     /// what is painted with the sheet (active glass) this frame: the glass of the bands is laid under the rest only
@@ -280,7 +297,7 @@ struct Behavior<'a> {
 
 
 impl egui_tiles::Behavior<Pane> for Behavior<'_> {
-    // a pane alone keeps its tab (to drag it); only a folder alone hides its title, see is_tab_bar_visible
+    // a pane alone keeps its tab: to drag it, to close it, and for the + of its bar
     fn simplification_options(&self) -> egui_tiles::SimplificationOptions {
         egui_tiles::SimplificationOptions { all_panes_must_have_tabs: true, ..Default::default() }
     }
@@ -290,6 +307,7 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
     fn tab_title_for_pane(&mut self, pane: &Pane) -> egui::WidgetText {
         let title = match pane {
             Pane::Central(n) => self.app.tab_title(*n),
+            Pane::Terminal(n) => self.app.terminal_title(*n),
             _ => pane.title().to_string(),
         };
         RichText::new(title).strong().into()
@@ -307,8 +325,8 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
         button_response
     }
 
-    fn is_tab_bar_visible(&self, tile_id: TileId, _tabs: &egui_tiles::Tabs) -> bool {
-        !self.hidden_bars.contains(&tile_id)
+    fn is_tab_bar_visible(&self, _tile_id: TileId, _tabs: &egui_tiles::Tabs) -> bool {
+        true
     }
 
     fn tab_bar_height(&self, _style: &egui::Style) -> f32 {
@@ -331,7 +349,7 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
 
     // the scroll arrows of a bar of tabs are buttons of the size of the bar: made flat and small here,
     // this ui being the one they are drawn in
-    fn top_bar_right_ui(&mut self, _tiles: &Tiles<Pane>, ui: &mut egui::Ui, _tile_id: TileId, _tabs: &egui_tiles::Tabs, _scroll_offset: &mut f32) {
+    fn top_bar_right_ui(&mut self, tiles: &Tiles<Pane>, ui: &mut egui::Ui, tile_id: TileId, tabs: &egui_tiles::Tabs, _scroll_offset: &mut f32) {
         ui.spacing_mut().icon_width = 12.0;
         let w = &mut ui.visuals_mut().widgets;
         for state in [&mut w.inactive, &mut w.hovered, &mut w.active] {
@@ -346,6 +364,13 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
         }
         if let Some(fill) = look.arrow_active_fill {
             w.active.weak_bg_fill = fill;
+        }
+        // the + of the bars of the folders and of the terminals: a new tab of folder or a terminal, in this bar
+        let opens = tabs.children.iter().any(|c| matches!(tiles.get(*c), Some(Tile::Pane(Pane::Central(_) | Pane::Terminal(_)))));
+        if opens {
+            ui.add_space(2.0);
+            let plus = crate::glyphs::button(ui, crate::glyphs::by_name("plus"), 14.0, false, "Nouvel onglet ou terminal");
+            egui::Popup::menu(&plus).style(finder_style::style::menu_style()).show(|ui| new_tab_menu(self.app, ui, Some(tile_id)));
         }
     }
 
@@ -504,17 +529,16 @@ impl egui_tiles::Behavior<Pane> for Behavior<'_> {
         result
     }
 
-    // a tab of folder can be closed when it is not the last one
-    fn is_tab_closable(&self, tiles: &Tiles<Pane>, tile: TileId) -> bool {
-        match tiles.get(tile) {
-            Some(Tile::Pane(Pane::Central(_))) => tiles.iter().filter(|(_, t)| matches!(t, Tile::Pane(Pane::Central(_)))).count() > 1,
-            _ => true,
-        }
+    // every tab can be closed, the last folder too: the + of a bar, or the empty dock, opens another
+    fn is_tab_closable(&self, _tiles: &Tiles<Pane>, _tile: TileId) -> bool {
+        true
     }
 
     fn on_tab_close(&mut self, tiles: &mut Tiles<Pane>, tile: TileId) -> bool {
-        if let Some(Tile::Pane(Pane::Central(n))) = tiles.get(tile) {
-            self.app.close_tab(*n);
+        match tiles.get(tile) {
+            Some(Tile::Pane(Pane::Central(n))) => self.app.close_tab(*n),
+            Some(Tile::Pane(Pane::Terminal(n))) => self.app.close_terminal(*n),
+            _ => {}
         }
         true
     }
@@ -585,9 +609,9 @@ impl Behavior<'_> {
             egui::Frame::NONE.inner_margin(egui::Margin::same(m)).show(ui, |ui| crate::help::pane(&mut self.app.help, ui));
             return UiResponse::None;
         }
-        if matches!(pane, Pane::Shell | Pane::Python) {
+        if let Pane::Terminal(n) = *pane {
             // a terminal fills its pane
-            self.app.terminal_pane(ui, *pane == Pane::Shell);
+            self.app.terminal_pane(ui, n);
             return UiResponse::None;
         }
         // the search, the index, the recent items, the activity: a tab of the dock
@@ -610,7 +634,7 @@ pub(crate) fn side_content(app: &mut FinderApp, ui: &mut egui::Ui, pane: Pane) {
         Pane::Recent => crate::tagsui::recent_pane(app, ui),
         Pane::Search => crate::search::pane(app, ui),
         Pane::Index => crate::indexsearch::pane(app, ui),
-        Pane::Central(_) | Pane::Shell | Pane::Python | Pane::Help => {}
+        Pane::Central(_) | Pane::Shell | Pane::Python | Pane::Terminal(_) | Pane::Help => {}
     }
 }
 
@@ -639,8 +663,20 @@ pub fn show(app: &mut FinderApp, tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
     let dock_rect = snap(ui, area);
     app.begin_tabs_frame();
     let slot = ui.painter().add(egui::Shape::Noop);
+    // the last tab closed can leave an empty group of tabs: the dock is empty
+    if !tree.tiles.iter().any(|(_, t)| matches!(t, Tile::Pane(_))) {
+        tree.root = None;
+    }
     if tree.root().is_none() {
-        ui.painter().set(slot, egui::Shape::rect_filled(dock_rect, 0.0, rest_tint(ui.visuals())));
+        // the empty dock is one pane: on the sheet of the dock, with its outline
+        let (width, color) = app.outline(ui.visuals(), true);
+        let radius = pane_radius(ui.visuals().dark_mode);
+        ui.painter().set(slot, egui::Shape::Vec(vec![
+            egui::Shape::rect_filled(dock_rect, 0.0, rest_tint(ui.visuals())),
+            egui::Shape::rect_filled(dock_rect, radius, sheet(ui.visuals())),
+            egui::Shape::rect_stroke(dock_rect, radius, egui::Stroke::new(width, color), egui::StrokeKind::Inside),
+        ]));
+        empty_dock(app, ui, dock_rect);
         return;
     }
     // every tab is shown: a tab is hidden by taking it away (the menu of the theme), not by a toggle (a layout
@@ -649,24 +685,14 @@ pub fn show(app: &mut FinderApp, tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
     for id in hidden {
         tree.tiles.set_visible(id, true);
     }
-    // a folder alone in its tabs has no title; the other panes alone keep theirs
-    let hidden_bars: std::collections::HashSet<TileId> = if always_show_tabs() { Default::default() } else { tree.tiles.iter().filter_map(|(id, t)| match t {
-        Tile::Container(Container::Tabs(tabs)) => {
-            let shown: Vec<&TileId> = tabs.children.iter().filter(|c| tree.tiles.is_visible(**c)).collect();
-            (shown.len() == 1 && matches!(tree.tiles.get(*shown[0]), Some(Tile::Pane(Pane::Central(_))))).then_some(*id)
-        }
-        _ => None,
-    }).collect() };
-    let titled = tree.tiles.iter().filter_map(|(id, t)| match t {
-        Tile::Container(Container::Tabs(tabs)) if !hidden_bars.contains(id) => Some(tabs.children.clone()),
-        _ => None,
-    }).flatten().filter(|c| matches!(tree.tiles.get(*c), Some(Tile::Pane(Pane::Central(_))))).collect();
-    let barred: std::collections::HashSet<TileId> = tree.tiles.iter().filter_map(|(id, t)| match t {
-        Tile::Container(Container::Tabs(tabs)) if !hidden_bars.contains(id) => Some(tabs.children.clone()),
+    // every pane has its bar of tabs (its title, its cross, the + of the bar)
+    let barred: std::collections::HashSet<TileId> = tree.tiles.iter().filter_map(|(_, t)| match t {
+        Tile::Container(Container::Tabs(tabs)) => Some(tabs.children.clone()),
         _ => None,
     }).flatten().collect();
+    let titled = barred.iter().copied().filter(|c| matches!(tree.tiles.get(*c), Some(Tile::Pane(Pane::Central(_))))).collect();
     keep_central_height(tree, dock_rect.height(), ui.visuals().dark_mode);
-    let mut behavior = Behavior { app, hidden_bars, titled, sheets: Vec::new(), corners: Vec::new(), fills: Vec::new(), active_tabs: Default::default(), panes: Vec::new(), barred };
+    let mut behavior = Behavior { app, titled, sheets: Vec::new(), corners: Vec::new(), fills: Vec::new(), active_tabs: Default::default(), panes: Vec::new(), barred };
     ui.scope_builder(egui::UiBuilder::new().max_rect(dock_rect), |ui| {
         ui.set_clip_rect(dock_rect);
         tree.ui(&mut behavior, ui)
@@ -690,11 +716,46 @@ pub fn show(app: &mut FinderApp, tree: &mut Tree<Pane>, ui: &mut egui::Ui) {
     ui.painter().set(slot, egui::Shape::Vec(shapes));
 }
 
-/// The menu of the panes: a check box for each, to show it or close it, and the first layout
 /// The tabs of the dock that are shown or hidden one by one (the menu of the theme, an eye for each), in the order
-/// of their tabs: the terminals, the base, the tools, the help
+/// of their tabs: the base, the tools, the help (the terminals are opened by the action *Ouvrir un terminal*)
 pub fn tabs() -> Vec<Pane> {
-    TERMINALS.into_iter().chain([Pane::Sql]).chain(TOOLS).chain([Pane::Help]).collect()
+    [Pane::Sql].into_iter().chain(TOOLS).chain([Pane::Help]).collect()
+}
+
+/// What the + of a bar of tabs (`into`), or the empty dock (None), offers: a new tab of folder, and the terminals of
+/// the profiles. The choice is asked to the app, which puts it in the dock at the next frame.
+pub(crate) fn new_tab_menu(app: &mut FinderApp, ui: &mut egui::Ui, into: Option<TileId>) {
+    let tint = ui.visuals().text_color();
+    let item = |glyph: &str, text: &str| egui::Button::image_and_text(crate::glyphs::image(crate::glyphs::by_name(glyph), 14.0, tint), text.to_owned());
+    if ui.add(item("folder", "Nouvel onglet")).clicked() {
+        app.dock_requests.push(crate::app::DockRequest::Folder(app.new_target(), into.map(Spot::In)));
+        ui.close();
+    }
+    if cfg!(feature = "terminal") {
+        ui.separator();
+        ui.label(RichText::new("Terminaux").small().weak());
+        let profiles = app.terminal_profiles.clone();
+        for profile in profiles {
+            if ui.add(item("terminal", &profile.name)).clicked() {
+                app.open_terminal(profile.id, into.map(Spot::In));
+                ui.close();
+            }
+        }
+        if ui.add(item("gear", "Configurer les terminaux…")).clicked() {
+            crate::app::settings::request_page(ui.ctx(), "terminal");
+            ui.close();
+        }
+    }
+}
+
+/// Every tab is closed: the dock says so, with what the + offers
+fn empty_dock(app: &mut FinderApp, ui: &mut egui::Ui, rect: egui::Rect) {
+    let inner = egui::Rect::from_center_size(rect.center(), egui::vec2(260.0_f32.min(rect.width()), 200.0_f32.min(rect.height())));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Center)), |ui| {
+        ui.weak("Aucun onglet ouvert");
+        ui.add_space(8.0);
+        ui.allocate_ui_with_layout(egui::vec2(220.0_f32.min(inner.width()), 0.0), egui::Layout::top_down_justified(egui::Align::Min), |ui| new_tab_menu(app, ui, None));
+    });
 }
 
 /// Whether the tab of a pane is in the dock
@@ -735,59 +796,120 @@ pub fn reveal(tree: &mut Tree<Pane>, pane: Pane) {
     }
 }
 
-/// A pane brought back goes in the tabs of the panes, or in new tabs at the right of the root
+/// A pane brought back: a tool with the tools (at the right of the folders), the base and the help in the drawer
 fn add(tree: &mut Tree<Pane>, pane: Pane) {
-    let id = tree.tiles.insert_pane(pane);
-    // next to the panes of its kind: the terminals, the base and the help in the drawer below the folder, any other
-    // with the panes
-    let kind = |p: &Pane| in_drawer(*p);
-    let tabs = tree.tiles.iter().find_map(|(tid, t)| match t {
-        Tile::Container(Container::Tabs(tabs)) if tabs.children.iter().any(|c| matches!(tree.tiles.get(*c), Some(Tile::Pane(p)) if !matches!(p, Pane::Central(_)) && kind(p) == kind(&pane))) => Some(*tid),
+    if TOOLS.contains(&pane) {
+        let tools = tree.tiles.iter().find_map(|(tid, t)| match t {
+            Tile::Container(Container::Tabs(tabs)) if tabs.children.iter().any(|c| matches!(tree.tiles.get(*c), Some(Tile::Pane(p)) if TOOLS.contains(p))) => Some(*tid),
+            _ => None,
+        });
+        place(tree, pane, tools.map_or(Spot::Beside, Spot::In));
+    } else if in_drawer(pane) {
+        place(tree, pane, Spot::Drawer);
+    } else {
+        place(tree, pane, Spot::Beside);
+    }
+}
+
+/// The tabs of the folders (the first found), or a pane of folder alone in a layout not yet simplified
+fn folder_tabs(tree: &Tree<Pane>) -> Option<TileId> {
+    let pane = tree.tiles.iter().find_map(|(tid, t)| matches!(t, Tile::Pane(Pane::Central(_))).then_some(*tid))?;
+    Some(match tree.tiles.parent_of(pane) {
+        Some(parent) if matches!(tree.tiles.get(parent), Some(Tile::Container(Container::Tabs(_)))) => parent,
+        _ => pane,
+    })
+}
+
+/// The tabs at the right of the folders: in the row of the tabs of the folders, the next tabs
+fn beside_tabs(tree: &Tree<Pane>) -> Option<TileId> {
+    let folder = folder_tabs(tree)?;
+    let row = tree.tiles.parent_of(folder)?;
+    match tree.tiles.get(row) {
+        Some(Tile::Container(Container::Linear(l))) if l.dir == egui_tiles::LinearDir::Horizontal => {
+            l.children.iter().copied().find(|c| *c != folder && matches!(tree.tiles.get(*c), Some(Tile::Container(Container::Tabs(_)))))
+        }
         _ => None,
-    });
-    if let Some(Tile::Container(Container::Tabs(tabs))) = tabs.and_then(|t| tree.tiles.get_mut(t)) {
+    }
+}
+
+/// The drawer: tabs of terminals, of the base or of the help, with no folder, that are not at the right of the folders
+fn drawer_tabs(tree: &Tree<Pane>) -> Option<TileId> {
+    let beside = beside_tabs(tree);
+    tree.tiles.iter().find_map(|(tid, t)| match t {
+        Tile::Container(Container::Tabs(tabs))
+            if Some(*tid) != beside
+                && tabs.children.iter().any(|c| matches!(tree.tiles.get(*c), Some(Tile::Pane(p)) if in_drawer(*p)))
+                && !tabs.children.iter().any(|c| matches!(tree.tiles.get(*c), Some(Tile::Pane(Pane::Central(_))))) =>
+        {
+            Some(*tid)
+        }
+        _ => None,
+    })
+}
+
+/// Puts a pane in the dock at `spot`, its tab in front; returns its tile
+pub fn place(tree: &mut Tree<Pane>, pane: Pane, spot: Spot) -> TileId {
+    let id = tree.tiles.insert_pane(pane);
+    let join = match spot {
+        Spot::In(tabs) => Some(tabs),
+        Spot::Central => folder_tabs(tree).filter(|t| matches!(tree.tiles.get(*t), Some(Tile::Container(Container::Tabs(_))))),
+        Spot::Drawer => drawer_tabs(tree),
+        Spot::Beside => beside_tabs(tree),
+    };
+    if let Some(Tile::Container(Container::Tabs(tabs))) = join.and_then(|t| tree.tiles.get_mut(t)) {
         tabs.add_child(id);
         tabs.set_active(id);
-        return;
+        return id;
     }
     let new_tabs = tree.tiles.insert_tab_tile(vec![id]);
-    // the first tool: its tabs at the right of the tabs of the folder (above the drawer), a third of the width
-    if TOOLS.contains(&pane) {
-        // the tabs of the folders (a pane of folder alone in a layout not yet simplified)
-        let folder = tree.tiles.iter().find_map(|(tid, t)| matches!(t, Tile::Pane(Pane::Central(_))).then_some(*tid)).map(|pane| match tree.tiles.parent_of(pane) {
-            Some(parent) if matches!(tree.tiles.get(parent), Some(Tile::Container(Container::Tabs(_)))) => parent,
-            _ => pane,
-        });
-        if let Some(folder) = folder {
-            let parent = tree.tiles.parent_of(folder);
-            let row = tree.tiles.insert_horizontal_tile(vec![folder, new_tabs]);
-            if let Some(Tile::Container(Container::Linear(linear))) = tree.tiles.get_mut(row) {
-                linear.shares.set_share(folder, 2.0);
-                linear.shares.set_share(new_tabs, 1.0);
+    let Some(root) = tree.root() else {
+        tree.root = Some(new_tabs);
+        return id;
+    };
+    match spot {
+        // new tabs of folders above the rest, three quarters of the height
+        Spot::Central | Spot::In(_) => {
+            let new_root = tree.tiles.insert_vertical_tile(vec![new_tabs, root]);
+            if let Some(Tile::Container(Container::Linear(linear))) = tree.tiles.get_mut(new_root) {
+                linear.shares.set_share(new_tabs, 3.0);
+                linear.shares.set_share(root, 1.0);
             }
-            match parent.and_then(|p| tree.tiles.get_mut(p)) {
-                Some(Tile::Container(container)) => {
-                    let _ = container.replace_child(folder, row);
-                    if let Container::Linear(linear) = container {
-                        linear.shares.replace_with(folder, row);
-                    }
-                }
-                _ => tree.root = Some(row),
-            }
-            return;
+            tree.root = Some(new_root);
         }
-    }
-    // no drawer yet (no terminal): a pane of the drawer opens one below the folder
-    if in_drawer(pane) {
-        if let Some(root) = tree.root() {
+        // a drawer below everything, a quarter of the height
+        Spot::Drawer => {
             let new_root = tree.tiles.insert_vertical_tile(vec![root, new_tabs]);
             if let Some(Tile::Container(Container::Linear(linear))) = tree.tiles.get_mut(new_root) {
                 linear.shares.set_share(root, 3.0);
                 linear.shares.set_share(new_tabs, 1.0);
             }
             tree.root = Some(new_root);
-            return;
         }
+        // at the right of the tabs of the folders (above the drawer), a third of the width
+        Spot::Beside => beside(tree, new_tabs),
+    }
+    id
+}
+
+/// New tabs at the right of the tabs of the folders, else at the right of the root
+fn beside(tree: &mut Tree<Pane>, new_tabs: TileId) {
+    if let Some(folder) = folder_tabs(tree) {
+        let parent = tree.tiles.parent_of(folder);
+        let row = tree.tiles.insert_horizontal_tile(vec![folder, new_tabs]);
+        if let Some(Tile::Container(Container::Linear(linear))) = tree.tiles.get_mut(row) {
+            linear.shares.set_share(folder, 2.0);
+            linear.shares.set_share(new_tabs, 1.0);
+        }
+        match parent.and_then(|p| tree.tiles.get_mut(p)) {
+            Some(Tile::Container(container)) => {
+                let _ = container.replace_child(folder, row);
+                if let Container::Linear(linear) = container {
+                    linear.shares.replace_with(folder, row);
+                }
+            }
+            _ => tree.root = Some(row),
+        }
+        return;
     }
     match tree.root() {
         Some(root) => {
@@ -823,13 +945,14 @@ fn actions_pane(app: &mut FinderApp, ui: &mut egui::Ui) {
     app.palette_pane = state;
 }
 
-/// The tab of a new folder: in the tabs of the tab `after`, or in new tabs that replace it
+/// The tab of a new folder: in the tabs of the tab `after`, or in new tabs that replace it (the tab `after` was closed:
+/// with the other folders, else at the top of the dock)
 pub fn add_central(tree: &mut Tree<Pane>, new: u64, after: u64) {
-    let id = tree.tiles.insert_pane(Pane::Central(new));
     let Some(current) = tree.tiles.find_pane(&Pane::Central(after)) else {
-        tree.tiles.remove(id);
+        place(tree, Pane::Central(new), Spot::Central);
         return;
     };
+    let id = tree.tiles.insert_pane(Pane::Central(new));
     match tree.tiles.parent_of(current) {
         Some(parent) if matches!(tree.tiles.get(parent), Some(Tile::Container(Container::Tabs(_)))) => {
             if let Some(Tile::Container(Container::Tabs(tabs))) = tree.tiles.get_mut(parent) {
@@ -901,7 +1024,7 @@ mod tests {
 
 /// The panes of the drawer below the folder, in tabs: the terminals, the SQL base and the help
 fn in_drawer(pane: Pane) -> bool {
-    TERMINALS.contains(&pane) || matches!(pane, Pane::Sql | Pane::Help)
+    matches!(pane, Pane::Terminal(_) | Pane::Shell | Pane::Python | Pane::Sql | Pane::Help)
 }
 
 /// The least height of the folder (`central_min_height` of the `"app"` section, 240 by default): the drawer below it is never
@@ -909,7 +1032,7 @@ fn in_drawer(pane: Pane) -> bool {
 fn keep_central_height(tree: &mut Tree<Pane>, height: f32, dark: bool) {
     let least = crate::sheets::try_number("central_min_height", dark).unwrap_or(CENTRAL_MIN_HEIGHT);
     let Some(root) = tree.root() else { return };
-    let central = tree.tiles.find_pane(&Pane::Central(0));
+    let central = tree.tiles.iter().find_map(|(id, t)| matches!(t, Tile::Pane(Pane::Central(_))).then_some(*id));
     let children: Vec<TileId> = match tree.tiles.get(root) {
         Some(Tile::Container(Container::Linear(l))) if l.dir == egui_tiles::LinearDir::Vertical => l.children.iter().copied().filter(|c| tree.tiles.is_visible(*c)).collect(),
         _ => return,
@@ -944,25 +1067,74 @@ fn is_within(tiles: &Tiles<Pane>, id: TileId, ancestor: TileId) -> bool {
 mod tool_tests {
     use super::*;
 
+    /// what `restore` is given by an app without terminals: the terminals are dropped
+    fn no_terminal(_: Pane) -> Option<Pane> {
+        None
+    }
+
     #[test]
     fn the_tabs_closed_stay_closed_at_the_next_start() {
         let mut tree = default_tree();
-        // every terminal closed, the base and a tool opened
-        for pane in TERMINALS {
-            toggle(&mut tree, pane);
-        }
         toggle(&mut tree, Pane::Sql);
         toggle(&mut tree, Pane::Recent);
         let saved = serde_json::to_string(&tree).unwrap();
-        let back = restore(Some(&saved));
-        for pane in TERMINALS {
-            assert!(!has(&back, pane), "{pane:?} came back");
-        }
+        let back = restore(Some(&saved), &mut no_terminal);
         assert!(has(&back, Pane::Sql));
         assert!(has(&back, Pane::Recent));
         assert!(has(&back, Pane::Central(0)));
-        // and a terminal left open stays open
-        assert!(TERMINALS.iter().all(|p| has(&restore(Some(&serde_json::to_string(&default_tree()).unwrap())), *p)));
+        toggle(&mut tree, Pane::Sql);
+        let back = restore(Some(&serde_json::to_string(&tree).unwrap()), &mut no_terminal);
+        assert!(!has(&back, Pane::Sql));
+    }
+
+    #[test]
+    fn the_shell_of_an_old_layout_becomes_a_terminal_and_the_folder_comes_back() {
+        let mut tree = default_tree();
+        place(&mut tree, Pane::Shell, Spot::Drawer);
+        place(&mut tree, Pane::Python, Spot::Drawer);
+        place(&mut tree, Pane::Terminal(7), Spot::Drawer);
+        let folder = tree.tiles.find_pane(&Pane::Central(0)).unwrap();
+        tree.remove_recursively(folder);
+        let saved = serde_json::to_string(&tree).unwrap();
+        let back = restore(Some(&saved), &mut |p| match p {
+            Pane::Shell => Some(Pane::Terminal(1)),
+            Pane::Terminal(7) => Some(p),
+            _ => None,
+        });
+        assert!(has(&back, Pane::Terminal(1)) && has(&back, Pane::Terminal(7)));
+        assert!(!has(&back, Pane::Python) && !has(&back, Pane::Shell));
+        assert!(has(&back, Pane::Central(0)));
+    }
+
+    #[test]
+    fn the_terminals_go_to_their_place() {
+        let mut tree = default_tree();
+        let a = place(&mut tree, Pane::Terminal(1), Spot::Drawer);
+        let b = place(&mut tree, Pane::Terminal(2), Spot::Drawer);
+        assert_eq!(tree.tiles.parent_of(a), tree.tiles.parent_of(b));
+        let folder = tree.tiles.find_pane(&Pane::Central(0)).unwrap();
+        assert_ne!(tree.tiles.parent_of(a), tree.tiles.parent_of(folder));
+        let c = place(&mut tree, Pane::Terminal(3), Spot::Central);
+        assert_eq!(tree.tiles.parent_of(c), tree.tiles.parent_of(folder));
+        let d = place(&mut tree, Pane::Terminal(4), Spot::Beside);
+        let e = place(&mut tree, Pane::Terminal(5), Spot::Beside);
+        assert_eq!(tree.tiles.parent_of(d), tree.tiles.parent_of(e));
+        assert_ne!(tree.tiles.parent_of(d), tree.tiles.parent_of(a));
+        assert_ne!(tree.tiles.parent_of(d), tree.tiles.parent_of(folder));
+        // the + of the drawer puts a tab of folder there
+        let bar = tree.tiles.parent_of(a).unwrap();
+        let f = place(&mut tree, Pane::Central(9), Spot::In(bar));
+        assert_eq!(tree.tiles.parent_of(f), Some(bar));
+    }
+
+    #[test]
+    fn a_folder_opens_when_every_tab_was_closed() {
+        let mut tree = default_tree();
+        let folder = tree.tiles.find_pane(&Pane::Central(0)).unwrap();
+        tree.remove_recursively(folder);
+        add_central(&mut tree, 1, 0);
+        assert!(has(&tree, Pane::Central(1)));
+        assert!(tree.root().is_some());
     }
 
     #[test]
