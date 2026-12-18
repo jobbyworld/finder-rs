@@ -456,7 +456,7 @@ mod tests {
     fn scan(text: &str, tweak: impl Fn(&mut NoteBodyOptions)) -> usize {
         let mut hits = 0;
         for y in [10, 25, 40, 55] {
-            for x in (300..700).step_by(50) {
+            for x in (100..700).step_by(50) {
                 let at = egui::pos2(x as f32, y as f32);
                 let ctx = egui::Context::default();
                 let index = FileIndex::new();

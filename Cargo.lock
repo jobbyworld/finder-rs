@@ -1077,7 +1077,7 @@ dependencies = [
 [[package]]
 name = "egui-md"
 version = "0.1.0"
-source = "git+https://github.com/jobbyworld/egui-md?rev=755b30acf0866766f514948ec1bd8ad89881d759#755b30acf0866766f514948ec1bd8ad89881d759"
+source = "git+https://github.com/jobbyworld/egui-md?rev=2f68313797e043006bf3fe99fd0187d6a269a576#2f68313797e043006bf3fe99fd0187d6a269a576"
 dependencies = [
  "egui",
  "egui_extras",
@@ -1092,7 +1092,7 @@ dependencies = [
 [[package]]
 name = "egui-md-pdf"
 version = "0.1.0"
-source = "git+https://github.com/jobbyworld/egui-md?rev=755b30acf0866766f514948ec1bd8ad89881d759#755b30acf0866766f514948ec1bd8ad89881d759"
+source = "git+https://github.com/jobbyworld/egui-md?rev=2f68313797e043006bf3fe99fd0187d6a269a576#2f68313797e043006bf3fe99fd0187d6a269a576"
 dependencies = [
  "craft-pdf",
  "egui",
@@ -2801,9 +2801,10 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "md-core"
 version = "0.1.0"
-source = "git+https://github.com/jobbyworld/egui-md?rev=755b30acf0866766f514948ec1bd8ad89881d759#755b30acf0866766f514948ec1bd8ad89881d759"
+source = "git+https://github.com/jobbyworld/egui-md?rev=2f68313797e043006bf3fe99fd0187d6a269a576#2f68313797e043006bf3fe99fd0187d6a269a576"
 dependencies = [
  "pulldown-cmark",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -5056,9 +5057,9 @@ checksum = "aa04c955db05429d464c74d495c1ee677e1866e783a4c3747f9c0cef7756cabf"
 
 [[package]]
 name = "unicode-segmentation"
-version = "1.13.3"
+version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
+checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
 
 [[package]]
 name = "unicode-vo"

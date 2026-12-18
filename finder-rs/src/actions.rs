@@ -385,6 +385,8 @@ fn unique_pdf(source: &Path) -> PathBuf {
 fn export_markdown_pdf(source: PathBuf) {
     use finder_text::markdown_pdf::{note_to_pdf, Bar, Cover, Geo, Options};
     let out = unique_pdf(&source);
+    // the numbering of the headings as the notes show it (Réglages › Notes)
+    let heading_numbers = crate::notes::heading_numbers();
     std::thread::spawn(move || {
         let run = || -> Result<(), String> {
             let text = std::fs::read_to_string(&source).map_err(|e| e.to_string())?;
@@ -395,7 +397,7 @@ fn export_markdown_pdf(source: PathBuf) {
                 footer: Some(Bar::page_numbers()),
                 ..Options::default()
             };
-            let pdf = note_to_pdf(&text, Some(&source), &options)?;
+            let pdf = note_to_pdf(&text, Some(&source), &options, heading_numbers)?;
             std::fs::write(&out, pdf.bytes).map_err(|e| e.to_string())
         };
         if let Err(error) = run() {
