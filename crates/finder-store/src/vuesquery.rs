@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use finder_notes::meta::{MetaDef, MetaType};
-use finder_notes::vues::Vues;
+use finder_notes::vues::{View, Vues};
+use finder_notes::vues_smart::{build_tree, Source, Tree, TreeInput};
 use finder_notes::vues_query::{self, compile, Ctx, Evaluator, Param, RowData, TagNode};
 use rusqlite::types::Value;
 
@@ -25,6 +26,13 @@ pub struct Built {
     pub at: Instant,
     /// grows at each build: the views redraw their caches when it changes
     pub version: u64,
+    /// the smart folders of the file (`folders`), on the rows of the target
+    pub tree: Option<Tree>,
+    /// the node shown (0: the root), and whether the node asked was found
+    pub node: usize,
+    pub node_found: bool,
+    /// the views a node of this depth shows (`folders.views`); None: all of them
+    pub shown_views: Option<Vec<usize>>,
 }
 
 /// The `data_version` of the database: it moves when another program writes it
@@ -32,7 +40,8 @@ pub fn data_version(store: Option<&TagStore>) -> i64 {
     store.and_then(|s| s.db.query_row("PRAGMA data_version", [], |r| r.get(0)).ok()).unwrap_or(0)
 }
 
-pub fn build(store: Option<&TagStore>, text: &str, path: &Path, view: usize, key_of: (u64, usize, u64, i64), version: u64) -> Built {
+/// `node`: the path of the node of the smart folders shown (`None`: the one of `folders.default`, else the root)
+pub fn build(store: Option<&TagStore>, text: &str, path: &Path, view: usize, node: Option<&str>, key_of: (u64, usize, u64, i64), version: u64) -> Built {
     let mut built = Built {
         rows: vec![],
         total: 0,
@@ -43,6 +52,10 @@ pub fn build(store: Option<&TagStore>, text: &str, path: &Path, view: usize, key
         key: key_of,
         at: Instant::now(),
         version,
+        tree: None,
+        node: 0,
+        node_found: true,
+        shown_views: None,
     };
     let Some(store) = store else {
         built.errors.push("Base des étiquettes introuvable".into());
@@ -69,7 +82,7 @@ pub fn build(store: Option<&TagStore>, text: &str, path: &Path, view: usize, key
     };
     let query = compile(&vues, view, &ctx);
     built.errors = query.errors.clone();
-    let rows = match run(store, &query, &ctx) {
+    let mut rows = match run(store, &query, &ctx) {
         Ok(rows) => rows,
         Err(e) => {
             built.errors.push(format!("Requête refusée : {e}"));
@@ -77,12 +90,78 @@ pub fn build(store: Option<&TagStore>, text: &str, path: &Path, view: usize, key
         }
     };
     let ev = Evaluator::new(&vues, &ctx);
+    if vues.folders.is_some() {
+        let title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let tree = smart_tree(store, &vues, &ctx, &ev, &dir, home.as_deref(), &title);
+        let (i, found) = match node.or(vues.folders.as_ref().and_then(|f| f.default.as_deref())) {
+            Some(p) => tree.0.find(p),
+            None => (0, true),
+        };
+        // the rows of the view that are in the node, before its residual filter, its sort and its limit
+        if vues.folders.as_ref().is_some_and(|f| !f.show_rows) && !tree.0.nodes[i].children.is_empty() {
+            // `showRows: false`: only a leaf shows rows
+            rows.clear();
+        } else if i != 0 {
+            let keep = tree.0.paths_of(i, &tree.1);
+            rows.retain(|r| keep.contains(&r.path));
+        }
+        built.node = i;
+        built.node_found = found || node.is_none();
+        let depth = tree.0.nodes[i].depth;
+        built.shown_views = vues.folders.as_ref().and_then(|f| f.views_at(depth)).map(|names| {
+            vues.views.iter().enumerate().filter(|(_, v)| names.iter().any(|n| n.trim().eq_ignore_ascii_case(v.name.trim()))).map(|(i, _)| i).collect()
+        });
+        built.errors.extend(tree.0.warnings.iter().cloned());
+        built.tree = Some(tree.0);
+    }
     let done = query.finish(rows, &ev);
     built.errors.extend(done.errors);
     built.total = done.total;
     built.rows = done.rows;
     built.ev = ev;
     built
+}
+
+/// The rows of a target alone (its filters and quick filters, none of a view), finished
+fn target_rows(store: &TagStore, vues: &Vues, ctx: &Ctx, sort: Vec<finder_notes::base::SortKey>) -> Result<Vec<RowData>, String> {
+    let mut only = vues.clone();
+    let mut table = View::new_table("");
+    table.sort = sort;
+    only.views = vec![table];
+    let query = compile(&only, 0, ctx);
+    let rows = run(store, &query, ctx)?;
+    let ev = Evaluator::new(&only, ctx);
+    Ok(query.finish(rows, &ev).rows)
+}
+
+/// The tree of the smart folders, and the rows of the target it was built on
+fn smart_tree(store: &TagStore, vues: &Vues, ctx: &Ctx, ev: &Evaluator, dir: &Path, home: Option<&Path>, title: &str) -> (Tree, Vec<RowData>) {
+    let Some(folders) = &vues.folders else { return (Tree::default(), vec![]) };
+    let mut warnings = vec![];
+    let rows = target_rows(store, vues, ctx, vec![]).unwrap_or_else(|e| {
+        warnings.push(format!("Requête de l’arbre refusée : {e}"));
+        vec![]
+    });
+    // the rows of the other targets of the levels
+    let entities: Vec<Vec<RowData>> = folders
+        .levels
+        .iter()
+        .map(|l| {
+            let Source::Rows(e) = &l.source else { return vec![] };
+            let mut other = vues.clone();
+            other.target = e.target.clone();
+            other.folders = None;
+            let roots: Vec<String> = other.resolve_roots(dir, home).iter().map(|r| key(r)).collect();
+            let c = Ctx { roots, ..ctx.clone() };
+            target_rows(store, &other, &c, e.sort.clone()).unwrap_or_else(|m| {
+                warnings.push(format!("niveau « {} » : requête refusée : {m}", l.name));
+                vec![]
+            })
+        })
+        .collect();
+    let mut tree = build_tree(&TreeInput { folders, file_title: title, rows: &rows, ev, defs: ctx.defs, tags: ctx.tags, roots: &ctx.roots, sep: ctx.sep, entities: &entities });
+    tree.warnings.splice(0..0, warnings);
+    (tree, rows)
 }
 
 pub fn empty_ctx<'a>(defs: &'a [MetaDef], tags: &'a [TagNode], file: &'a Path) -> Ctx<'a> {

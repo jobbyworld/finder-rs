@@ -1,4 +1,4 @@
-# Smart folders in `.vues` files (proposal, not implemented)
+# Smart folders in `.vues` files (implemented in part)
 
 > French version: [vues-smartfolders.fr.md](vues-smartfolders.fr.md). Change both pages together.
 
@@ -12,7 +12,20 @@ It follows the *Smart Folders* of Fibery: a node of the sidebar whose children a
 (levels: Product → Feature), each one showing the same views filtered on that entity. In the Finder the entities are
 files known by `tags.db`, and the relations are meta properties.
 
-Nothing here is implemented. The names (`folders`, `levels`, `node.*`) are the proposal; § 11 lists the work.
+**What is implemented (steps 1 and 2 of § 11).** The key `folders` and its levels (§ 2, § 3): the five kinds of
+source, `match` and `parent` with `node.*` (`value`, `title`, `level`, `depth`, `count`, `file.*`, `meta.*`, `pdf.*`,
+`parent.…`), `hideEmpty`, `empty`, `limit` (*Autres…*), `sort`, `only`, `bucket`, `showRows`, `counts`, `default`,
+`views` (by level). In the viewer, the tree at the left of the tabs (its edge is dragged; the width of the sheet value
+`vues_tree_width`) and the path of the node above them, each part clickable. The tree is computed **in memory** on the
+rows of the target with the evaluator of the views (`crates/finder-notes/src/vues_smart.rs`), not by the SQL of § 7:
+the result is the same, the limit is `MAX_NODES` (5 000 nodes). The rows of the node are kept before the residual
+filter, the sort and the limit of the view (`finder_store::vuesquery::build`, its argument `node`).
+
+**Not yet:** `node.*` in the expressions of the views and the formulas (only in `match` and `parent`), `deep`, the
+node in the history, the favorites and the links (§ 6, `#Niveau=valeur`; the paths of the nodes are written and read
+by `Tree::path_of` and `Tree::find`), the context menu of a node, the tree in a `.vues` embedded in a note, declared
+properties (§ 8), the drops on a node and *Nouvelle note ici*, the tree of the file views, the import from Fibery.
+A `folders` level of a node folder whose subfolders hold no row has no node (the folders come from the rows).
 
 ## 1. Example
 

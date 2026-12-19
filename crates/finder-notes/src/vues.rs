@@ -275,7 +275,7 @@ impl View {
         !matches!(self.kind.as_str(), "table" | "calendar" | "kanban" | "gantt")
     }
 
-    fn new_table(name: &str) -> View {
+    pub fn new_table(name: &str) -> View {
         View { kind: "table".into(), name: name.into(), filters: None, sort: vec![], group_by: None, limit: None, layout: Layout::Table(TableLayout { order: vec!["file.name".into()], ..Default::default() }), quick: vec![], colors: vec![] }
     }
 }
@@ -291,19 +291,21 @@ pub struct Vues {
     /// field id to its display options
     pub properties: Vec<(String, PropDisplay)>,
     pub views: Vec<View>,
+    /// the smart folders (`folders`): a tree of virtual folders over the rows, see [`crate::vues_smart`]
+    pub folders: Option<crate::vues_smart::SmartFolders>,
     /// what is missing or odd, in French, for the toolbar (never an error)
     pub warnings: Vec<String>,
 }
 
 impl Default for Vues {
     fn default() -> Self {
-        Vues { version: VERSION, target: Target::default(), formulas: vec![], properties: vec![], views: vec![], warnings: vec![] }
+        Vues { version: VERSION, target: Target::default(), formulas: vec![], properties: vec![], views: vec![], folders: None, warnings: vec![] }
     }
 }
 
 // ---- reading
 
-fn list_of_text(y: Option<&Yaml>) -> Option<Vec<String>> {
+pub(crate) fn list_of_text(y: Option<&Yaml>) -> Option<Vec<String>> {
     match y {
         Some(Yaml::Array(items)) => Some(items.iter().filter_map(text_of).collect()),
         Some(Yaml::Null) | None => None,
@@ -311,7 +313,7 @@ fn list_of_text(y: Option<&Yaml>) -> Option<Vec<String>> {
     }
 }
 
-fn bool_of(y: Option<&Yaml>) -> Option<bool> {
+pub(crate) fn bool_of(y: Option<&Yaml>) -> Option<bool> {
     match y? {
         Yaml::Boolean(b) => Some(*b),
         other => match text_of(other)?.to_ascii_lowercase().as_str() {
@@ -322,7 +324,7 @@ fn bool_of(y: Option<&Yaml>) -> Option<bool> {
     }
 }
 
-fn usize_of(y: Option<&Yaml>) -> Option<usize> {
+pub(crate) fn usize_of(y: Option<&Yaml>) -> Option<usize> {
     match y? {
         Yaml::Integer(n) if *n >= 0 => Some(*n as usize),
         _ => None,
@@ -337,7 +339,7 @@ fn number_of(y: &Yaml) -> Option<f64> {
     }
 }
 
-fn parse_target(y: Option<&Yaml>, warnings: &mut Vec<String>) -> Target {
+pub(crate) fn parse_target(y: Option<&Yaml>, warnings: &mut Vec<String>) -> Target {
     let mut t = Target::default();
     let Some(Yaml::Hash(h)) = y else {
         warnings.push("pas de « target » : la cible est le dossier du fichier".into());
@@ -485,6 +487,7 @@ impl Vues {
                 if let Some(Yaml::Array(views)) = get(h, "views") {
                     v.views = views.iter().enumerate().filter_map(|(i, y)| parse_view(y, i, &mut warnings)).collect();
                 }
+                v.folders = crate::vues_smart::parse(get(h, "folders"), &mut warnings);
             }
             Some(_) => return Err("le fichier .vues n’est pas un dictionnaire YAML".to_owned()),
         }

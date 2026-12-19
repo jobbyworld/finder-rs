@@ -47,6 +47,8 @@ pub struct VuesBody {
     pub(crate) selection: Vec<PathBuf>,
     /// modification time of the file at the last look, and when it was looked at (an embedded `.vues` has no watcher)
     seen: Option<(Option<std::time::SystemTime>, Instant)>,
+    /// the node of the smart folders shown (its path, `Niveau=titre/...`); None: the default one of the file
+    pub(crate) node: Option<String>,
 }
 
 impl Drop for VuesBody {
@@ -83,6 +85,7 @@ impl VuesBody {
             written: false,
             selection: Vec::new(),
             seen: None,
+            node: None,
         }
     }
 
@@ -135,7 +138,8 @@ impl VuesBody {
 
     /// Builds the query again when what it depends on changed
     fn refresh(&mut self, ctx: &egui::Context) {
-        let wanted = (hash_text(&self.text), self.state.view, self.store.as_ref().map_or(0, |s| s.version), finder_store::vuesquery::data_version(self.store.as_ref()));
+        let node = self.node.as_deref().unwrap_or("\u{1}");
+        let wanted = (hash_text(&format!("{}\u{0}{node}", self.text)), self.state.view, self.store.as_ref().map_or(0, |s| s.version), finder_store::vuesquery::data_version(self.store.as_ref()));
         if let Some(b) = &self.built {
             if b.key == wanted {
                 return;
@@ -147,7 +151,7 @@ impl VuesBody {
             }
         }
         self.builds += 1;
-        self.built = Some(finder_store::vuesquery::build(self.store.as_ref(), &self.text, &self.path, self.state.view, wanted, self.builds));
+        self.built = Some(finder_store::vuesquery::build(self.store.as_ref(), &self.text, &self.path, self.state.view, self.node.as_deref(), wanted, self.builds));
     }
 
 }
@@ -191,6 +195,7 @@ fn show_in(b: &mut VuesBody, ui: &mut egui::Ui, opens: &mut Vec<OpenRequest>, he
             }
         }
     }
+    let mut chosen: Option<String> = None;
     let input = VuesViewInput {
         text: &b.text,
         rows: &built.rows,
@@ -207,8 +212,56 @@ fn show_in(b: &mut VuesBody, ui: &mut egui::Ui, opens: &mut Vec<OpenRequest>, he
         errors: &built.errors,
         mode: if embedded { VuesMode::Read } else { VuesMode::Edit },
         empty_page: embedded,
+        shown_views: built.shown_views.as_deref(),
     };
-    let out = vues_view(ui, &mut b.state, &input);
+    // the smart folders: the tree at the left (its right edge is dragged), the path of the node above the tabs; not in
+    // a note
+    let out = match (&built.tree, embedded) {
+        (Some(tree), false) => {
+            let dark = ui.visuals().dark_mode;
+            let width_id = egui::Id::unique(("vues-tree-width", &b.path));
+            let height = ui.available_height();
+            let full_width = ui.available_width();
+            let width = ui.data(|d| d.get_temp::<f32>(width_id)).unwrap_or_else(|| crate::sheets::try_number("vues_tree_width", dark).unwrap_or(220.0));
+            let width = width.clamp(120.0, (full_width * 0.6).max(120.0));
+            let state = &mut b.state;
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(egui::vec2(width, height), egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.set_min_size(egui::vec2(width, height));
+                    egui::ScrollArea::vertical().id_salt("vues-tree").auto_shrink([false, false]).show(ui, |ui| {
+                        let open: Vec<usize> = tree.chain(built.node);
+                        node_ui(ui, tree, 0, built.node, &open, &mut chosen);
+                    });
+                });
+                // the edge: a line, dragged to give the tree more or less room (kept while the app runs)
+                let (edge, drag) = ui.allocate_exact_size(egui::vec2(6.0, height), egui::Sense::drag());
+                let drag = drag.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+                if drag.dragged() {
+                    let w = width + drag.drag_delta().x;
+                    ui.data_mut(|d| d.insert_temp(width_id, w));
+                }
+                let stroke = if drag.hovered() || drag.dragged() { ui.visuals().widgets.hovered.fg_stroke } else { ui.visuals().widgets.noninteractive.bg_stroke };
+                ui.painter().vline(edge.center().x, edge.y_range(), stroke);
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        for (k, &n) in tree.chain(built.node).iter().enumerate() {
+                            if k > 0 {
+                                ui.weak("›");
+                            }
+                            if ui.add(egui::Button::new(tree.nodes[n].title.as_str()).frame(false).selected(n == built.node)).clicked() {
+                                chosen = Some(tree.path_of(n));
+                            }
+                        }
+                    });
+                    let input = VuesViewInput { max_height: Some(ui.available_height()), ..input };
+                    vues_view(ui, state, &input)
+                })
+                .inner
+            })
+            .inner
+        }
+        _ => vues_view(ui, &mut b.state, &input),
+    };
     if let Some(s) = &out.selection {
         b.selection = s.iter().map(PathBuf::from).collect();
     }
@@ -278,6 +331,42 @@ fn show_in(b: &mut VuesBody, ui: &mut egui::Ui, opens: &mut Vec<OpenRequest>, he
     if let Some(e) = out.error {
         let _ = e; // drawn by the view itself
     }
+    if let Some(path) = chosen {
+        b.node = Some(path);
+        b.selection.clear();
+    }
+}
+
+/// A node of the smart folders and, when it is unfolded, its children: a click shows the node in the tabs
+fn node_ui(ui: &mut egui::Ui, tree: &finder_notes::vues_smart::Tree, i: usize, selected: usize, open: &[usize], chosen: &mut Option<String>) {
+    let n = &tree.nodes[i];
+    let row = |ui: &mut egui::Ui, chosen: &mut Option<String>| {
+        let mut title = RichText::new(n.title.as_str());
+        if n.rest {
+            title = title.italics();
+        }
+        if ui.selectable_label(i == selected, title).clicked() {
+            *chosen = Some(tree.path_of(i));
+        }
+        if tree.counts {
+            ui.weak(n.rows.len().to_string());
+        }
+    };
+    if n.children.is_empty() {
+        ui.horizontal(|ui| {
+            ui.add_space(ui.spacing().indent);
+            row(ui, chosen);
+        });
+        return;
+    }
+    let id = ui.make_persistent_id(("vues-node", tree.path_of(i)));
+    egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, i == 0 || open.contains(&i))
+        .show_header(ui, |ui| row(ui, chosen))
+        .body(|ui| {
+            for &c in &n.children {
+                node_ui(ui, tree, c, selected, open, chosen);
+            }
+        });
 }
 
 #[cfg(test)]
@@ -346,6 +435,48 @@ mod tests {
         body.reload();
         frame(&ctx, &mut body, 1.0);
         assert_eq!(body.builds, 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_node_of_the_smart_folders_filters_the_rows_of_the_view() {
+        let (dir, file) = setup("smart");
+        std::fs::write(&file, "version: 1\ntarget:\n  roots: [\".\"]\n  kind: files\nfolders:\n  name: Racine\n  levels:\n    - name: Client\n      source: folders\n    - name: Statut\n      source: meta.Statut\n      empty: false\nviews:\n  - type: table\n    name: T\n  - type: table\n    name: U\n").unwrap();
+        let mut store = TagStore::open(Some(Path::new(":memory:"))).unwrap();
+        let acme = dir.join("ACME");
+        let zed = dir.join("Zed");
+        let files = [acme.join("a.md"), acme.join("b.md"), zed.join("c.md")];
+        for (p, is_dir) in [(&acme, 1), (&zed, 1), (&files[0], 0), (&files[1], 0), (&files[2], 0)] {
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            store.db.execute("INSERT INTO files (path, name, parent, is_dir, size, modified) VALUES (?, ?, ?, ?, 10, 1700000000.0)", rusqlite::params![key(p), name, key(p.parent().unwrap()), is_dir]).unwrap();
+        }
+        let def = store.create_meta("Statut", MetaType::Text).unwrap();
+        store.set_meta_value(&files[0], def, Some("Ouvert"));
+        store.set_meta_value(&files[1], def, Some("Fermé"));
+        store.set_meta_value(&files[2], def, Some("Ouvert"));
+        let mut body = VuesBody::with_store(&file, Some(store));
+        let ctx = egui::Context::default();
+        frame(&ctx, &mut body, 0.0);
+        let names = |b: &VuesBody| {
+            let mut n: Vec<String> = b.built.as_ref().unwrap().rows.iter().map(|r| r.name.clone()).collect();
+            n.sort();
+            n
+        };
+        // the root shows every row, the tree has the folders and their values
+        assert_eq!(names(&body), ["a.md", "b.md", "c.md"]);
+        let tree = body.built.as_ref().unwrap().tree.clone().unwrap();
+        let kids: Vec<String> = tree.nodes[0].children.iter().map(|&c| format!("{} {}", tree.nodes[c].title, tree.nodes[c].rows.len())).collect();
+        assert_eq!(kids, ["ACME 2", "Zed 1"]);
+        assert_eq!(tree.nodes[0].title, "Racine");
+        // a node chosen: the view shows its rows only
+        body.node = Some("Client=ACME/Statut=Ouvert".into());
+        frame(&ctx, &mut body, 0.1);
+        let built = body.built.as_ref().unwrap();
+        assert!(built.node_found && built.node != 0);
+        assert_eq!(names(&body), ["a.md"]);
+        body.node = Some("ACME".into());
+        frame(&ctx, &mut body, 0.2);
+        assert_eq!(names(&body), ["a.md", "b.md"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

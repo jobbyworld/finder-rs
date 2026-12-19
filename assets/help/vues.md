@@ -44,6 +44,17 @@ Les champs se choisissent dans des listes **par sections** — *Fichier*, les gr
 
 *Grouper par* sépare les lignes par la valeur d’un champ : des groupes repliables dans un tableau et un gantt, une bande par groupe dans un kanban, une couleur par groupe dans un calendrier (avec une légende pour en masquer). Les lignes sans valeur forment le groupe *(vide)*, toujours dernier.
 
+## Les dossiers intelligents
+
+Avec la clé `folders`, un `.vues` montre à gauche de ses onglets un **arbre de dossiers virtuels** : chaque niveau
+découpe les lignes par une valeur — les options d’un choix (`source: meta.Statut`), les valeurs d’un champ, les mois
+d’une date (`bucket: month`), les étiquettes enfants (`source: tags.children("Client")`), les sous-dossiers
+(`source: folders`) ou les fiches d’un autre dossier (`source: { target: … }` avec un `match`, par exemple
+`meta.Responsable == node.title`). Un clic sur un nœud montre les vues **sur ses seules lignes** ; le chemin au-dessus
+des onglets revient à un nœud parent. Le nombre de lignes suit chaque nœud ; les lignes qui n’entrent dans aucun nœud
+sont dans *Sans valeur*. Le bord de l’arbre se glisse pour lui donner plus de place. Exemples : `samples/Dossiers
+intelligents/` ; le format : `docs/vues-smartfolders.md`.
+
 ## Si quelque chose ne va pas
 
 - un YAML qui ne se lit pas : le fichier est montré en texte avec l’erreur et sa ligne ;
