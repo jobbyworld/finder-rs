@@ -109,6 +109,7 @@ pub fn by_name(name: &str) -> Glyph {
         "tag" => glyph!("tag"),
         "terminal" => glyph!("terminal"),
         "text-select" => glyph!("text-select"),
+        "text-size" => glyph!("text-size"),
         "theme-system" => glyph!("theme-system"),
         "trash" => glyph!("trash"),
         "tree" => glyph!("tree"),

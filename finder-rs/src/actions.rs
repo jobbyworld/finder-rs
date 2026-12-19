@@ -129,6 +129,10 @@ pub static ACTIONS: &[Action] = &[
     Action { label: "Sommaire flottant des notes (oui/non)", icon: "document", shortcut: None, enabled: always, run: |_, _| {
         crate::notes::set_floating_toc(!crate::notes::floating_toc());
     }},
+    // the size of the text of the notes, as the menu beside the modes of a note in the topbar
+    Action { label: "Petites polices (notes)", icon: "text-size", shortcut: None, enabled: always, run: |_, _| finder_text::markdown::set_text_scale(finder_text::markdown::TextScale::Small) },
+    Action { label: "Polices normales (notes)", icon: "text-size", shortcut: None, enabled: always, run: |_, _| finder_text::markdown::set_text_scale(finder_text::markdown::TextScale::Normal) },
+    Action { label: "Grandes polices (notes)", icon: "text-size", shortcut: None, enabled: always, run: |_, _| finder_text::markdown::set_text_scale(finder_text::markdown::TextScale::Large) },
     // the palette shows it as a page: an empty note or a template, and the name of the note (`palette.rs`)
     Action { label: NEW_NOTE, icon: "document", shortcut: None, enabled: always, run: |app, _| app.new_note() },
     Action { label: "Note journalière", icon: "calendar", shortcut: None, enabled: always, run: |app, _| app.daily_note() },
