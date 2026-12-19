@@ -1557,6 +1557,9 @@ fn fonts(nerd: Option<&Path>, ui_font: Option<&Path>, terminal_font: Option<&Pat
     }
     family.extend(fonts.families[&FontFamily::Monospace].clone());
     fonts.families.insert(FontFamily::Name("nerd".into()), family);
+    // the true bold and italic of the notes: egui-md's families (Inter), declared here so that a later
+    // `set_fonts` (a font chosen in Appearance) keeps them; each is followed by the proportional fonts above
+    egui_md::fonts::apply(&mut fonts, &egui_md::fonts::Faces::inter());
     fonts
 }
 
