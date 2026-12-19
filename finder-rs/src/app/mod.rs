@@ -268,6 +268,8 @@ struct Saved {
     heading_numbers: bool,
     fold_sections: bool,
     floating_toc: bool,
+    /// the size of the text of the notes: 0 small, 1 normal, 2 large (`finder_text::markdown::TextScale`)
+    text_scale: u8,
     /// the notes are drawn in a column of 640 points, and what is wider (tables, code) scrolls instead of shrinking
     narrow_column: bool,
     scroll_overflow: bool,
@@ -337,6 +339,7 @@ impl Default for Saved {
             heading_numbers: false,
             fold_sections: false,
             floating_toc: false,
+            text_scale: 1,
             narrow_column: false,
             scroll_overflow: false,
             properties_block: false,
@@ -675,6 +678,7 @@ impl FinderApp {
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
         crate::notes::set_heading_numbers(saved.heading_numbers);
+        finder_text::markdown::set_text_scale(finder_text::markdown::TextScale::from_u8(saved.text_scale));
         crate::notes::set_fold_sections(saved.fold_sections);
         crate::notes::set_floating_toc(saved.floating_toc);
         crate::notes::set_narrow_column(saved.narrow_column);
@@ -1030,6 +1034,7 @@ impl eframe::App for FinderApp {
             pinned_recursive: self.pins.recursive_paths(),
             sheet_name: Some(self.sheet.clone()),
             heading_numbers: crate::notes::heading_numbers(),
+            text_scale: finder_text::markdown::text_scale() as u8,
             fold_sections: crate::notes::fold_sections(),
             floating_toc: crate::notes::floating_toc(),
             narrow_column: crate::notes::narrow_column(),

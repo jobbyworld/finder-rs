@@ -213,7 +213,56 @@ pub use egui_md::{FloatingToc, NumberingState, TocItem};
 /// The text size of a markdown text: 15 (egui-md's own, Claude's) at the app's default text size (14), and it
 /// follows the text size the user chose in the settings.
 pub fn text_size(ui: &egui::Ui) -> Option<f32> {
-    Some(ui.style().text_styles[&egui::TextStyle::Body].size * 15.0 / 14.0)
+    Some(ui.style().text_styles[&egui::TextStyle::Body].size * 15.0 / 14.0 * text_scale().factor())
+}
+
+/// The size of the text of the notes chosen in the topbar: the sizes of egui-md (13, 15 and 18 for a text of 15)
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum TextScale {
+    Small,
+    #[default]
+    Normal,
+    Large,
+}
+
+impl TextScale {
+    pub const ALL: [TextScale; 3] = [TextScale::Small, TextScale::Normal, TextScale::Large];
+
+    pub fn factor(self) -> f32 {
+        match self {
+            TextScale::Small => 13.0 / 15.0,
+            TextScale::Normal => 1.0,
+            TextScale::Large => 18.0 / 15.0,
+        }
+    }
+
+    /// 0 small, 1 normal, 2 large (the value the app saves)
+    pub fn from_u8(n: u8) -> TextScale {
+        match n {
+            0 => TextScale::Small,
+            2 => TextScale::Large,
+            _ => TextScale::Normal,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            TextScale::Small => "Petites polices",
+            TextScale::Normal => "Polices normales",
+            TextScale::Large => "Grandes polices",
+        }
+    }
+}
+
+static TEXT_SCALE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(1);
+
+/// The size of the text of the notes (kept between two runs by the app)
+pub fn text_scale() -> TextScale {
+    TextScale::from_u8(TEXT_SCALE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+pub fn set_text_scale(scale: TextScale) {
+    TEXT_SCALE.store(scale as u8, std::sync::atomic::Ordering::Relaxed);
 }
 
 thread_local! {

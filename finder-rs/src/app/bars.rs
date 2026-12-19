@@ -124,6 +124,11 @@ impl FinderApp {
                     if let (Some(mode), Some(v)) = (wanted, self.viewer.as_mut()) {
                         v.requested = Some(mode);
                     }
+                    // a note: the size of its text, beside the modes
+                    if !base_open {
+                        ui.add_space(modes_gap);
+                        text_scale_menu(ui);
+                    }
                 }
             });
         });
@@ -628,4 +633,20 @@ impl FinderApp {
             ui.add(egui::ProgressBar::new(self.transfer.progress() as f32).desired_width(100.0).animate(true));
         }
     }
+}
+
+/// One button and its menu: the size of the text of the notes (small, normal, large), kept between two runs
+fn text_scale_menu(ui: &mut egui::Ui) {
+    use finder_text::markdown::{set_text_scale, text_scale, TextScale};
+    let current = text_scale();
+    let button = glyphs::segmented(ui, "text-scale", 16.0, &[glyphs::cell(glyphs::by_name("text-size"), false, "Taille du texte des notes")]);
+    egui::Popup::menu(&button.responses[0]).style(finder_style::style::menu_style()).show(|ui| {
+        for scale in TextScale::ALL {
+            if ui.add(egui::Button::selectable(scale == current, scale.label())).clicked() {
+                set_text_scale(scale);
+                ui.ctx().request_repaint();
+                ui.close();
+            }
+        }
+    });
 }
