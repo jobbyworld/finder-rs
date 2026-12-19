@@ -198,6 +198,7 @@
       "unified_gap": "{space.2}",
       "help_list_width": 210,
       "help_text_width": 680,
+      "vues_tree_width": 220,
       "danger": "{red.400}",
       "dialog_fill": "{blue.50}/96"
     },
@@ -221,6 +222,7 @@
       "unified_gap": "{space.2}",
       "help_list_width": 210,
       "help_text_width": 680,
+      "vues_tree_width": 220,
       "danger": "{red.400}",
       "dialog_fill": "{surface.menu}"
     }

@@ -13,8 +13,21 @@ Elle reprend les *Smart Folders* de Fibery : un nœud de la barre latérale dont
 (des niveaux : Produit → Fonctionnalité), chacune montrant les mêmes vues filtrées sur cette entité. Dans le Finder,
 les entités sont des fichiers connus de `tags.db`, et les relations sont des propriétés.
 
-Rien de ce qui suit n'est implémenté. Les noms (`folders`, `levels`, `node.*`) sont ceux de la proposition ; le § 11
-liste le travail.
+**Ce qui est implémenté (étapes 1 et 2 du § 11).** La clé `folders` et ses niveaux (§ 2, § 3) : les cinq sortes de
+source, `match` et `parent` avec `node.*` (`value`, `title`, `level`, `depth`, `count`, `file.*`, `meta.*`, `pdf.*`,
+`parent.…`), `hideEmpty`, `empty`, `limit` (*Autres…*), `sort`, `only`, `bucket`, `showRows`, `counts`, `default`,
+`views` (par niveau). Dans le visualiseur, l'arbre à gauche des onglets (son bord se glisse ; la largeur de la valeur
+de feuille `vues_tree_width`) et le chemin du nœud au-dessus d'eux, chaque partie cliquable. L'arbre est calculé **en
+mémoire** sur les lignes de la cible avec l'évaluateur des vues (`crates/finder-notes/src/vues_smart.rs`), pas par le
+SQL du § 7 : le résultat est le même, la limite est `MAX_NODES` (5 000 nœuds). Les lignes du nœud sont gardées avant
+le filtre résiduel, le tri et la limite de la vue (`finder_store::vuesquery::build`, son argument `node`).
+
+**Pas encore :** `node.*` dans les expressions des vues et les formules (seulement dans `match` et `parent`), `deep`,
+le nœud dans l'historique, les favoris et les liens (§ 6, `#Niveau=valeur` ; les chemins des nœuds sont écrits et lus
+par `Tree::path_of` et `Tree::find`), le menu contextuel d'un nœud, l'arbre d'un `.vues` inclus dans une note, les
+propriétés déclarées (§ 8), les dépôts sur un nœud et *Nouvelle note ici*, l'arbre des vues de fichiers, l'import
+depuis Fibery. Un niveau `folders` sous un dossier dont les sous-dossiers n'ont aucune ligne n'a pas de nœud (les
+dossiers viennent des lignes).
 
 ## 1. Exemple
 

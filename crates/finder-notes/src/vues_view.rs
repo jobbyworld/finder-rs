@@ -68,6 +68,9 @@ pub struct VuesViewInput<'a> {
     pub mode: VuesMode,
     /// a table with no row is replaced by an empty page ("Aucun élément"), without header
     pub empty_page: bool,
+    /// the views whose tabs are shown (a node of the smart folders may show only some); None: all of them. While it
+    /// hides some, the tabs are not moved, renamed or added
+    pub shown_views: Option<&'a [usize]>,
 }
 
 #[derive(Default, Debug)]
@@ -491,17 +494,25 @@ pub fn vues_view(ui: &mut Ui, state: &mut VuesViewState, input: &VuesViewInput) 
         state.view = count - 1;
         out.view_changed = true;
     }
+    let shown: Vec<usize> = input.shown_views.map(|s| s.iter().copied().filter(|&i| i < model.views.len()).collect::<Vec<usize>>()).filter(|s| !s.is_empty()).unwrap_or_else(|| (0..model.views.len()).collect());
+    let filtered = shown.len() != model.views.len();
+    if filtered && !shown.contains(&state.view) {
+        state.view = shown[0];
+        out.view_changed = true;
+    }
     let view = state.view;
-    let titles: Vec<String> = model.views.iter().map(|v| v.name.clone()).collect();
+    let titles: Vec<String> = shown.iter().filter_map(|&i| model.views.get(i)).map(|v| v.name.clone()).collect();
+    let tab = shown.iter().position(|&i| i == view).unwrap_or(0);
     let configurable = editable && input.mode == VuesMode::Edit;
-    let opts = TabViewOptions { add_button: configurable, reorderable: configurable && count > 1, renamable: configurable, margin: PANE_MARGIN, given: TabSet { title_spacing: Some(14.0), bar_height: Some(30.0), ..Default::default() }, ..Default::default() };
+    let arranged = configurable && !filtered;
+    let opts = TabViewOptions { add_button: arranged, reorderable: arranged && count > 1, renamable: arranged, margin: PANE_MARGIN, given: TabSet { title_spacing: Some(14.0), bar_height: Some(30.0), ..Default::default() }, ..Default::default() };
     let mut config: Vec<VuesEdit> = vec![];
     let mut content_out = VuesViewOutput::default();
     ui.push_id(("finder-vues-view", input.id), |ui| {
-        let events = tabs::tab_view(ui, &titles, view, &opts, |ui| {
+        let events = tabs::tab_view(ui, &titles, tab, &opts, |ui| {
             draw_active(ui, state, &model, view, editable, configurable, input, &mut config, &mut content_out);
         });
-        if let Some(i) = events.selected {
+        if let Some(i) = events.selected.and_then(|i| shown.get(i).copied()) {
             if i != state.view {
                 state.view = i;
                 out.view_changed = true;
@@ -509,7 +520,7 @@ pub fn vues_view(ui: &mut Ui, state: &mut VuesViewState, input: &VuesViewInput) 
             }
         }
         // a tab dragged to another place: the views change places in the file, and the tab that was shown stays shown
-        if let Some((from, to)) = events.moved.filter(|_| configurable) {
+        if let Some((from, to)) = events.moved.filter(|_| arranged) {
             config.push(VuesEdit::MoveView { view: from, to });
             state.view = if state.view == from {
                 to
@@ -522,10 +533,10 @@ pub fn vues_view(ui: &mut Ui, state: &mut VuesViewState, input: &VuesViewInput) 
             };
             out.view_changed = true;
         }
-        if let Some((i, name)) = events.renamed.filter(|_| configurable) {
+        if let Some((i, name)) = events.renamed.filter(|_| arranged) {
             config.push(VuesEdit::RenameView { view: i, name });
         }
-        if events.added && configurable {
+        if events.added && arranged {
             config.push(VuesEdit::AddView { kind: "table".into(), name: format!("{} {}", t.toolbar.new_view_name, model.views.len() + 1) });
             state.view = model.views.len();
             out.view_changed = true;
@@ -801,7 +812,7 @@ views:
             })
             .collect();
         let texts = VuesTexts::default();
-        let input = VuesViewInput { text, rows: &rows, total: 6, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "g", max_height: Some(600.0), texts: &texts, errors: &[], mode: VuesMode::Edit, empty_page: false };
+        let input = VuesViewInput { text, rows: &rows, total: 6, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "g", max_height: Some(600.0), texts: &texts, errors: &[], mode: VuesMode::Edit, empty_page: false, shown_views: None };
         let ctx = egui::Context::default();
         let mut state = VuesViewState::new();
         for view in 0..3 {
@@ -827,7 +838,7 @@ views:
         let rows = vec![RowData { path: "/r/a.pdf".into(), name: "a.pdf".into(), metas: vec![("Statut".into(), crate::base_expr::V::Str("Fini".into()))], ..Default::default() }];
         let texts = VuesTexts::default();
         let errors = vec!["filtre x : erreur".to_owned()];
-        let input = VuesViewInput { text: TEXT, rows: &rows, total: 1, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "v", max_height: Some(500.0), texts: &texts, errors: &errors, mode: VuesMode::Edit, empty_page: false };
+        let input = VuesViewInput { text: TEXT, rows: &rows, total: 1, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "v", max_height: Some(500.0), texts: &texts, errors: &errors, mode: VuesMode::Edit, empty_page: false, shown_views: None };
         let ctx = egui::Context::default();
         let mut state = VuesViewState::new();
         for view in 0..3 {
@@ -860,7 +871,7 @@ views:
         let ev = Evaluator::new(&v, &q);
         let rows = vec![RowData { path: "/r/a.pdf".into(), name: "a.pdf".into(), ..Default::default() }];
         let texts = VuesTexts::default();
-        let mut input = VuesViewInput { text: TEXT, rows: &rows, total: 1, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "r", max_height: Some(500.0), texts: &texts, errors: &[], mode: VuesMode::Read, empty_page: false };
+        let mut input = VuesViewInput { text: TEXT, rows: &rows, total: 1, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "r", max_height: Some(500.0), texts: &texts, errors: &[], mode: VuesMode::Read, empty_page: false, shown_views: None };
         let ctx = egui::Context::default();
         let mut height = |mode, t: f64| {
             input.mode = mode;
@@ -894,7 +905,7 @@ views:
         let ctx = egui::Context::default();
         for (view, kind) in ["table", "calendar", "kanban"].iter().enumerate() {
             for (max, limit) in [(Some(400.0), 520.0), (Some(f32::INFINITY), 4000.0)] {
-                let input = VuesViewInput { text: TEXT, rows: &rows, total: 90, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "h", max_height: max, texts: &texts, errors: &[], mode: VuesMode::Read, empty_page: false };
+                let input = VuesViewInput { text: TEXT, rows: &rows, total: 90, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "h", max_height: max, texts: &texts, errors: &[], mode: VuesMode::Read, empty_page: false, shown_views: None };
                 let mut state = VuesViewState::new();
                 state.view = view;
                 let mut used = 0.0;
@@ -961,7 +972,7 @@ views:
         let colors = rule_colors(&rows, &ev, &v.views[0].colors, &d);
         assert_eq!(colors.len(), 3);
         assert_eq!(colors.get("/r/0.pdf"), egui::Color32::from_hex("#46a758").ok().as_ref());
-        let input = VuesViewInput { text, rows: &rows, total: 6, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "s", max_height: Some(600.0), texts: &texts, errors: &[], mode: VuesMode::Edit, empty_page: false };
+        let input = VuesViewInput { text, rows: &rows, total: 6, ev: &ev, defs: &d, tags: &tags, version: 1, now, editable: true, id: "s", max_height: Some(600.0), texts: &texts, errors: &[], mode: VuesMode::Edit, empty_page: false, shown_views: None };
         let ctx = egui::Context::default();
         let mut state = VuesViewState::new();
         state.bar.search.insert(0, "3".into());

@@ -44,6 +44,7 @@ pub struct TagNode {
     pub color: String,
 }
 
+#[derive(Clone)]
 /// What the query needs to know about the app and the database
 pub struct Ctx<'a> {
     /// the `.vues` file (`this`)
@@ -1099,6 +1100,16 @@ impl Evaluator {
 
     fn parse(&self, src: &str) -> Result<Expr, String> {
         base_expr::parse(src).map(|e| if self.fold_paths { lower_in_folder(&e) } else { e })
+    }
+
+    /// An expression read as the filters are (paths in lower case on Windows)
+    pub fn parse_expr(&self, src: &str) -> Result<Expr, String> {
+        self.parse(src)
+    }
+
+    /// The value of an expression for a row
+    pub fn eval_expr(&self, note: &Arc<NoteData>, e: &Expr) -> Result<V, String> {
+        self.ctx(note.clone()).eval(e)
     }
 
     /// The value of a field (`meta.Statut`, `file.size`, `formula.x`...) or of an expression for a row
